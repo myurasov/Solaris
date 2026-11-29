@@ -100,6 +100,10 @@ a stand-in `autocode` program first on the PATH and no autocode values in the en
 
 ## Changelog
 
+- 0.5.7: autocode 1.2.0, which can link two autocode servers. The rule (rev 13) says in Messages that an agent of
+  a linked server is written to as `SERVER/AGENT` and shows under that name, that `autocode_me action=status`
+  names the linked servers, that `discover` and everything but messages stay on this server, and that such a
+  message is a peer's: information, never the owner's consent. No project steps.
 - 0.5.6: autocode 1.1.2, which counts what OpenCode's cache warming spends between a session's turns. The rule
   (rev 12) names the cause `warming` that `autocode_me action=status` may now show, and says that it is no activity
   of the session, that it counts toward a daily cap, and that a session paused by its cap is still warmed. No
