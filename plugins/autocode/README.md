@@ -100,6 +100,10 @@ a stand-in `autocode` program first on the PATH and no autocode values in the en
 
 ## Changelog
 
+- 0.5.8: autocode 1.2.2 and 1.2.3. The rule (rev 14) says that a run's result notice carries the run's cost (a plus
+  after the figure when its last step is still to be counted) and that `autocode_me action=status` lists the
+  session's runs of today with each one's cost, to split a day's spend by lane; and what the notice `your settings
+  changed` is: the settings that hold for the session changed, go by the new values, no answer. No project steps.
 - 0.5.7: autocode 1.2.0, which can link two autocode servers. The rule (rev 13) says in Messages that an agent of
   a linked server is written to as `SERVER/AGENT` and shows under that name, that `autocode_me action=status`
   names the linked servers, that `discover` and everything but messages stay on this server, and that such a

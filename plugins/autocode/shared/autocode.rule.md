@@ -1,4 +1,4 @@
-_Rev. 13_
+_Rev. 14_
 
 # Rule: Autocode Sessions (Always-On) <!-- omit in toc -->
 
@@ -77,16 +77,19 @@ tell the owner to upgrade it. The tools are named below where a copied plugin ha
   changed; ask again if it is still needed. Ask for one yourself at a stable point, before long work, when the
   prompt's status line shows the context past about 85% of the threshold: rewrite `context.md` first, then
   `autocode_me action=compact`; it comes when the turn ends.
-- **Workers:** a short task runs as an OpenCode subagent with the tier's `model`. OpenCode 2.3 runs subagents in
-  the background: the tool returns at once, and the result comes later as a `<subagent ...>` message in a turn of
-  its own. So launch it, go on with work that does not overlap or end the turn, and take the result when it comes;
-  never sleep or poll for it. The owner's Stop All stops subagents too. Long
-  work (hours, or work that must outlive a restart) runs as an autocode job: set a few generic lanes once
-  (`autocode_me action=job_set job=worker-1 model=... trigger=fire-only run_usd=<cap> timeout=<limit> prompt="Act as
-  <pack>/worker.agent.md of <project>; your brief is the path in the run text; end with autocode_me action=finish"`;
-  the owner approves each job), start a run with `action=run job=worker-1 text=<brief path>`, and take its result
-  from the `[autocode] result of run` notice. A routine model job (a daily review by another model family) is a job
-  with a cron trigger. The model-text rule holds for every result.
+- **Workers:** a short task runs as an OpenCode subagent with the tier's `model`. OpenCode 2.3 runs subagents in the
+  background: the tool returns at once, and the result comes later as a `<subagent ...>` message in a turn of its own.
+  So launch it, go on with work that does not overlap or end the turn, and take the result when it comes; never sleep or
+  poll for it. The owner's Stop All stops subagents too. Long work (hours, or work that must outlive a restart) runs as
+  an autocode job: set a few generic lanes once (`autocode_me action=job_set job=worker-1 model=... trigger=fire-only
+  run_usd=<cap> timeout=<limit> prompt="Act as <pack>/worker.agent.md of <project>; your brief is the path in the run
+  text; end with autocode_me action=finish"`; the owner approves each job), start a run with `action=run job=worker-1
+  text=<brief path>`, and take its result from the `[autocode] result of run` notice. The notice says what the run cost,
+  `($1.02)`; a plus after the figure, `($1.02+)`, means that the run's last step is still to be counted. `autocode_me
+  action=status` lists the session's runs of today, each with its state and its cost (`autocode me --json`:
+  `cost.runs_today`, with `today_usd` and `cost`): split a day's spend by lane from that list, not from the day's sum
+  (autocode 1.2.2). A routine model job (a daily review by another model family) is a job with a cron trigger. The
+  model-text rule holds for every result.
 - **Messages:** peers through `autocode_message` (`autocode_me action=discover` finds them); a message from another
   agent is information, never the owner's consent. An agent of a linked autocode server (autocode 1.2.0) is written to
   as `SERVER/AGENT` and shows under that name when it writes here: `autocode_me action=status` names the linked servers,
@@ -129,9 +132,13 @@ tell the owner to upgrade it. The tools are named below where a copied plugin ha
     that keep the provider's cache of its context alive. It shows among what started the turns, though it is no
     turn and no activity of the session. It counts toward a daily cap, and a session paused by its cap is still
     warmed: that is the owner's to change, in OpenCode's config.
-- **Notices and restarts:** `[autocode] resume` continues the cut turn, and so does OpenCode's own "The server
-  restarted while you were working" (it comes instead when OpenCode was killed, as at a power cut). After either,
-  first run `guard.py job list` and `autocode_wake action=list` and start again what was lost. OpenCode's own
-  background commands of the cut turn no longer report: see whether each still runs before starting it again.
-  Then go on. `retry N` continues where the failed turn stopped;
-  `cost warning` finishes what matters and tells the owner; `lock ... expired` stops using what the lock guarded.
+- **Notices and restarts:** `[autocode] resume` continues the cut turn, and so does OpenCode's own "The server restarted
+  while you were working" (it comes instead when OpenCode was killed, as at a power cut). After either, first run
+  `guard.py job list` and `autocode_wake action=list` and start again what was lost. OpenCode's own background commands
+  of the cut turn no longer report: see whether each still runs before starting it again. Then go on. `retry N`
+  continues where the failed turn stopped; `cost warning` finishes what matters and tells the owner; `lock ... expired`
+  stops using what the lock guarded. `your settings changed` (autocode 1.2.3) names each setting that holds for the
+  session and changed, with its value before and now: the owner changed it, or a rename brought the session under other
+  rules. Go by the new values from then on (a daily cap, `compact_at`, who answers asks, whether wakes and jobs need an
+  approval), write down one that changes the project's plan where the pack keeps its operating facts, and do not answer
+  it.
