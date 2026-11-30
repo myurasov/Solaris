@@ -1,4 +1,4 @@
-_Rev. 14_
+_Rev. 15_
 
 # Rule: Autocode Sessions (Always-On) <!-- omit in toc -->
 
@@ -27,15 +27,16 @@ tell the owner to upgrade it. The tools are named below where a copied plugin ha
   the pass; the wake's text says where the receipts are, and that a wake fired by hand skips its check (then run the
   same command once). A wake that the owner grants for a period carries its end in its trigger (`every 1d until
   2027-03-01`, autocode 1.1.0-rc5): it is removed at the end, and a notice says so.
-- **Wakes the owner approves:** by default a session sets its wakes itself, at once, and asks nobody
-  (`wake_mode allow`; `autocode_me action=status` says "Wakes: you set them yourself, at once; no approval is
-  needed"): do not ask the owner for an approval of a wake that autocode does not ask for. Only where status says
-  that the owner approves periodic wakes first (`wake_mode ask`, autocode 1.1.0-rc5), `autocode_wake action=set`
-  of a recurring wake (`every`, `cron`, `idle`, the guard included) answers that the wake is not set yet. It
-  waits in the owner's Inbox with its exact terms; a notice tells the outcome; go on meanwhile, and never rebuild
-  such a wake from one-time wakes. Setting a wake again with the terms it has asks nothing. With `wake_mode deny`
-  only the owner sets recurring wakes: give the owner each one's name, trigger and text. Autocode 1.1.0-rc6
-  renamed two of these values: `allow` was `approve`, and `deny` was `off`.
+- **Wakes the owner approves:** by default a session sets its wakes itself, at once, and asks nobody (`agent.wake_mode
+  allow`; `autocode_me action=status` says "Wakes: you set them yourself, at once; no approval is needed"): do not ask
+  the owner for an approval of a wake that autocode does not ask for. Only where status says that the owner approves
+  periodic wakes first (`agent.wake_mode ask`, autocode 1.1.0-rc5), `autocode_wake action=set` of a recurring wake
+  (`every`, `cron`, `idle`, the guard included) answers that the wake is not set yet. It waits in the owner's Inbox with
+  its exact terms; a notice tells the outcome; go on meanwhile, and never rebuild such a wake from one-time wakes.
+  Setting a wake again with the terms it has asks nothing. With `agent.wake_mode deny` only the owner sets recurring
+  wakes: give the owner each one's name, trigger and text. Autocode 1.1.0-rc6 renamed two of these values: `allow` was
+  `approve`, and `deny` was `off`. Autocode 1.3.0 put its group in front of every setting's name: `agent.wake_mode` was
+  `wake_mode`.
 - **Guard:** one wake `guard`, trigger `idle 10m repeat`, check `python3 <pack>/plugins/autocode/tools/guard.py
   check` (with `--steps <file>` for each file whose unticked `- [ ]` lines are open steps), text "The idle guard
   found open work or a job that needs a look: its lines follow. Act on each, and clear what is done. Fired by hand,
@@ -139,6 +140,9 @@ tell the owner to upgrade it. The tools are named below where a copied plugin ha
   continues where the failed turn stopped; `cost warning` finishes what matters and tells the owner; `lock ... expired`
   stops using what the lock guarded. `your settings changed` (autocode 1.2.3) names each setting that holds for the
   session and changed, with its value before and now: the owner changed it, or a rename brought the session under other
-  rules. Go by the new values from then on (a daily cap, `compact_at`, who answers asks, whether wakes and jobs need an
-  approval), write down one that changes the project's plan where the pack keeps its operating facts, and do not answer
-  it.
+  rules. Since autocode 1.3.0 it comes at once only while the session is active (it works, or its last activity is less
+  than the owner's `server.active_threshold` ago, 3 hours by default); after a longer silence it comes inside the
+  session's next turn and says "changed while you were not active". The settings' names have their group in front since
+  1.3.0 (`agent.daily_usd`, `server.timezone`), and a change of a `server.` setting is not told. Go by the new values
+  from then on (a daily cap, `agent.compact_at`, who answers asks, whether wakes and jobs need an approval), write down
+  one that changes the project's plan where the pack keeps its operating facts, and do not answer it.

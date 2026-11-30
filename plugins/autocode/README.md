@@ -100,6 +100,10 @@ a stand-in `autocode` program first on the PATH and no autocode values in the en
 
 ## Changelog
 
+- 0.5.9: autocode 1.3.0, which puts its group in front of every setting's name (`agent.wake_mode`, `agent.compact_at`,
+  `server.timezone`) and tells only active sessions at once when their settings change. The rule (rev 15) and the Start
+  skill (rev 6) name the settings the new way, and the rule says that `your settings changed` comes inside the next turn
+  of a session that was not active, and that a `server.` setting is not told. No project steps.
 - 0.5.8: autocode 1.2.2 and 1.2.3. The rule (rev 14) says that a run's result notice carries the run's cost (a plus
   after the figure when its last step is still to be counted) and that `autocode_me action=status` lists the
   session's runs of today with each one's cost, to split a day's spend by lane; and what the notice `your settings
