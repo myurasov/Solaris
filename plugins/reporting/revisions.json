@@ -111,13 +111,9 @@
       ]
     },
     "shared/report.skill.md": {
-      "rev": 12,
-      "hash": "56e961ca636f343addc4b1791cb2dbb1dbc4f12567ba1514333d98b2f1ba2ea7",
+      "rev": 13,
+      "hash": "d3ddbc80b6b49f2197d34d96d5f2f89ebc0eeb78805f6ff3bd54115bb73a5bd3",
       "history": [
-        {
-          "rev": 2,
-          "hash": "c38bea8a6480e4346dd0b4e654eb710ae7c6091251f8cd19f91e1074eb85daae"
-        },
         {
           "rev": 3,
           "hash": "382f62f92dd5f96c2bb640b2ba2b535c914dcb387097d4b5485449f2e491e1af"
@@ -153,6 +149,10 @@
         {
           "rev": 12,
           "hash": "56e961ca636f343addc4b1791cb2dbb1dbc4f12567ba1514333d98b2f1ba2ea7"
+        },
+        {
+          "rev": 13,
+          "hash": "d3ddbc80b6b49f2197d34d96d5f2f89ebc0eeb78805f6ff3bd54115bb73a5bd3"
         }
       ]
     }

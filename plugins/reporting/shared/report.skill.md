@@ -10,7 +10,7 @@ summary: Author and render a project findings report - HTML source in
   pages, runts). Styling/rendering tooling is this plugin's assets/; theme and page
   furniture are project-owned config (reports/theme.css + reports/report.json).
 ---
-_Rev. 12_
+_Rev. 13_
 
 # Skill: report - findings reports (HTML + PDF) <!-- omit in toc -->
 
@@ -122,17 +122,33 @@ In order, inside `<body class="viz-root"><main>`:
    Metric | Value | Note. Research and recommendation reports: Question | Answer | Details,
    one row per question the reader came with, answered in a word or two (details in the
    third column). May sit inside its own first `<section>` with an H2 when titled.
-5. **Glossary** (optional, right after the headline table): a two-column table
-   (Term | Meaning) with `<caption>Glossary</caption>`, whenever the report needs words a
-   newcomer would not know.
+5. **Hardware and Software** table, near the results (a section of its own right after the
+   headline table, or the first rows of the results section): one row per machine a number
+   came from, named by its specs, never by host name - processor or GPU model and memory,
+   core count, RAM, OS, driver and runtime versions, the solver or library versions - plus
+   how the runs were done (one at a time, machine otherwise idle, repeats). A third-party
+   machine whose numbers are quoted (a partner's baseline) gets its own row, saying how its
+   numbers are used. Not only in the `.sub` line or the footnote.
 6. **Sections**: `<section><h2 id="...">` - H2s carry NO hardcoded numbers (a CSS
-   counter numbers them in the accent color); Title Case headings, short and plain.
-   Recommendation reports lead with the action: a numbered-steps section ("What to Do"),
-   then the options ("What Can Be Done", a table), then the evidence. **Every report ends
-   with a Conclusion section** - the LAST section, after environment/provenance: the verdict
-   in a few plain sentences or bullets, closing with one sentence that summarizes the results
-   and the decision.
-7. **`.foot` paragraph**: sources/provenance line, at most ~60 words. No "Prepared by" in the
+   counter numbers them in the accent color); Title Case headings, short and plain. The order
+   depends on the report type:
+   - **Experiment reports start with their results**: right after the headline table come
+     the result sections (tables, then what they show), then how it was done, the
+     acceptance check, practical meaning and caveats.
+   - **Milestone reports open with a Background section**: what the milestone is, why it was
+     done, and its place in the wider program or engagement (what came before, what it sets
+     up next), in a few bullets; then the results, question by question.
+   - **Research and recommendation reports** answer the reader's questions first, then give
+     the options and the evidence.
+   A "What to Do" section of numbered actions is not a standard part: add one only when the
+   project asks for it. **Every report ends with a Conclusion section** - the last section
+   before the Glossary, after environment/provenance: the verdict in a few plain sentences or
+   bullets, closing with one sentence that summarizes the results and the decision.
+7. **Glossary** (whenever the report needs words a newcomer would not know): a two-column
+   table (Term | Meaning) with `<caption>Glossary</caption>`, in its own section **at the end
+   of the document**, after the Conclusion. Terms are still explained in plain words at first
+   use in the body; the Glossary is the reference.
+8. **`.foot` paragraph**: sources/provenance line, at most ~60 words. No "Prepared by" in the
    body - attribution lives in the page-1 PDF header (render script).
 
 Every table's header row lives in `<thead>` (repeats when a table splits across pages;
@@ -173,8 +189,8 @@ The reader was not in the session. Write so a newcomer follows every sentence:
   lead sentence plus bullets; put comparisons, options and step lists in tables or numbered
   lists. A bold run-in label (`<p><b>What the test showed.</b></p>` + a list) beats a long
   paragraph.
-- **Standard names for standard parts**: "Glossary", "Conclusion", "What to Do" - not
-  invented ones ("Words used in this report", "The Recipe: What to Do").
+- **Standard names for standard parts**: "Background", "Hardware and Software",
+  "Conclusion", "Glossary" - not invented ones ("Words used in this report", "Our Kit").
 - **Say what each number is**: unit, date, measured or estimated, and against what.
 - **No runts**: a wrapped line that ends in one word or 10 letters or fewer is shortened
   until it disappears (see Page Layout) - in paragraphs, list items, captions and table
@@ -272,6 +288,9 @@ body - the render script owns all page furniture.
    header/footer slots, no orphaned headings, no hanging table headers, captions in plain
    words, no highlighted rows, no paragraph over ~60 words. A living document stops at the
    layout check (no page-by-page look).
-3. PDF committed (with this skill rev-bumped if a rule changed);
+3. Structure as Document Structure says: the Hardware and Software table near the results,
+   results first in an experiment report, Background first in a milestone report, the
+   Conclusion last but for the Glossary, which ends the document.
+4. PDF committed (with this skill rev-bumped if a rule changed);
    report referenced from the project README's results section when it is a milestone.
-4. Log the interaction; update the project's living plan/status doc with the milestone.
+5. Log the interaction; update the project's living plan/status doc with the milestone.

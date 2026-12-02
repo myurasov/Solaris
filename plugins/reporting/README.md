@@ -35,6 +35,11 @@ project's ai-pack folder (default `aipack/`, `ai/` in older projects, any name).
 
 ## Changelog
 
+- 0.5.0: report structure (`report.skill.md` rev 13): a Hardware and Software table near the results in every
+  report, one row per machine named by its specs; experiment reports start with their results; milestone reports
+  open with a Background section on the milestone and its place in the wider work; the Glossary moves to the end
+  of the document, after the Conclusion; "What to Do" is no longer a standard section (only when a project asks
+  for one). A plain copy update; reports already issued keep their layout until their next revision.
 - 0.4.2: the renderer's header comment and the skill's summary drop an internal name for the document style, now
   "the house document style" (`render.js` rev 7, `report.skill.md` rev 12); no change in behaviour. A plain copy
   update.
