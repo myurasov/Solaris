@@ -729,8 +729,10 @@ class FieldTests(Tmp):
         d9 = NOW.date() - timedelta(days=9)
         d20 = NOW.date() - timedelta(days=20)
         mon9, mon20 = d9 - timedelta(days=d9.weekday()), d20 - timedelta(days=d20.weekday())
-        # by day for the week before the cut, then by week from Monday, newest first
-        self.assertEqual(rows, [(day(-4), "2"), (day(-5), "1"), (f"{mon9:%a %b %-d} to {d9:%a %b %-d}", "1"),
+        # by day for the week before the cut, then by week from Monday, newest first; a week cut to one day (d9 a
+        # Monday) is labelled by that day alone
+        week9 = f"{d9:%a %b %-d}" if mon9 == d9 else f"{mon9:%a %b %-d} to {d9:%a %b %-d}"
+        self.assertEqual(rows, [(day(-4), "2"), (day(-5), "1"), (week9, "1"),
                                 (f"{mon20:%a %b %-d} to {mon20 + timedelta(days=6):%a %b %-d}", "2")])
         self.assertIn(f"The closed items before {day(-1)}, counted by day and then by week; the status JSON keeps "
                       f"them in full.", page)
