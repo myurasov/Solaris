@@ -190,8 +190,8 @@ servers, optional project types - so any project can opt into it.
   scores, one Kaggle account's sessions and GPU hours shared between projects (kernel pushes need a
   sharing lease), an hourly competition-forum watch, a single status page for the owner, a pre-submit
   check of what is new, a gated submit, a watch that waits for a score as a background job, an hourly
-  pass that is the check of the master's hourly wake (a quiet hour takes no turn), a sandboxed runner
-  for reviews by other model families with the review jobs kept as files, a scan of the open
+  pass that is the check of the master's hourly wake (a quiet hour takes no turn), reviews by other
+  model families as autocode jobs set directly on the reviewer's model and kept as files, a scan of the open
   competitions, and a fetch of named files from huge kernel outputs), `docker-home` (a per-project Linux container that runs the coding harness itself with
   only the project folder and the container's home mounted, so nothing above the project exists
   for the agent; `dh-*.sh` shortcut scripts manage it from any terminal, the skill drives them
