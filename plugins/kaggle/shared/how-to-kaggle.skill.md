@@ -3,7 +3,7 @@ name: how-to-kaggle
 triggers: ["kaggle competition", "compete on kaggle", "new kaggle competition", "kaggle playbook", "how to kaggle"]
 summary: Core of the playbook for competing on Kaggle with an autonomous agent team, read at every session start and after every compaction - the first hour and the competition facts sheet, Kaggle access, the kinds of contest and their skills, compute, phases, honest validation, daily submission discipline, agent organization, research, the base to stack changes on, a pitfalls log, and the settled decisions, each rule with the evidence behind it told as a generic example. The kind skills (kaggle-kind-*), kaggle-kernels (read before building a submission) and the tool skills hold the rest; Kaggle commands go through the kaggle-cli skill's gateway.
 ---
-_Rev. 31_
+_Rev. 32_
 
 # Skill: how-to-kaggle - Competing on Kaggle With an Autonomous Agent Team <!-- omit in toc -->
 
@@ -453,16 +453,15 @@ validation, submission and pitfall material. A contest that mixes kinds reads ea
   asked as a question, and never announced to the owner one by one (the rule's OD55).
 - **Adversarial review before every push to Kaggle** caught real problems every time (a missing image pin,
   uncalibrated thresholds, uncoupled fallbacks, duplicate training rows, a two-factor change that needed isolating).
-- **Cross-family review:** models from other vendors review the daily plan and each pre-submit pick, read-only,
-  on copies outside the repo. A pool of reviewers from other model families reads the same package, and the
-  master weighs the union of their findings. <!-- OD08 -->
-- **Outside reviews run through the plugin's runner:** `tools/kaggle_review.py` runs each reviewer through
-  OpenCode, sandboxed and read-only, on the master session's own hub key, read at run time and never printed.
-  The daily plan review is a set of autocode jobs, one per reviewer (`review-<name>`), each with its own cron
-  trigger, kept as files in `<pack>/jobs/` with `tools/kaggle_jobs.py`. The master's `plan-review` wake is only
-  its turn to write the day's review package and `READY` before the jobs' hour.
-  OpenCode's config is the truth for model features, verified with a real call, and its own cost figure is the
-  spend of record for those calls. The how-to is the `kaggle-reviews` skill. <!-- OD19 -->
+- **Cross-family review:** models from other vendors review the daily plan and each pre-submit pick, read-only
+  by their job's prompt. A pool of reviewers from other model families reads the same package, written for an
+  outsider, and the master weighs the union of their findings. <!-- OD08 -->
+- **Outside reviews are autocode jobs,** one per reviewer (`review-<name>`), each set directly on the
+  reviewer's model, never on a cheaper model that starts it (the rule's OD56), and kept as files in
+  `<pack>/jobs/` with `tools/kaggle_jobs.py`. The master's `plan-review` wake is its turn to write the day's
+  review package and to start one run of each job on it. OpenCode's config is the truth for model features,
+  verified with a real call, and autocode's figure for each run is the spend of record for the review. The
+  how-to is the `kaggle-reviews` skill. <!-- OD19 -->
 - **Each worker runs on the model `kaggle.rule.md` sets for its kind of job,** passed on every launch, at the
   master's effort and never above it: the owner chooses that effort per session, no file fixes a level, and the
   master does not ask for another. A worker is an OpenCode subagent: it runs in the background and its result

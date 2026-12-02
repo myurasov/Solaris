@@ -12,4 +12,6 @@ a kernel skill; the hourly STATUS block and its flags); `0.10.0.md` (held hourly
 as exit 5, the status JSON's outlook, lineage and tracks, the hard-rules card); `0.11.0.md` (the master as an
 autocode agent, with the autocode plugin now required; the hourly pass as the hourly wake's check, called through
 `kaggle_hourly_check.sh`, and the hour-close; the hosts named for that check; outside reviews through
-`kaggle_review.py` and review jobs kept in `<pack>/jobs/`; waits for scores as watched jobs).
+`kaggle_review.py` and review jobs kept in `<pack>/jobs/`; waits for scores as watched jobs); `0.12.0.md` (no
+proxy models: each review job set again directly on the reviewer's model, the `plan-review` wake starting the
+runs, and what the retired runner `kaggle_review.py` left removed).

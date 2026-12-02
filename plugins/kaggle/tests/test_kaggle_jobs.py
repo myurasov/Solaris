@@ -340,15 +340,37 @@ class ShowTests(Jobs):
         code, _out, err = self.jobs("show", "no-cap", "--tool")
         self.assertEqual(code, 2)
         self.assertIn("has no run_usd", err)
-        self.put("template", prompt="{{PACKAGE_FOLDER}}")
+        self.put("template", prompt="{{REVIEWER}}")
         self.assertEqual(self.jobs("show", "template", "--tool")[0], 2)
         self.assertEqual(self.jobs("show", "template")[0], 0)
 
 
 class TemplateTests(Jobs):
-    PLACEHOLDERS = {"PROJECT_DIR", "PACK", "TOOLS", "ZONE", "JOB_MODEL", "REVIEW_MODEL", "REVIEWER", "PACKAGE_FOLDER"}
-    FILL = ("--set", "REVIEWER=argon", "--set", "REVIEW_MODEL=hub/vendor/reviewer-2", "--set",
-            "JOB_MODEL=hub/vendor/small", "--set", "PACKAGE_FOLDER=__out/review/current")
+    PLACEHOLDERS = {"PROJECT_DIR", "PACK", "REVIEWER", "REVIEW_MODEL", "REVIEW_VARIANT"}
+    WRITTEN = "new: aipack/jobs/%s.json written from the template plan-review\n"
+    # a template of the tests' own, for the values the plan-review template does not use: the tools and the zone
+    TIMED = {"_comment": ["A timed job, for the tests."], "name": "timed-{{WHO}}", "host": "", "model": "{{MODEL}}",
+             "variant": "", "prompt": "From {{PROJECT_DIR}}, run python3 {{TOOLS}}/kaggle_lb.py for {{WHO}}.",
+             "trigger": 'cron "0 7 * * *" {{ZONE}}', "to": "", "description": "Daily at 07:00 {{ZONE}}",
+             "timeout": "10m", "run_usd": 1, "keep_session": False}
+    TIMED_FILL = ("--set", "WHO=argon", "--set", "MODEL=hub/vendor/small")
+
+    def settings(self, private=None, defaults=None):
+        """The pack's settings: its private .memory/config.json and its defaults.json (None: no such file)."""
+        pack = self.root / "aipack"
+        (pack / ".memory").mkdir(exist_ok=True)
+        for path, doc in ((pack / ".memory" / "config.json", private), (pack / "defaults.json", defaults)):
+            if doc is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_text(json.dumps(doc))
+
+    def new(self, name, *sets, force=False):
+        args = [x for pair in sets for x in ("--set", pair)] + (["--force"] if force else [])
+        return self.jobs("new", name, "--template", "plan-review", *args)
+
+    def written(self, stem):
+        return json.loads(self.file(stem).read_text())
 
     def test_the_plan_review_template_is_a_job_definition_with_its_placeholders(self):
         m = self.module("kaggle_jobs")
@@ -357,75 +379,239 @@ class TemplateTests(Jobs):
         self.assertEqual(list(doc)[0], "_rev")
         self.assertEqual([k for k in doc if not k.startswith("_")], list(m.FIELDS))
         self.assertEqual(set(m.PLACEHOLDER_RE.findall(text)), self.PLACEHOLDERS)
-        # each run only starts the runner on the day's package and reports one line
-        self.assertIn("python3 {{TOOLS}}/kaggle_review.py --package {{PACKAGE_FOLDER}} --day today --model "
-                      "{{REVIEW_MODEL}} --tag {{REVIEWER}}", doc["prompt"])
-        for line in ("exit 0: kaggle_review", "exit 3: kaggle_review", "exit 1: kaggle_review",
-                     "autocode_me action=finish", "inputs not ready", "FAILED"):
-            self.assertIn(line, doc["prompt"])
-        # the job's own session is not the reviewer: its model is its own placeholder, the reviewer's goes to
-        # the runner; and the hour is in a named zone
-        self.assertEqual((doc["model"], doc["trigger"]), ("{{JOB_MODEL}}", 'cron "0 7 * * *" {{ZONE}}'))
-        self.assertNotIn("{{JOB_MODEL}}", doc["prompt"])
+        # the job's own session is the reviewer: its model and variant are the reviewer's, one job per reviewer
+        self.assertEqual((doc["name"], doc["model"], doc["variant"]),
+                         ("review-{{REVIEWER}}", "{{REVIEW_MODEL}}", "{{REVIEW_VARIANT}}"))
+        # a review runs when the master starts it, under a cap; an agent's own job names no host
+        self.assertEqual((doc["trigger"], doc["run_usd"], doc["timeout"], doc["host"], doc["keep_session"]),
+                         ("fire-only", 5, "45m", "", False))
+        # the run reads the package, writes one file into it and finishes with the verdict
+        for words in ("prompt.md", "STATE.md", "files.txt", "review-{{REVIEWER}}.md in the package folder",
+                      "{{PROJECT_DIR}}", "{{PACK}}/.memory", "start no other model and no subagent",
+                      "autocode_me action=finish", "inputs not ready"):
+            self.assertIn(words, doc["prompt"])
+        # nothing of the retired runner: no proxy model, no command to start, no READY file
+        for words in ("kaggle_review.py", "JOB_MODEL", "READY", "python3", "{{REVIEW_MODEL}}"):
+            self.assertNotIn(words, doc["prompt"])
+        for words in ("kaggle_review", "JOB_MODEL", "PACKAGE_FOLDER", "{{TOOLS}}", "{{ZONE}}", "cron"):
+            self.assertNotIn(words, text)
 
-    def test_new_fills_a_template_and_names_what_is_left(self):
-        code, out, err = self.jobs("new", "review-argon", "--template", "plan-review", "--set", "REVIEWER=argon")
-        self.assertEqual(code, 0, err)
-        self.assertEqual(out, "new: aipack/jobs/review-argon.json written from the template plan-review; still to "
-                         "fill: {{JOB_MODEL}}, {{PACKAGE_FOLDER}}, {{REVIEW_MODEL}}, {{ZONE}}\n")
-        self.assertEqual(self.jobs("apply", "review-argon")[0], 2)
-        self.assertEqual(self.jobs("new", "review-argon", "--template", "plan-review")[0], 2)
-        code, out, err = self.jobs("new", "review-argon", "--template", "plan-review", "--force", *self.FILL,
-                                   "--set", "ZONE=Europe/London")
-        self.assertEqual((code, out), (0, "new: aipack/jobs/review-argon.json written from the template "
-                                       "plan-review\n"), err)
-        job = json.loads(self.file("review-argon").read_text())
+    def test_new_with_the_reviewers_model_sets_the_job_on_that_model(self):
+        code, out, err = self.new("review-x", "REVIEWER=x", "REVIEW_MODEL=p/m")
+        self.assertEqual((code, out), (0, self.WRITTEN % "review-x"), err)
+        job = self.written("review-x")
         self.assertEqual(list(job), list(self.module("kaggle_jobs").FIELDS))
-        # the job's session runs on its own model; the reviewer's model is the runner's
-        self.assertEqual((job["name"], job["model"], job["run_usd"]), ("review-argon", "hub/vendor/small", 2))
-        self.assertEqual(job["trigger"], 'cron "0 7 * * *" Europe/London')
-        self.assertIn(f"From {self.root}, run exactly this command", job["prompt"])
-        # the tools as this project has them: a copied plugin's, inside the pack
-        self.assertIn("python3 aipack/plugins/kaggle/tools/kaggle_review.py --package __out/review/current --day "
-                      "today --model hub/vendor/reviewer-2 --tag argon --timeout 1800", job["prompt"])
+        # the model is the reviewer's own; no variant was named anywhere, so the job has none
+        self.assertEqual((job["name"], job["model"], job["variant"], job["trigger"]),
+                         ("review-x", "p/m", "", "fire-only"))
+        self.assertEqual((job["host"], job["timeout"], job["run_usd"], job["keep_session"]), ("", "45m", 5, False))
         self.assertNotIn("{{", json.dumps(job))
-        # an agent sets it as its own job: no host is needed
-        call = json.loads(self.jobs("show", "review-argon", "--tool")[1])
-        self.assertEqual((call["job"], call["model"], call["timeout"]), ("review-argon", "hub/vendor/small", "50m"))
+        self.assertIn(f"the project in {self.root} (this folder)", job["prompt"])
+        self.assertIn("review-x.md in the package folder", job["prompt"])
+        self.assertIn("Never open aipack/.memory", job["prompt"])
+        self.assertNotIn("kaggle_review.py", job["prompt"])
+        self.assertIn("Outside review by x: the job's own session is the reviewer, on p/m,", job["description"])
+        # an agent sets it as its own job: no host is needed, and an empty variant is left out
+        code, out, err = self.jobs("show", "review-x", "--tool")
+        self.assertEqual(code, 0, err)
+        call = json.loads(out)
+        self.assertEqual((call["job"], call["model"], call["trigger"], call["run_usd"], call["timeout"]),
+                         ("review-x", "p/m", "fire-only", 5, "45m"))
+        for field in ("variant", "host", "to", "keep_session"):
+            self.assertNotIn(field, call)
+        self.assertEqual(self.cli_calls(), [])
+
+    def test_new_takes_the_reviewers_model_and_variant_from_the_pool(self):
+        self.settings(private={"kaggle.review.pool": {"x": {"model": "p/m", "variant": "high"},
+                                                      "y": {"model": "q/n"}}})
+        code, out, err = self.new("review-x", "REVIEWER=x")
+        self.assertEqual((code, out), (0, self.WRITTEN % "review-x"), err)
+        job = self.written("review-x")
+        self.assertEqual((job["name"], job["model"], job["variant"]), ("review-x", "p/m", "high"))
+        self.assertNotIn("{{", json.dumps(job))
+        # the tool call of the agent's own job: the reviewer's model and variant, started by hand, capped
+        code, out, err = self.jobs("show", "review-x", "--tool")
+        self.assertEqual(code, 0, err)
+        for line in ('"model": "p/m"', '"variant": "high"', '"trigger": "fire-only"', '"run_usd": 5'):
+            self.assertIn(f" {line}", out)
+        call = json.loads(out)
+        self.assertEqual({k: v for k, v in call.items() if k not in ("prompt", "description")}, {
+            "action": "job_set", "job": "review-x", "model": "p/m", "variant": "high", "trigger": "fire-only",
+            "run_usd": 5, "timeout": "45m"})
         self.assertNotIn("host", call)
+        self.assertEqual((call["prompt"], call["description"]), (job["prompt"], job["description"]))
+        # a pool entry without a variant: the model is known, so the variant is empty, not left open
+        code, out, err = self.new("review-y", "REVIEWER=y")
+        self.assertEqual((code, out), (0, self.WRITTEN % "review-y"), err)
+        self.assertEqual([self.written("review-y")[f] for f in ("name", "model", "variant")], ["review-y", "q/n", ""])
+        self.assertNotIn("variant", json.loads(self.jobs("show", "review-y", "--tool")[1]))
+
+    def test_a_set_value_wins_over_the_pool(self):
+        self.settings(private={"kaggle.review.pool": {"x": {"model": "p/m", "variant": "high"}}})
+        cases = {"the variant": (["REVIEW_VARIANT=max"], ("p/m", "max")),
+                 "an empty variant": (["REVIEW_VARIANT="], ("p/m", "")),
+                 # the pool's variant goes only with the pool's model: another model named by hand does not take it
+                 "another model": (["REVIEW_MODEL=q/n"], ("q/n", "")),
+                 "the pool's own model, named by hand": (["REVIEW_MODEL=p/m"], ("p/m", "high")),
+                 "both": (["REVIEW_MODEL=q/n", "REVIEW_VARIANT=max"], ("q/n", "max")),
+                 "both, the variant empty": (["REVIEW_MODEL=q/n", "REVIEW_VARIANT="], ("q/n", ""))}
+        for name, (sets, want) in cases.items():
+            with self.subTest(name):
+                code, out, err = self.new("review-x", "REVIEWER=x", *sets, force=True)
+                self.assertEqual((code, out), (0, self.WRITTEN % "review-x"), err)
+                job = self.written("review-x")
+                self.assertEqual((job["model"], job["variant"]), want)
+                self.assertNotIn("{{", json.dumps(job))
+
+    def test_a_pool_in_the_defaults_is_used_when_the_private_settings_have_none(self):
+        pool = {"kaggle.review.pool": {"x": {"model": "p/m", "variant": "high"}}}
+        # the zone is filled in by itself too: a template without {{ZONE}} just does not use it
+        self.settings(defaults={**pool, "owner.timezone": "America/Los_Angeles"})
+        (self.root / "aipack" / ".memory").rmdir()
+        code, out, err = self.new("review-x", "REVIEWER=x")
+        self.assertEqual((code, out), (0, self.WRITTEN % "review-x"), err)
+        self.assertEqual([self.written("review-x")[f] for f in ("model", "variant")], ["p/m", "high"])
+        # private settings that do not name the pool leave it to the defaults
+        self.settings(private={"owner.timezone": "Asia/Tokyo"}, defaults=pool)
+        self.assertEqual(self.new("a", "REVIEWER=x")[0], 0)
+        self.assertEqual([self.written("a")[f] for f in ("model", "variant")], ["p/m", "high"])
+        # a private pool is the pool, whole: it wins for a reviewer it names, and hides one it does not
+        self.settings(private={"kaggle.review.pool": {"x": {"model": "q/n"}}},
+                      defaults={"kaggle.review.pool": {**pool["kaggle.review.pool"], "z": {"model": "r/o"}}})
+        self.assertEqual(self.new("b", "REVIEWER=x")[0], 0)
+        self.assertEqual([self.written("b")[f] for f in ("model", "variant")], ["q/n", ""])
+        self.assertIn("still to fill: {{REVIEW_MODEL}}, {{REVIEW_VARIANT}}", self.new("c", "REVIEWER=z")[1])
+
+    def test_new_without_a_model_names_what_is_left_and_such_a_file_is_never_set(self):
+        left = "; still to fill: {{REVIEW_MODEL}}, {{REVIEW_VARIANT}}\n"
+        code, out, err = self.new("review-x", "REVIEWER=x")
+        self.assertEqual((code, out), (0, (self.WRITTEN % "review-x")[:-1] + left), err)
+        job = self.written("review-x")
+        self.assertEqual((job["name"], job["model"], job["variant"]),
+                         ("review-x", "{{REVIEW_MODEL}}", "{{REVIEW_VARIANT}}"))
+        self.assertIn("review-x.md in the package folder", job["prompt"])
+        # a variant alone does not make the model known
+        code, out, _err = self.new("review-x", "REVIEWER=x", "REVIEW_VARIANT=max", force=True)
+        self.assertEqual((code, out), (0, (self.WRITTEN % "review-x")[:-1] + "; still to fill: {{REVIEW_MODEL}}\n"))
+        # neither does a pool that lacks the reviewer, or one that is not what the setting should hold
+        for pool in ({"y": {"model": "p/m", "variant": "high"}}, {"x": "p/m"}, {"x": {"model": "", "variant": "high"}},
+                     {"x": {"model": ["p/m"]}}, ["x"], "p/m", None):
+            with self.subTest(pool=pool):
+                self.settings(private={"kaggle.review.pool": pool})
+                code, out, err = self.new("review-x", "REVIEWER=x", force=True)
+                self.assertEqual(code, 0, err)
+                # a variant the entry does hold is taken by itself, as one given with --set is
+                own_variant = isinstance(pool, dict) and isinstance(pool.get("x"), dict) and pool["x"].get("variant")
+                self.assertTrue(out.endswith("; still to fill: {{REVIEW_MODEL}}\n" if own_variant else left), out)
+        self.settings()
+        self.assertEqual(self.new("review-x", "REVIEWER=x", force=True)[1], (self.WRITTEN % "review-x")[:-1] + left)
+        # the file is there, and it is refused wherever a job would be set from it
+        placeholders = ("review-x.json still has placeholders: {{REVIEW_MODEL}} (model, description); "
+                        "{{REVIEW_VARIANT}} (variant)")
+        code, out, err = self.jobs("show", "review-x", "--tool")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn(placeholders, err)
+        code, _out, err = self.jobs("apply", "review-x")
+        self.assertEqual(code, 2)
+        self.assertIn("review-x.json lacks host", err)
+        self.file("review-x").write_text(json.dumps({**self.written("review-x"), "host": "box:demo:a487b5d0"}))
+        code, _out, err = self.jobs("apply", "review-x")
+        self.assertEqual(code, 2)
+        self.assertIn(placeholders, err)
+        self.assertEqual(self.cli_calls(), [])
+        self.assertIn("review-x  review-x  pack only; placeholders left: REVIEW_MODEL, REVIEW_VARIANT; trigger "
+                      "fire-only", self.jobs("list")[1])
+        # an existing file is kept unless --force; filled in, it can be set
+        code, _out, err = self.new("review-x", "REVIEWER=x", "REVIEW_MODEL=p/m")
+        self.assertEqual(code, 2)
+        self.assertIn("aipack/jobs/review-x.json is there already (--force writes it again)", err)
+        self.assertEqual(self.written("review-x")["model"], "{{REVIEW_MODEL}}")
+        self.assertEqual(self.new("review-x", "REVIEWER=x", "REVIEW_MODEL=p/m", force=True)[0], 0)
+        self.assertEqual(self.jobs("show", "review-x", "--tool")[0], 0)
+
+    def test_new_fills_in_the_tools_and_the_zone_where_a_template_has_them(self):
+        (self.tools.parent / "jobs" / "timed.json").write_text(json.dumps(self.TIMED))
+        code, out, err = self.jobs("new", "timed-argon", "--template", "timed", "--set", "WHO=argon")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, "new: aipack/jobs/timed-argon.json written from the template timed; still to fill: "
+                         "{{MODEL}}, {{ZONE}}\n")
+        self.assertEqual(self.jobs("apply", "timed-argon")[0], 2)
+        self.assertEqual(self.jobs("new", "timed-argon", "--template", "timed")[0], 2)
+        code, out, err = self.jobs("new", "timed-argon", "--template", "timed", "--force", *self.TIMED_FILL,
+                                   "--set", "ZONE=Europe/London")
+        self.assertEqual((code, out), (0, "new: aipack/jobs/timed-argon.json written from the template timed\n"), err)
+        job = self.written("timed-argon")
+        self.assertEqual(list(job), list(self.module("kaggle_jobs").FIELDS))
+        self.assertEqual((job["name"], job["model"], job["run_usd"]), ("timed-argon", "hub/vendor/small", 1))
+        self.assertEqual(job["trigger"], 'cron "0 7 * * *" Europe/London')
+        # the tools as this project has them: a copied plugin's, inside the pack
+        self.assertEqual(job["prompt"], f"From {self.root}, run python3 aipack/plugins/kaggle/tools/kaggle_lb.py for "
+                         "argon.")
+        self.assertNotIn("{{", json.dumps(job))
+        call = json.loads(self.jobs("show", "timed-argon", "--tool")[1])
+        self.assertEqual((call["job"], call["model"], call["timeout"]), ("timed-argon", "hub/vendor/small", "10m"))
+        self.assertNotIn("host", call)
+        # a reviewer's model is filled in only where a template asks for it: this one has no such placeholder
+        self.settings(private={"kaggle.review.pool": {"argon": {"model": "p/m", "variant": "high"}}})
+        code, _out, err = self.jobs("new", "t", "--template", "timed", *self.TIMED_FILL, "--set", "REVIEWER=argon")
+        self.assertEqual(code, 2)
+        self.assertIn("the template timed has no placeholder REVIEWER", err)
 
     def test_new_takes_the_zone_from_the_packs_settings(self):
-        (self.root / "aipack" / "defaults.json").write_text(json.dumps({"owner.timezone": "America/Los_Angeles"}))
-        code, out, err = self.jobs("new", "review-argon", "--template", "plan-review", *self.FILL)
-        self.assertEqual((code, out), (0, "new: aipack/jobs/review-argon.json written from the template "
-                                       "plan-review\n"), err)
-        job = json.loads(self.file("review-argon").read_text())
+        (self.tools.parent / "jobs" / "timed.json").write_text(json.dumps(self.TIMED))
+        self.settings(defaults={"owner.timezone": "America/Los_Angeles"})
+        (self.root / "aipack" / ".memory").rmdir()
+        code, out, err = self.jobs("new", "timed-argon", "--template", "timed", *self.TIMED_FILL)
+        self.assertEqual((code, out), (0, "new: aipack/jobs/timed-argon.json written from the template timed\n"), err)
+        job = self.written("timed-argon")
         self.assertEqual(job["trigger"], 'cron "0 7 * * *" America/Los_Angeles')
-        self.assertIn("07:00 America/Los_Angeles", job["description"])
+        self.assertEqual(job["description"], "Daily at 07:00 America/Los_Angeles")
         # the private setting wins, and --set wins over both
-        (self.root / "aipack" / ".memory").mkdir()
-        (self.root / "aipack" / ".memory" / "config.json").write_text(json.dumps({"owner.timezone": "Asia/Tokyo"}))
-        self.assertEqual(self.jobs("new", "a", "--template", "plan-review", *self.FILL)[0], 0)
-        self.assertEqual(json.loads(self.file("a").read_text())["trigger"], 'cron "0 7 * * *" Asia/Tokyo')
-        self.assertEqual(self.jobs("new", "b", "--template", "plan-review", *self.FILL, "--set", "ZONE=UTC")[0], 0)
-        self.assertEqual(json.loads(self.file("b").read_text())["trigger"], 'cron "0 7 * * *" UTC')
+        self.settings(private={"owner.timezone": "Asia/Tokyo"}, defaults={"owner.timezone": "America/Los_Angeles"})
+        self.assertEqual(self.jobs("new", "a", "--template", "timed", *self.TIMED_FILL)[0], 0)
+        self.assertEqual(self.written("a")["trigger"], 'cron "0 7 * * *" Asia/Tokyo')
+        self.assertEqual(self.jobs("new", "b", "--template", "timed", *self.TIMED_FILL, "--set", "ZONE=UTC")[0], 0)
+        self.assertEqual(self.written("b")["trigger"], 'cron "0 7 * * *" UTC')
 
     def test_a_linked_plugins_tools_are_named_by_their_full_path(self):
-        # the tool run from the plugin's own folder, outside the project, as a linked plugin's is
+        # the tool run from a plugin folder outside the project, as a linked plugin's is, with the project named
+        linked = self.tmp / "linked" / "kaggle" / "shared"
+        (linked / "tools").mkdir(parents=True)
+        (linked / "jobs").mkdir()
+        shutil.copyfile(TOOLS / "kaggle_jobs.py", linked / "tools" / "kaggle_jobs.py")
+        (linked / "jobs" / "timed.json").write_text(json.dumps(self.TIMED))
+        p = subprocess.run([sys.executable, str(linked / "tools" / "kaggle_jobs.py"), "new", "timed-argon",
+                            "--template", "timed", *self.TIMED_FILL, "--set", "ZONE=UTC", "--root", str(self.root)],
+                           capture_output=True, text=True, env=self.env, cwd=self.tmp)
+        self.assertEqual((p.returncode, p.stdout),
+                         (0, "new: aipack/jobs/timed-argon.json written from the template timed\n"), p.stderr)
+        self.assertEqual(self.written("timed-argon")["prompt"],
+                         f"From {self.root}, run python3 {linked}/tools/kaggle_lb.py for argon.")
+
+    def test_the_plugins_own_tool_writes_a_review_job_into_the_project_named(self):
+        # the live copy, with the plugin's own template and the project's pool: what a linked project runs
+        self.settings(private={"kaggle.review.pool": {"argon": {"model": "hub/vendor/reviewer-2", "variant": "max"}}})
         p = subprocess.run([sys.executable, str(TOOLS / "kaggle_jobs.py"), "new", "review-argon", "--template",
-                            "plan-review", *self.FILL, "--set", "ZONE=UTC", "--root", str(self.root)],
-                           capture_output=True, text=True, env=self.env)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        job = json.loads(self.file("review-argon").read_text())
-        self.assertIn(f"python3 {TOOLS}/kaggle_review.py --package __out/review/current", job["prompt"])
-        self.assertTrue((TOOLS / "kaggle_review.py").is_file())
+                            "plan-review", "--set", "REVIEWER=argon", "--root", str(self.root)],
+                           capture_output=True, text=True, env=self.env, cwd=self.tmp)
+        self.assertEqual((p.returncode, p.stdout), (0, self.WRITTEN % "review-argon"), p.stderr)
+        job = self.written("review-argon")
+        self.assertEqual((job["name"], job["model"], job["variant"]),
+                         ("review-argon", "hub/vendor/reviewer-2", "max"))
+        self.assertIn(f"the project in {self.root} (this folder)", job["prompt"])
+        self.assertNotIn("{{", json.dumps(job))
 
     def test_new_refuses_what_it_cannot_use(self):
         cases = {"an unknown template": (["x", "--template", "none"], "no template none"),
                  "a bad name": (["a/b", "--template", "plan-review"], "not a file name"),
                  "a bad pair": (["x", "--template", "plan-review", "--set", "REVIEWER"], "--set takes KEY=VALUE"),
                  "an unknown key": (["x", "--template", "plan-review", "--set", "MODEL=m"],
-                                    "the template plan-review has no placeholder MODEL")}
+                                    "the template plan-review has no placeholder MODEL"),
+                 # what the template of the retired runner took, and what this one never fills in
+                 "the old keys": (["x", "--template", "plan-review", "--set", "REVIEWER=x", "--set", "JOB_MODEL=m",
+                                   "--set", "PACKAGE_FOLDER=f", "--set", "ZONE=UTC", "--set", "TOOLS=t"],
+                                  "the template plan-review has no placeholder JOB_MODEL, PACKAGE_FOLDER, TOOLS, "
+                                  "ZONE")}
         for name, (args, words) in cases.items():
             with self.subTest(name):
                 code, _out, err = self.jobs("new", *args)

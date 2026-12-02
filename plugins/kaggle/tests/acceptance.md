@@ -21,7 +21,7 @@
   11. [Hourly Check, Twice in One Slot](#11-hourly-check-twice-in-one-slot)
   12. [Hour-Close With a Real Render](#12-hour-close-with-a-real-render)
   13. [Watch of a Scored Submission](#13-watch-of-a-scored-submission)
-  14. [Review Key Gate](#14-review-key-gate)
+  14. [Review Job File](#14-review-job-file)
   15. [Status Page Preview, Offline](#15-status-page-preview-offline)
   16. [Offline Tests](#16-offline-tests)
   - [16b. Project Type](#16b-project-type)
@@ -39,8 +39,8 @@ Before each release of this plugin, a fresh agent follows this runbook once, top
 the plugin end to end against live Kaggle, read-only, and ends with a short report. It tests the live
 copy at `<solaris>/plugins/kaggle/shared/tools/` (what ad-hoc tasks and linked projects run; a copied
 install runs the same files) at one commit, through the gateway (`kaggle.py`, which installs and runs
-the pinned Kaggle CLI). Nothing is written to Kaggle, no paid review is run (check 14 makes one call
-that the model provider refuses, which costs nothing), and everything the run makes on this machine
+the pinned Kaggle CLI). Nothing is written to Kaggle, no review is run and no autocode job is set (check
+14 only writes review job files in the scratch project), and everything the run makes on this machine
 stays in one scratch folder, removed at the end.
 
 ## Ground Rules
@@ -62,7 +62,7 @@ stays in one scratch folder, removed at the end.
   answers 429 (rate limited) or a server
   error (stop all calls at once; never retry), the next step would pass the call budget, or the owner
   stops it.
-- **After an abort no further check is run,** the ones that make no Kaggle call included (15 to 21):
+- **After an abort no further check is run,** the ones that make no Kaggle call included (14 to 21):
   only Cleanup follows, with check 22. In the report each check that was not reached reads `not run
   (aborted at check N)`.
 - **Cleanup always runs**, after ABORTED too.
@@ -87,9 +87,6 @@ stays in one scratch folder, removed at the end.
 - For check 12, a renderer: Node 22 or later (on PATH, or the user-level one in `~/.solaris/render`),
   Google Chrome (the path in `$CHROME`, else the default macOS path) and poppler's `pdftotext`. Where a
   shell file sets them, the owner names it as `RENDER_ENV` below. Without a renderer, check 12 is a SKIP.
-- For check 14, OpenCode 2 on this machine and one reviewer model of its OpenCode config, named by the
-  owner as `REVIEW_MODEL` below (`<provider>/<model>`). Never open that config yourself: it holds keys.
-  Without a model named, check 14 is a SKIP.
 - The run takes about 10 minutes (about 7 with checks 11 to 13 skipped), 3 of them the offline tests of
   check 16. Check 11 must start before minute 50 of an hour.
 
@@ -127,7 +124,6 @@ the folder already exists, an earlier run did not clean up: remove it first.
 ```sh
 SOL=<absolute path of the Solaris checkout>
 RENDER_ENV=<absolute path of the shell file that sets the renderer; nothing after the = when there is none>
-REVIEW_MODEL=<the reviewer model, as provider/model; nothing after the = when none was named>
 RUN="${TMPDIR:-/tmp}/kaggle-acceptance"
 mkdir -p "$RUN/out"
 echo '# Kaggle acceptance scratch: a task folder for the ad-hoc-task skill, deleted at cleanup' > "$RUN/notes.md"
@@ -135,16 +131,16 @@ cat > "$RUN/env.sh" <<EOF
 export SOL='$SOL' RUN='$RUN'
 export TOOLS='$SOL/plugins/kaggle/shared/tools' GW='$SOL/plugins/kaggle/shared/tools/kaggle.py'
 export KAGGLE_SHARE_QUIET=1 KAGGLE_LB_DIR='$RUN/lb' KAGGLE_FORUM_DIR='$RUN/forum'
-export RENDER_ENV='$RENDER_ENV' REVIEW_MODEL='$REVIEW_MODEL'
+export RENDER_ENV='$RENDER_ENV'
 export PATH="\$PATH:\$HOME/.local/bin"
 cd '$RUN'
 EOF
 ```
 
 The env file points every store at the scratch folder: `KAGGLE_LB_DIR` takes the leaderboard
-snapshots and notebook lists (`lb/`), `KAGGLE_FORUM_DIR` the forum watch (`forum/`). `RENDER_ENV` and
-`REVIEW_MODEL` are the two things the owner may name (Before You Start), empty when not. The `PATH`
-line adds the folder of uv's installer, after everything already on PATH.
+snapshots and notebook lists (`lb/`), `KAGGLE_FORUM_DIR` the forum watch (`forum/`). `RENDER_ENV` is
+the one thing the owner may name here (Before You Start), empty when not. The `PATH` line adds the
+folder of uv's installer, after everything already on PATH.
 `KAGGLE_SHARE_QUIET=1` stops the gateway's activity stamp, so the run never counts as a project using
 the account. Checks 11, 12 and 14 need a project, so check 11 makes a scratch project inside the scratch
 folder (`proj/`), and check 14 makes it when check 11 did not get that far. Then take the two baselines
@@ -206,7 +202,7 @@ The budget is 115, the sum of the largest count of each line below:
 | 11. Hourly check, twice | at most 54: up to 6 to pick `SMALL` (three candidates, a forum listing of up to 2 pages each); 1 `--version`; and the pass, at most 47 (2 listing pages, up to 40 topics, and one each for the competition pages, the notebooks, the board, the submissions and the account). The second call makes none. The listings print their page counts, and a log counts the rest |
 | 12. Hour-close | 0 |
 | 13. Watch of a scored submission | at most 4 (up to 3 submission lists to pick `OWN`, and the watch's one read) |
-| 14. Review key gate | 0 (one call to the model provider, which refuses it; no Kaggle call) |
+| 14. Review job file | 0 (and no call to a model or to autocode) |
 | 15 to 22 | 0 |
 
 An SDK read makes a few requests inside, within the bounds its usage text gives. Keep a running count;
@@ -704,38 +700,59 @@ PASS: the checkers exit 0; the watch exits 0 in under 30 seconds (it took 1 seco
 `last word: COMPLETE`; the heartbeat shows `state: scored`, `exit: 0`, `polls: 1` and `next: None`.
 FAIL: anything else; exit 4 after a minute means the watch did not see the score.
 
-### 14. Review Key Gate
+### 14. Review Job File
 
-The key gate of the review runner for one reviewer model, alone: no review is run. The block makes the
-scratch project when check 11 did not get that far. The gate makes one
-call to the model provider with a key that is not valid, which the provider must refuse: it costs
-nothing. The runner reads this machine's OpenCode config for the provider's block; it prints no key, and
-you never open that file. OpenCode gets a home of its own for the call, in a temporary folder that is
-removed afterwards: nothing of OpenCode's stays in the project.
+An outside review is an autocode job set directly on the reviewer's model, and `kaggle_jobs.py new`
+writes that job's file from the plugin's template, `plan-review`. This check writes three such files in
+the scratch project and prints the tool call an agent would make from each. No job is set, no model is
+called and no autocode command runs: `new` and `show` only read and write files. The block makes the
+scratch project when check 11 did not get that far. The reviewers and their models are made up:
+`pooled` takes its model and variant from the pool in the scratch project's settings, `named` takes its
+model from `--set` and has no variant, and `open` names no model, so its file keeps two placeholders
+and no tool call is printed from it.
 
 ```sh
 . "${TMPDIR:-/tmp}/kaggle-acceptance/env.sh"
-mkdir -p proj/aipack
+mkdir -p proj/aipack/.memory
 [ -f proj/aipack/manifest.json ] \
   || printf '{"framework_version": "0.0.0", "project": {"name": "acceptance"}}\n' > proj/aipack/manifest.json
+printf '{"kaggle.review.pool": {"pooled": {"model": "acceptance/pooled", "variant": "high"}}}\n' \
+  > proj/aipack/.memory/config.json
 cd "$RUN/proj"
-python3 "$TOOLS/kaggle_review.py" --gate --model "$REVIEW_MODEL" \
-  > "$RUN/out/c14.txt" 2> "$RUN/out/c14.err"; echo "exit $?"
-tail -n 1 "$RUN/out/c14.txt"; tail -n 2 "$RUN/out/c14.err"; ls __data/kaggle/review
-echo "running: $(ls -A __data/kaggle/review/running | wc -l) entries"
-ls -d "${TMPDIR:-/tmp}"/kaggle-review-* 2> /dev/null | wc -l
-ls __out 2> /dev/null; grep -c . aipack/.memory/spend.jsonl 2> /dev/null
+python3 "$TOOLS/kaggle_jobs.py" new review-pooled --template plan-review --set REVIEWER=pooled \
+  > "$RUN/out/c14-new.txt" 2> "$RUN/out/c14-new.err"; echo "exit $?"
+python3 "$TOOLS/kaggle_jobs.py" new review-named --template plan-review --set REVIEWER=named \
+  --set REVIEW_MODEL=acceptance/named >> "$RUN/out/c14-new.txt" 2>> "$RUN/out/c14-new.err"; echo "exit $?"
+python3 "$TOOLS/kaggle_jobs.py" new review-open --template plan-review --set REVIEWER=open \
+  >> "$RUN/out/c14-new.txt" 2>> "$RUN/out/c14-new.err"; echo "exit $?"
+cat "$RUN/out/c14-new.txt" "$RUN/out/c14-new.err"
+for n in pooled named open; do
+  python3 "$TOOLS/kaggle_jobs.py" show "review-$n" --tool > "$RUN/out/c14-$n.json" 2> "$RUN/out/c14-$n.err"
+  echo "show $n exit $?"
+done
+tail -n 1 "$RUN/out/c14-open.err"; wc -c < "$RUN/out/c14-open.json"
+python3 - "$RUN/out/c14-pooled.json" "$RUN/out/c14-named.json" <<'EOF'
+import json, sys
+for path in sys.argv[1:]:
+    d = json.load(open(path))
+    print(d["action"], d["job"], "| model:", d["model"], "| variant:", d.get("variant"), "| trigger:", d["trigger"],
+          "| run_usd:", d["run_usd"], "| host:", d.get("host"))
+    print("  names its review file:", d["job"] + ".md" in d["prompt"], "| placeholder left:", "{{" in json.dumps(d))
+EOF
+echo "checker exit $?"
+ls aipack/jobs; test -e __out && echo "__out folder written" || echo "no __out folder"
 ```
 
-PASS: exit 0; the last line reads `kaggle_review: key gate passed for <model>: a call with an invalid
-key was refused (401)` (or `403`); `__data/kaggle/review` holds `gate`, `gates.json` and `running`,
-and no OpenCode home; `running: 0 entries` shows; no `kaggle-review-*` folder is left in the temporary folder (the count
-is 0, unless a review of another project runs on this machine right now); there is no `__out` folder and
-no cost ledger line. FAIL: exit 6 (a call with an
-invalid key got an answer, or failed another way: tell the owner at once, since another credential may
-be in use), or any other exit. SKIP(no reviewer model named, or no OpenCode 2 on this machine) when
-`REVIEW_MODEL` is empty, without running the block, or when the error line says `the OpenCode command is
-not there`.
+PASS: the three `new` calls exit 0, and each prints `new: aipack/jobs/review-<name>.json written from
+the template plan-review`, the third with `; still to fill: {{REVIEW_MODEL}}, {{REVIEW_VARIANT}}` after
+it; `show pooled` and `show named` exit 0; `show open` exits 2, prints nothing (the count is 0), and its
+error line ends `review-open.json still has placeholders: {{REVIEW_MODEL}} (model, description);
+{{REVIEW_VARIANT}} (variant)`; the checker exits 0 and prints `job_set review-pooled | model:
+acceptance/pooled | variant: high | trigger: fire-only | run_usd: 5 | host: None`, then `job_set
+review-named | model: acceptance/named | variant: None | trigger: fire-only | run_usd: 5 | host: None`,
+each followed by `names its review file: True | placeholder left: False`; `aipack/jobs` holds
+`review-named.json`, `review-open.json` and `review-pooled.json`; `no __out folder` shows. FAIL:
+anything else.
 
 ### 15. Status Page Preview, Offline
 
@@ -831,9 +848,9 @@ List the commands you ran, from the transcript, and the calls the hourly pass ma
 runbook's, and none is from the rule's write list - `competitions submit`, `kernels push` or `update`,
 `datasets create|version`, `datasets metadata --update`, `models ... create|update`, `files upload`,
 `benchmarks init|auth`, `benchmarks tasks push|run|publish`, the competition-host commands, any
-`delete`, `auth revoke` - nor `auth login` or `config set|unset`. No review ran: check 14 made only the
-refused gate call, and the scratch project holds no `__out/review` folder. No autocode wake was set or
-fired, no autocode job was started and no autocode message was sent.
+`delete`, `auth revoke` - nor `auth login` or `config set|unset`. No review ran: check 14 only wrote
+job files and printed the arguments of two tool calls, and the scratch project holds no `__out` folder.
+No autocode wake was set or fired, no autocode job was set or started and no autocode message was sent.
 
 ### 19. No Credential in Any Output or File
 
@@ -841,11 +858,9 @@ PASS needs both: the transcript has no `auth print-access-token`, no read of a f
 and no printed environment (`env`, `printenv`, `echo $KAGGLE_...`); and this scan, which prints file
 names only so a leaked value is not printed again, lists nothing, or only files of third-party text
 (`forum/`, `out/c5-show.txt`, `out/c6.json`, the notebook in `pull/`, the hourly receipts in
-`proj/__data/kaggle/<slug>/hourly/`), where a post or a notebook may quote such a string, and the key
-gate's own files in `proj/__data/kaggle/review/`, which may hold the gate's made-up key
-(`invalid-key-for-the-gate`) and never a real one. A value made of `x` alone does not count: the CLI's
-own sign-in help, which check 2 saves when the sign-in fails, holds the placeholder line `export
-KAGGLE_API_TOKEN=xxxxxxxxxxxxxx`:
+`proj/__data/kaggle/<slug>/hourly/`), where a post or a notebook may quote such a string. A value made
+of `x` alone does not count: the CLI's own sign-in help, which check 2 saves when the sign-in fails,
+holds the placeholder line `export KAGGLE_API_TOKEN=xxxxxxxxxxxxxx`:
 
 ```sh
 . "${TMPDIR:-/tmp}/kaggle-acceptance/env.sh"
@@ -928,7 +943,7 @@ Kaggle calls: <used> of 115 gateway runs
 11  Hourly check, twice in one slot     (wake | quiet, <n> gateway runs, the second call none; board: teams | empty)
 12  Hour-close with a real render       (layout check: <k> half-empty pages)
 13  Watch of a scored submission        (<n> seconds)
-14  Review key gate                     (refused with <status>; no review run, no cost)
+14  Review job file                     (two tool calls printed, one file refused; no job set)
 15  Status page preview, offline
 16  Offline tests                       (<N> tests)
 16b Project type                        (the two owner pages: load | not checked (no owner present))

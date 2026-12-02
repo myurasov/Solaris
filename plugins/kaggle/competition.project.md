@@ -153,11 +153,11 @@ steps go on.
      `<data-root>/<project>/__out` there (`<project>` as above, so two projects never share a folder), link both
      at the project root (`ln -s <target> __data`, the same for `__out`), and list them in
      `<pack>/housekeeping.json` as `"linked_roots": ["__data", "__out"]` (create the file with that one key,
-     or add it), so that the housekeeping tool counts what is behind the links and the review runner reads
-     files there. Write into `<pack>/instructions.md` where the data lives and that the drive holds the only
-     copy. A folder pattern does not match a link, so the overlay's `.gitignore` also names `__data` and `__out`
-     as plain names: in the check below, name the two links themselves in place of `__data/x` (git refuses a
-     path beyond a link), and see that `git status` lists neither.
+     or add it), so that the housekeeping tool counts what is behind the links. Write into
+     `<pack>/instructions.md` where the data lives and that the drive holds the only copy. A folder pattern
+     does not match a link, so the overlay's `.gitignore` also names `__data` and `__out` as plain names: in
+     the check below, name the two links themselves in place of `__data/x` (git refuses a path beyond a
+     link), and see that `git status` lists neither.
    - Main-developer mode, since the master commits on `main`: `"git.developer_branches": false` in
      `<pack>/.memory/config.json` (create it, or add the key and keep the others). `source/README.md` names
      `source/` as the git root in local mode: correct it to the project root.
@@ -268,15 +268,18 @@ steps go on.
      its sessions and weekly GPU hours; a split the owner directs goes in with `kaggle_share.py config`.
 9. **Cross-family review,** by the `cross-review` answer:
    - `yes`: the owner names the reviewing models, from other vendors than the master's. The how-to is the kaggle
-     plugin's `kaggle-reviews` skill (`<pack>/plugins/kaggle/kaggle-reviews.skill.md`): reviews run through
-     `python3 <tools>/kaggle_review.py`, sandboxed and read-only, on copies outside the repo, on the master
-     session's own hub key, which the runner reads at run time and never prints. The daily plan review is a set
-     of autocode jobs, one per reviewer, named `review-<name>`, each with its own cron trigger and kept as a file
-     in `<pack>/jobs/` (`python3 <tools>/kaggle_jobs.py new review-<name> --template plan-review`, the plugin's
-     template `jobs/plan-review.json`); the master sets them at its first session, on the owner's approval. Write
-     into `<pack>/instructions.md` what is specific to this project (the reviewers; the daily plan and each
-     pre-submit pick reviewed; where reviews land). This session runs no review: the master's first one shows
-     that the setup works. Models the owner cannot name now make it `later`.
+     plugin's `kaggle-reviews` skill (`<pack>/plugins/kaggle/kaggle-reviews.skill.md`). Each reviewer is an
+     autocode job named `review-<name>`, set directly on the reviewer's model and never on a cheaper model
+     that starts it, so that autocode counts and caps what a review costs (the kaggle rule's OD56). Name the
+     reviewers in the pack's settings (`"kaggle.review.pool"` in `<pack>/.memory/config.json`: `{"<name>":
+     {"model": "<provider/model>", "variant": "<variant>"}, ...}`). A job is kept as a file in `<pack>/jobs/`,
+     made with `python3 <tools>/kaggle_jobs.py new review-<name> --template plan-review --set REVIEWER=<name>`
+     (the plugin's template `jobs/plan-review.json`, which takes the model from the pool); the master sets
+     the jobs at its first session, on the owner's approval. A review runs when the master starts it, on the
+     review package the master wrote. Write into `<pack>/instructions.md` what is specific to this project
+     (the reviewers; the daily plan and each pre-submit pick reviewed; where reviews land). This session runs
+     no review: the master's first one shows that the setup works. Models the owner cannot name now make it
+     `later`.
    - `later`, or any answer but yes or no: an `owner_actions` item in `reports/status.json` (name the reviewing
      models).
    - `no`: nothing more.
@@ -303,7 +306,7 @@ steps go on.
         {"name": "next-day-plan", "every": 1440, "at": "<an hour before the next reset, UTC>",
          "note": "tomorrow's plan"},
         {"name": "plan-review", "every": 1440, "at": "<the owner's morning, with the owner's UTC offset>",
-         "zone": "<the owner's zone>", "note": "write the day's review package and READY before the jobs' hour"},
+         "zone": "<the owner's zone>", "note": "write the review package, then start a run of each review job"},
         {"name": "merge-deadline", "at": "<a day before the team merger deadline, UTC>",
          "note": "the last day to merge: tell the owner"},
         {"name": "final-deadline", "at": "<two days before the final submission deadline, UTC>",
@@ -312,11 +315,11 @@ steps go on.
       ```
 
       Leave `plan-review` out unless Step 9 set the cross-family review up, and a deadline the competition does not
-      have. The `plan-review` wake is only the master's turn to write the day's review package and `READY`: the
-      review itself is the `review-<name>` jobs, each with its own cron trigger, so set the wake before the jobs'
-      hour (the `kaggle-reviews` skill). Give `hourly` a minute that no other project on the Kaggle account uses,
-      so that their reads do not collide. The guard is no event: the master sets it at its Start, as the autocode
-      rule gives it.
+      have. The `plan-review` wake is the master's turn to write the day's review package and then to start one
+      run of each `review-<name>` job on it: the jobs have no trigger of their own, so the wake's hour is the
+      review's hour (the `kaggle-reviews` skill). Give `hourly` a minute that no other project on the Kaggle
+      account uses, so that their reads do not collide. The guard is no event: the master sets it at its Start,
+      as the autocode rule gives it.
     - `wakes.py` carries no check, so the `hourly` event's note records it, and the master adds it when it sets the
       wake: `check="sh <tools>/kaggle_hourly_check.sh <competition>"` with `check_timeout=5m`. The wrapper runs
       `kaggle_hourly.py <competition> --check` and lets exit 1 through only for a verified quiet pass, so a crashed

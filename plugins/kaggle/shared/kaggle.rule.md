@@ -1,4 +1,4 @@
-_Rev. 15_
+_Rev. 16_
 
 # Rule: Kaggle (Always-On) <!-- omit in toc -->
 
@@ -116,6 +116,11 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   full ID through the endpoint the owner chose for it (where a hub offers one model through several clouds,
   never switch between them yourself), and check the model that actually ran; the playbook's cross-family
   review adds another vendor's model. <!-- OD07 -->
+- No proxy models: when a task goes to another model (an outside review, a worker of another family), that
+  model's session is the autocode job or the subagent itself: set the job with that model and its variant.
+  Never set a job or a subagent on one model only to start another model from its shell: autocode then counts
+  the starter and misses the model that did the work, and no cap binds it. An entry's or an experiment's own
+  model calls are not this: their cost goes to the ledger (OD11). <!-- OD56 -->
 - This model list replaces the older line that put every worker on the frontier tier, and for Kaggle work it
   overrides the tier defaults of `info/model-tiers.md` and the subagents rule. <!-- C1 -->
 - Workers run at the master's effort, never above it; the owner chooses that effort per session, and no file

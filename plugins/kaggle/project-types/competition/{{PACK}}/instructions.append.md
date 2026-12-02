@@ -51,9 +51,9 @@ the rules and their evidence. Kaggle commands run from the project root; `<tools
   `{{PACK}}/.memory/schedule.json`, which then stays a frozen record (`autocode_wake action=list` is the truth):
   `hourly` with its check, `kaggle-reset` and `next-day-plan` in UTC on the Kaggle reset, `plan-review` in the
   owner's zone once cross-family review is set up, one-off wakes for the deadlines, and `guard`, the idle guard.
-  The `plan-review` wake is only the master's turn to write the day's review package and `READY` before the
-  review jobs' hour: the review itself is the `review-<name>` jobs. A new event is a new wake. No session clock
-  runs, and no turn is owed by the hour.
+  The `plan-review` wake is the master's turn to write the day's review package and then to start one run of
+  each `review-<name>` job on it: the jobs have no trigger of their own. A new event is a new wake. No session
+  clock runs, and no turn is owed by the hour.
 - **Hard-rules card:** `{{PACK}}/card.md` (at most about 3 KB) holds the rules that must survive a compaction; the
   master reads it again after each one (the autocode Start skill's Read step). A new owner direction of that
   weight joins it in the same turn.
@@ -84,10 +84,11 @@ the rules and their evidence. Kaggle commands run from the project root; `<tools
   each checked on its own at the hourly pass.
 - **Compute** (the owner's answer at creation): {{ANSWER_COMPUTE}}.
 - **Cross-family review** (the owner's answer at creation: {{ANSWER_CROSS_REVIEW}}): once set up, models from other
-  vendors review the daily plan and each pre-submit pick, read-only, on copies outside the repo, through
-  `python3 <tools>/kaggle_review.py` on the master session's own hub key, which is never printed. The daily plan
-  review is a set of autocode jobs, one per reviewer (`review-<name>`), each with its own cron trigger, kept as
-  files in `{{PACK}}/jobs/` with `python3 <tools>/kaggle_jobs.py` (the plugin's `kaggle-reviews` skill).
+  vendors review the daily plan and each pre-submit pick, read-only by their job's prompt. Each reviewer is an
+  autocode job (`review-<name>`) set directly on the reviewer's model, never on a cheaper model that starts it,
+  so that autocode counts and caps what a review costs (the kaggle rule's OD56). The jobs are kept as files in
+  `{{PACK}}/jobs/` with `python3 <tools>/kaggle_jobs.py`, and the master starts their runs on the day's review
+  package once it is written (the plugin's `kaggle-reviews` skill).
 - **Direction IDs:** this project numbers its own directions `L01`, `L02`, ... (the directions log, the card, this
   file). The `ODnn` numbers belong to the kaggle plugin's registry: cite them, never mint one.
 - **Git:** one repo at the project root, on `main`. Commit each related group of changes; once the owner has approved

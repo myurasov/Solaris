@@ -3,7 +3,7 @@ name: kaggle-checks
 triggers: ["presubmit", "pre-submit check", "pre-submit review", "hourly check", "hourly pass", "gated submit"]
 summary: The checks around a Kaggle submission - kaggle_presubmit.py shows what is new since the last pre-submit review (the forum with host posts first, the competition pages, the public notebooks, the board; it reuses a young hourly pass's board and notebook reads and passes by a board read marked unreliable) with a TRIGGERS block, and --ack records the review; kaggle_submit.py makes one gated submit from a submission record (refused without a complete record, a fresh acked check, a finished kernel run and a one-line review; a submit Kaggle refuses is recorded with Kaggle's reason; never retried blindly; --landed records an unclear attempt that the submissions list shows); kaggle_watch.py waits for one score as a watched background job; kaggle_hourly.py is the hourly pass of the read-only checks, run as the check of the hourly autocode wake through its guard kaggle_hourly_check.sh (--check, one pass per hour with a receipt, a quiet hour takes no turn, a wake that is not closed wakes again), as the hour-close of the turn it woke (--close, the status page rebuilt offline, every receipt since the last close marked handled, their reasons and held news printed in full, the status block) and as a plain pass by hand, with a line per check, flagging what needs a decision (board jumps, errored submissions with Kaggle's error text, unpushed commits, a master off its allowed models or at another effort than the pack sets, spend limits, a stopped peer master, an older plugin copy, a stalled own line, HTTP 429 as one line; an unchanged flag held back for hours), then a status block for the hour's log, not a message to the owner (outlook, progress, tracks, machine health).
 ---
-_Rev. 10_
+_Rev. 11_
 
 # Skill: kaggle-checks - Pre-Submit Check, Gated Submit, Hourly Pass <!-- omit in toc -->
 
@@ -469,8 +469,9 @@ with no recorded effort is never judged.
   included, with its runs' share named, against `"ai.daily_budget_usd"`; a daily cap the owner set on the
   autocode server is shown beside it.
 - **The cost ledger:** today's total of each category of `<pack>/.memory/spend.jsonl`, where every cost that
-  autocode does not count goes. An outside review is one of them: `kaggle_review.py` adds a line per run
-  (category `outside reviews` by default), since the reviewer runs outside the session.
+  autocode does not count goes: cloud GPUs, other paid services, the model calls an entry or an experiment
+  makes itself. An outside review is not one of them: it is a run of an autocode job set on the reviewer's
+  own model, which autocode counts (the line above).
 - **Brev:** today's cost from the nvidia-brev plugin's ledger `<pack>/.memory/brev-costs.md`, against
   `"brev.daily_limit_usd"` in the pack's settings (shown when the ledger or the limit exists). Each closed
   instance's cost (its row, added at deletion) is spread evenly over its life. Each instance the TOTAL row's

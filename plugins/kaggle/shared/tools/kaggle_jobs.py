@@ -1,10 +1,10 @@
-# rev. 1
+# rev. 2
 
 """kaggle_jobs: the project's autocode jobs, kept as files in the pack.
 
-An autocode job (a fresh session that runs a prompt on a trigger: a daily review, say) is defined on the autocode
-server. This tool keeps each definition as a file in the pack as well, so a change starts from a saved copy and
-a lost definition can be set again.
+An autocode job (a fresh session that runs a prompt, on a trigger or when an agent starts it: an outside review,
+say) is defined on the autocode server. This tool keeps each definition as a file in the pack as well, so a change
+starts from a saved copy and a lost definition can be set again.
 
     python3 <plugin-dir>/tools/kaggle_jobs.py list [--json]              the pack's files against the server's jobs
     python3 <plugin-dir>/tools/kaggle_jobs.py backup [NAME ...]          write the server's definitions into the pack
@@ -42,12 +42,18 @@ apply   sets each file named (by file name, or by the job's name) on the server 
 show    prints the file's definition. With --tool it prints, as one JSON object, the arguments of the agent's
         own call `autocode_me action=job_set` (job: the name's part after the last colon; the server names the
         job <agent ID>:<job>; empty fields are left out; run_usd is required there).
-new     writes <pack>/jobs/NAME.json from a template of the plugin (the jobs/ folder beside tools/: plan-review),
-        with each {{KEY}} replaced by --set KEY=VALUE. Filled in when not set: {{PROJECT_DIR}} the project
-        folder, {{PACK}} the ai-pack folder's name, {{TOOLS}} the folder this tool is in (relative to the
-        project when inside it, as a copied plugin's is; the full path of a linked plugin's), and {{ZONE}} the
-        pack's "owner.timezone" (<pack>/.memory/config.json, else <pack>/defaults.json) when that is set. It
-        names the placeholders still open. An existing file is kept unless --force.
+new     writes <pack>/jobs/NAME.json from a template of the plugin (the jobs/ folder beside tools/: plan-review,
+        an outside review as a job on the reviewer's own model), with each {{KEY}} replaced by --set KEY=VALUE
+        (KEY= sets it empty). Filled in when not set, where the template has the placeholder: {{PROJECT_DIR}}
+        the project folder, {{PACK}} the ai-pack folder's name, {{TOOLS}} the folder this tool is in (relative
+        to the project when inside it, as a copied plugin's is; the full path of a linked plugin's), {{ZONE}}
+        the pack's "owner.timezone" when that is set, and, with --set REVIEWER=<name>, {{REVIEW_MODEL}} and
+        {{REVIEW_VARIANT}} from that reviewer's entry in the pack's "kaggle.review.pool" ({"<name>":
+        {"model": "<provider/model>", "variant": "<variant>"}, ...}). The pool's variant goes only with the
+        pool's model: with another model set by hand, set its variant by hand too. A model that is known with
+        no variant named gets an empty variant; with no model known, both stay open. A pack setting is read
+        from <pack>/.memory/config.json, else <pack>/defaults.json. It names the placeholders still open. An
+        existing file is kept unless --force.
 
 backup and apply need the owner's autocode CLI. A script in an agent's shell can call only `autocode me`, `fire
 me` and `send`, so there both stop with exit 3 and say so: the owner runs them in a terminal, or the agent sets
@@ -516,6 +522,30 @@ def cmd_show(a, root, pack):
     return 0
 
 
+def reviewer_values(pack, given):
+    """{{REVIEW_MODEL}} and {{REVIEW_VARIANT}} of a review job: what --set gives, else what the entry of --set
+    REVIEWER=<name> in the pack's "kaggle.review.pool" holds. The pool's variant goes only with the pool's model: a
+    model named by hand that is another one does not take it. A model that is known with no variant named gets an
+    empty variant, so that placeholder does not stay open."""
+    pool, name = pack_setting(pack, "kaggle.review.pool"), given.get("REVIEWER")
+    entry = pool.get(name) if isinstance(pool, dict) and name else None
+    entry = entry if isinstance(entry, dict) else {}
+    model, variant = [v.strip() if isinstance(v, str) and v.strip() else None
+                      for v in (entry.get("model"), entry.get("variant"))]
+    values = {}
+    if "REVIEW_MODEL" in given:
+        values["REVIEW_MODEL"] = given["REVIEW_MODEL"]
+    elif model:
+        values["REVIEW_MODEL"] = model
+    if "REVIEW_VARIANT" in given:
+        values["REVIEW_VARIANT"] = given["REVIEW_VARIANT"]
+    elif variant and values.get("REVIEW_MODEL") == model:
+        values["REVIEW_VARIANT"] = variant
+    if "REVIEW_MODEL" in values:
+        values.setdefault("REVIEW_VARIANT", "")
+    return values
+
+
 def cmd_new(a, root, pack):
     if not FILE_RE.fullmatch(a.name):
         raise Stop(EXIT_USAGE, f"not a file name: {a.name!r} (letters, digits, . _ -)")
@@ -537,6 +567,8 @@ def cmd_new(a, root, pack):
         if not eq or not re.fullmatch(r"[A-Za-z0-9_]+", key):
             raise Stop(EXIT_USAGE, f"--set takes KEY=VALUE, not {pair!r}")
         given[key] = value
+    # and a reviewer's model and variant; like the values above, they go only where the template has the placeholder
+    values.update(reviewer_values(pack, given))
     values.update(given)
     path = jobs_dir(pack) / f"{a.name}.json"
     if path.exists() and not a.force:
