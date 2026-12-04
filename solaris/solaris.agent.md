@@ -239,7 +239,7 @@ Both are also baked into each project's `engineer.agent.md` so a detached ai-pac
 ## Sandboxed Harnesses
 
 Not every harness runs commands with full access (evidence: the agent-bench runs of 2026-08-08,
-`projects/tmp/agent-bench/`). When a command fails with a permission / network error, do not
+`projects/tmp/_archive/agent-bench/`). When a command fails with a permission / network error, do not
 grind against the sandbox - climb this ladder and **disclose each step**:
 
 1. **Prefer harness-native tools** where they bypass the shell sandbox (web fetch/search over
@@ -263,7 +263,7 @@ where a tier is a *known* hard denial, go straight to the next one. Current know
 launching Chromium under a Codex-class Seatbelt sandbox (SIGABRT / exit `-6`, plus a macOS
 "quit unexpectedly" dialog) - escalate the launch directly; and escalated processes there do
 not persist between shell calls, so keep launch/drive/stop in one call. Add to this list as
-new hard denials are established (evidence: `projects/tmp/agent-bench/`).
+new hard denials are established (evidence: `projects/tmp/_archive/agent-bench/`).
 
 **Name-blocks are a different animal.** A permission layer that denies a command by *name*
 (e.g. bare `ssh`/`open` here) is not a sandbox: a `/tmp` pass-through wrapper is the fix, and
