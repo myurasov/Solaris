@@ -3,8 +3,8 @@
   "schema_version": 1,
   "files": {
     "shared/autocode-start.skill.md": {
-      "rev": 6,
-      "hash": "c936c5af843b332b6bd947fa00fdc4c8e594e89b2b3d97a99f8badb198424d5f",
+      "rev": 7,
+      "hash": "4df33f232257538bed3e00e7fe1e387054661256c097c1d9c497e8c080587aba",
       "history": [
         {
           "rev": 1,
@@ -29,17 +29,17 @@
         {
           "rev": 6,
           "hash": "c936c5af843b332b6bd947fa00fdc4c8e594e89b2b3d97a99f8badb198424d5f"
+        },
+        {
+          "rev": 7,
+          "hash": "4df33f232257538bed3e00e7fe1e387054661256c097c1d9c497e8c080587aba"
         }
       ]
     },
     "shared/autocode.rule.md": {
-      "rev": 15,
-      "hash": "5cbb5c9121c9ae188a11c6d4cacbf9f3e5558056a7541dca8e4eb97d81d7367d",
+      "rev": 16,
+      "hash": "6e3fe2766bb2e247e1e38077d01a4052e361817733135c2f42511fb392c083ab",
       "history": [
-        {
-          "rev": 6,
-          "hash": "9562a984a3838bcf7f0953761748f73ee438b803cf9e1c81cd2c9f206822e6de"
-        },
         {
           "rev": 7,
           "hash": "1e76b3c32aee08e2529fe3bb0aacc1e3b59e767f8f5f569aa3e4da9f034a7746"
@@ -75,6 +75,10 @@
         {
           "rev": 15,
           "hash": "5cbb5c9121c9ae188a11c6d4cacbf9f3e5558056a7541dca8e4eb97d81d7367d"
+        },
+        {
+          "rev": 16,
+          "hash": "6e3fe2766bb2e247e1e38077d01a4052e361817733135c2f42511fb392c083ab"
         }
       ]
     },

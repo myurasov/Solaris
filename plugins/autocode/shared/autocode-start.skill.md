@@ -3,7 +3,7 @@ name: autocode-start
 triggers: ["run as autocode agent", "start as an autocode agent", "start the autocode session", "autocode start"]
 summary: Start a project's session as an autocode agent - register the agent ID, check that its shells carry autocode's values, turn Solaris self-compaction off where needed, read the read-first set by hand, convert the schedule into wakes (wakes.py), set the idle guard wake with its check (guard.py), stop the old session clock, and tell the owner whether the session comes back by itself after a reboot.
 ---
-_Rev. 6_
+_Rev. 7_
 
 # Skill: autocode-start - Start a Session as an Autocode Agent <!-- omit in toc -->
 
@@ -39,6 +39,8 @@ the first start, record the ID and the start prompt under an "Autocode" heading 
   itself.
 - A tool that answers that this OpenCode is too old (autocode needs OpenCode 2.3.0 or later) means nothing here is
   connected: tell the owner and stop.
+- An answer that says automations of this session were paused (autocode 1.4.0 on OpenCode 2.4: OpenCode's own
+  automations are off for an agent, the rule's Clock): set a wake for each in step 5, and never resume one.
 - To change the agent's ID later, `autocode_me action=rename id=<new id>` (the wakes, spend, settings and jobs come
   along, and the old ID forwards), then record the new ID in `<pack>/instructions.md` and title the session
   `@<new id>`; never unregister and register for that.

@@ -100,6 +100,13 @@ a stand-in `autocode` program first on the PATH and no autocode values in the en
 
 ## Changelog
 
+- 0.5.10: autocode 1.4.0. The rule (rev 16) says that OpenCode 2.4's own automations are off for an agent and its
+  Subagents (a prompt on a schedule is a wake, work in a fresh session a job); that the model and its effort are the
+  owner's to choose, change without a notice, and that `autocode_me action=model` is the owner's operation, used only
+  with the path of a token file the owner gave; what happens when a model loses the effort a session is set to (the
+  nearest effort, a retry at once, an Inbox alert); that OpenCode 2.4's video jobs and Code Mode programs count as a
+  turn's background work; and that a run keeps the prompt it was sent. The Start skill (rev 7) says what to do when
+  registering pauses the session's automations. No project steps.
 - 0.5.9: autocode 1.3.0, which puts its group in front of every setting's name (`agent.wake_mode`, `agent.compact_at`,
   `server.timezone`) and tells only active sessions at once when their settings change. The rule (rev 15) and the Start
   skill (rev 6) name the settings the new way, and the rule says that `your settings changed` comes inside the next turn
