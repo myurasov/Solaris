@@ -100,6 +100,11 @@ a stand-in `autocode` program first on the PATH and no autocode values in the en
 
 ## Changelog
 
+- 0.5.11: autocode 1.4.2. The rule (rev 17) says that a change of the session's model by the owner is announced by
+  the prompt `your model changed` (before 1.4.2 no notice came; an effort alone is still not announced), what that
+  prompt asks (nothing, when the session was not stuck) and what to do when it says that the turn was stopped while
+  OpenCode retried a request to the old model, or that the last turn failed (continue where that turn left off). No
+  project steps.
 - 0.5.10: autocode 1.4.0. The rule (rev 16) says that OpenCode 2.4's own automations are off for an agent and its
   Subagents (a prompt on a schedule is a wake, work in a fresh session a job); that the model and its effort are the
   owner's to choose, change without a notice, and that `autocode_me action=model` is the owner's operation, used only
