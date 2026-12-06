@@ -37,13 +37,9 @@
       ]
     },
     "shared/autocode.rule.md": {
-      "rev": 17,
-      "hash": "776f18e2420e38ca1944271be12b6a938136d28025ae47550d6ca631310c1893",
+      "rev": 18,
+      "hash": "9c77fe6ba86f5fa95156ce8d922bd66360f020eba3537c21bf174e90a27e0a77",
       "history": [
-        {
-          "rev": 8,
-          "hash": "409196fdcb6963a3345e968a9dbde799b8b10d1f65edfcc70c5e2e67feaf457e"
-        },
         {
           "rev": 9,
           "hash": "34d54c989c3b37abec0716bb0b900d91d589c66b928746febdfe641446365bf3"
@@ -79,6 +75,10 @@
         {
           "rev": 17,
           "hash": "776f18e2420e38ca1944271be12b6a938136d28025ae47550d6ca631310c1893"
+        },
+        {
+          "rev": 18,
+          "hash": "9c77fe6ba86f5fa95156ce8d922bd66360f020eba3537c21bf174e90a27e0a77"
         }
       ]
     },

@@ -100,6 +100,11 @@ a stand-in `autocode` program first on the PATH and no autocode values in the en
 
 ## Changelog
 
+- 0.5.12: autocode 1.4.3. The rule (rev 18) says that a run that still works shows its cap in the session's status
+  and that a run's own status says what the run spent and its cap; that a session that was not active when its
+  model changed hears of it inside its next turn (`while you were not active`); and that after a restart one of
+  two prompts continues the cut turn, OpenCode's own or `[autocode] resume`, which autocode no longer types into a
+  session that already runs a turn. No project steps.
 - 0.5.11: autocode 1.4.2. The rule (rev 17) says that a change of the session's model by the owner is announced by
   the prompt `your model changed` (before 1.4.2 no notice came; an effort alone is still not announced), what that
   prompt asks (nothing, when the session was not stuck) and what to do when it says that the turn was stopped while
