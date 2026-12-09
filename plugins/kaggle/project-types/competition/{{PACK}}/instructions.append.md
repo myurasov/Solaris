@@ -103,6 +103,7 @@ The master runs only as an autocode agent, an OpenCode 2 session. The reference 
 `{{PACK}}/plugins/autocode/autocode-start.skill.md` (for a linked plugin, both are in the Solaris checkout's
 `plugins/autocode/shared`). Only what is specific to this project is kept here.
 
-- **Agent ID:** (set at the first start; the suggested form is `kaggle:<short name>:master`).
+- **Agent ID:** (set at the first start; the suggested form is `<prefix>:kaggle:<short name>:master`, with the
+  agent-ID prefix of `solaris.tools.config get autocode.id_prefix`, or `kaggle:<short name>:master` with none).
 - **Start prompt:** (recorded at the first start).
 - **Wakes and checks of this project:** (the wakes set at the first start, each with its trigger and its check).

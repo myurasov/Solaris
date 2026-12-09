@@ -16,7 +16,7 @@ questions: [{"key": "competition", "ask": "Kaggle competition slug, the path seg
   {"key": "cross-review", "ask": "Set up cross-family reviews now, other vendors' models reviewing the daily plan and each pick (yes, later or no)?", "choices": ["yes", "later", "no"], "default": "yes"},
   {"key": "timezone", "ask": "Your timezone for owner-facing times and the owner's day, an IANA name such as Europe/London (empty: owner.timezone, else this machine's)?"}]
 ---
-_Rev. 3_
+_Rev. 4_
 
 # Project Type: Kaggle Competition <!-- omit in toc -->
 
@@ -47,8 +47,10 @@ The shape of the competition projects this type was drawn from; planning keeps i
   written brief; `reviewer` attacks every result and kernel before it counts, read-only. All three share
   `<pack>/instructions.md`; their models and effort follow the kaggle rule. The master runs as an autocode agent
   (the autocode plugin's rule and Start skill): wakes and their checks are its clock, and no session clock runs.
-  Its agent ID, suggested as `kaggle:<short name>:master` (a short name for the competition, such as the project's
-  slug without `kaggle-`), is recorded under "Autocode" in `<pack>/instructions.md` at its first start.
+  Its agent ID, suggested as `<prefix>:kaggle:<short name>:master` (`<prefix>` is the agent-ID prefix that `uv run
+  --directory <solaris root> -m solaris.tools.config get autocode.id_prefix --dir <project>` prints, `kaggle:<short
+  name>:master` when it prints an empty line; a short name for the competition, such as the project's slug without
+  `kaggle-`), is recorded under "Autocode" in `<pack>/instructions.md` at its first start.
 - **Plugins:** `kaggle` (the gateway, the tools, the playbook), `autocode` (the master's wakes, wake checks, idle
   guard, watched jobs and reports to the owner) and `reporting` (renders the status page) are required. The
   compute answer decides which optional ones the project needs: `resource-sharing` for the owner's
@@ -389,7 +391,7 @@ Tell the owner, briefly:
   restart), open OpenCode 2 in the project folder, on Opus 5.5 or the model the owner names (that one goes into
   `"kaggle.allowed_models"` of `<pack>/.memory/config.json`), at the effort the owner chooses: the effort is the
   owner's choice for each session, no file fixes it, and workers never run above it. Give it: "Act as the
-  project's primary persona and run as autocode agent `kaggle:<short name>:master`: follow
+  project's primary persona and run as autocode agent `<prefix>:kaggle:<short name>:master`: follow
   `<pack>/plugins/autocode/autocode-start.skill.md`." The master registers, records its agent ID and this prompt
   under "Autocode" in `<pack>/instructions.md`, reads the read-first set, the playbook core and the kind skill,
   sets the wakes from the schedule (the `hourly` wake with its check) and the guard, and works through

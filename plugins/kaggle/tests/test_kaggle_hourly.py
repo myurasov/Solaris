@@ -1147,13 +1147,14 @@ class RowTests(Hourly):
                                                     "(+0.008), 1 public (+0.019); newest own gain the best")
 
     def test_a_bare_date_counts_from_its_start_in_this_machines_zone(self):
+        # from the start of a day five days back: 5.0 to 6.0 days, which shows as 6.0 late in the evening
         today = datetime.now().astimezone().date()
         entry = {"entry": "201", "score": "0.432", "gain": "+0.004", "origin": "own",
                  "date": str(today - timedelta(days=5))}
         self.status({"lineage": [entry]})
         out = self.hourly()[1]
         self.assertRegex(self.line(out, "own-line"),
-                         r"^own-line   FLAG newest own-work gain: entry 201, 5\.\d days ago$")
+                         r"^own-line   FLAG newest own-work gain: entry 201, (5\.\d|6\.0) days ago$")
         # a gain dated today is no stall; "date" is the only key read
         self.status({"lineage": [dict(entry, date=str(today))]})
         self.assertNotIn("own-line", self.hourly()[1])

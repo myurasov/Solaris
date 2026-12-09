@@ -183,6 +183,10 @@ kernel versions sent as `v<N>` by `kernels pull` and `kernels status`. Weigh tho
 
 ## Changelog
 
+- 0.12.1: a new master's suggested agent ID carries the Solaris agent-ID prefix: `<prefix>:kaggle:<short
+  name>:master`, where `<prefix>` is what `solaris.tools.config get autocode.id_prefix` prints (none: `kaggle:<short
+  name>:master`, as before), in the project type's master section and start prompt and in the overlay's Autocode
+  section. A test of the hourly pass's stall flag no longer fails late in the evening. No project steps.
 - 0.12.0: no proxy models. The rule gains OD56: a task for another model is an autocode job or subagent set
   directly on that model, so that autocode counts and caps its cost. The template `jobs/plan-review.json` is
   now a job on the reviewer's own model, `fire-only`, started by the master with the package folder as the
