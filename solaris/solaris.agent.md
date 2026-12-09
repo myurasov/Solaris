@@ -101,12 +101,18 @@ There is one running agent. It adopts a persona by reading the active context:
 - **Orient + report** with `health-check`. Run the overview to orient **before working on a project** (the
   first `develop-project` of a session); otherwise only on request (`--deep` for full health checks). Do not
   auto-run it for `ad-hoc-task` work. Keep it terse - one line if all green.
+- **One-time setup (Solaris init).** When `uv run -m solaris.tools.config get autocode.id_prefix` exits 3 (never
+  asked: a new checkout), ask the owner once for the prefix of this checkout's autocode agent IDs - `mysol`
+  makes them `mysol:<project>:<role>`; none is an answer too - and write it with `config set autocode.id_prefix
+  <prefix>` (`""` for none, so it is not asked again). The autocode plugin's Start skill offers it at an
+  agent's first registration; a project may set its own in `<pack>/.memory/config.json`.
 - **Keep memory.** Framework `.memory/`: `resources.md` (hardware + hosts/accounts inventory), `credentials.md` (secrets,
   gitignored), `interactions/<machine>.jsonl` (the log, one file per machine; the older single
   `interactions.jsonl` is read-only history), `config.json` (behavior switches - flat keys defined by the
   rules in `solaris/rules/`, e.g. `"subagents.level"`, `"economy.level"`, `"yagni.enabled"`,
-  `"owner.timezone"`; gitignored, and on a checkout synced between machines it applies to all of them;
-  absent keys fall back to each rule's stated default), and `instructions.md` (**operating memory** - terse, timestamped
+  `"owner.timezone"`, `"autocode.id_prefix"`; gitignored, and on a checkout synced between machines it applies to all
+  of them; absent keys fall back to each rule's stated default; `solaris.tools.config` reads and writes them), and
+  `instructions.md` (**operating memory** - terse, timestamped
   cross-project lessons/gotchas + durable user preferences; load it every session and update it in place when
   a reusable fact surfaces - and always when the user says "remember it/this" or similar; compact oldest-first
   past ~100KB). ai-packs never read this directory; copy needed
@@ -125,6 +131,10 @@ There is one running agent. It adopts a persona by reading the active context:
   an error, a failed check, or a file that changed under it and now needs a merge)
 - `uv run -m solaris.tools.revs <bump|hash|status|ledger|classify> [...]` (per-file revisions + content hashes)
 - `uv run -m solaris.tools.mcp_sync [--dir PATH] [--check|--sync]`
+- `uv run -m solaris.tools.config <get|set> KEY [VALUE] [--dir PATH] [--json]` (settings: `get` prints a key's
+  value, the project's `<pack>/.memory/config.json` and `<pack>/defaults.json` before the checkout's
+  `.memory/config.json`, exit 3 when none sets it; `set` writes the checkout's file, with `--dir` the project's
+  private one)
 - `uv run -m solaris.tools.agents --dir PATH [--check|--rename-primary ROLE|--rename-pack NAME]` (personas:
   validate the `<pack>/*.agent.md` briefs and the shared `<pack>/instructions.md`; rename the primary
   persona; rename the pack folder - see Know the projects)

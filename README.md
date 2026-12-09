@@ -35,7 +35,8 @@ git config core.hooksPath .githooks                        # optional commit-pol
 ```
 
 Open the repo root in Cursor or Claude Code and just talk to the agent - there are no slash
-commands. Try:
+commands. In the first session it asks once for the prefix of your autocode agent IDs (`mysol` makes them
+`mysol:<project>:<role>`; none is fine too) and keeps the answer in `.memory/config.json`. Try:
 
 - *"create a new python-cli project called pingpong"*
 - *"import project ~/code/my-app"*
@@ -251,7 +252,8 @@ Stdlib-only tools back the skills and run as modules (`uv run -m solaris.tools.<
 `session_clock` (a wake clock for scheduled agent work), `session_compact` (an OpenCode 2 session's
 self-compaction, which `interactions add` checks on every logged turn), `housekeeping` (a project's folder sizes against its
 data budget, tidying of its private folder, pruning by rule and of re-creatable data), `plugins` (plugin dependencies and the project
-types plugins provide, such as `kaggle:competition`), plus `uv run pytest` for the test suite. `read_first`, `skill_loader`,
+types plugins provide, such as `kaggle:competition`), `config` (settings such as the autocode agent-ID prefix, a
+project's own before the checkout's), plus `uv run pytest` for the test suite. `read_first`, `skill_loader`,
 `log_interaction` and `session_guard` are hooks - never run by hand.
 
 ## 11. Specification

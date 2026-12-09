@@ -692,6 +692,15 @@ Stdlib only; run as modules (`uv run -m solaris.tools.<name>`):
   `apply-type` renders a plugin type's overlay into a project. A cycle or a required dependency missing from
   `plugins/` is an error that names the chain. Exit 0 fine, 3 a dependency problem, an invalid type or a
   refused overlay (nothing written), 1 not found or unreadable, 2 bad usage.
+- `config` - settings, the flat keys of the config files (`get KEY [--dir PATH]`, `set KEY VALUE [--dir PATH]
+  [--json]`): `get` resolves a key - the first file that sets it wins: a project's `<pack>/.memory/config.json`,
+  then its `<pack>/defaults.json`, then the checkout's `.memory/config.json` - and prints it (a string as it is,
+  any other value as JSON); `set` writes the checkout's file, with `--dir` the project's private one, keeping every
+  other key. Exit 0 fine, 3 not set, 2 an unreadable file, a `--dir` without an ai-pack, or bad usage. Its first
+  key is `"autocode.id_prefix"`, the prefix of the checkout's autocode agent IDs (`mysol` makes them
+  `mysol:<project>:<role>`; `""` none): the orchestrator asks for it once, in the first session that finds it unset
+  (Solaris init; `health-check` reports it), and the autocode plugin's Start skill offers it at an agent's first
+  registration.
 - `session_clock` - a one-shot wake clock (`--dir PATH|--schedule FILE [--after TIME] [--cap MINUTES, 0 none]
   [--check|--status|--stop]`),
   started as a background command, since a finished background command always wakes the session while

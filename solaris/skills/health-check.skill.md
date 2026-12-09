@@ -35,7 +35,9 @@ demand.
 4. **Tasks** - the most recent `tasks/<YYYY>/<MM>/<date>-<slug>/` folders, with the first line of each
    `notes.md`.
 5. **MCP** - `uv run -m solaris.tools.mcp_sync --check` at the root (fix: `mcp_sync --sync`).
-6. **Framework** - `uv run -m solaris.tools.version current`.
+6. **Framework** - `uv run -m solaris.tools.version current`; and `uv run -m solaris.tools.config get
+   autocode.id_prefix`: exit 3 means the one-time setup was never done (ask the owner for the agent-ID prefix -
+   `solaris/solaris.agent.md`, One-time setup).
 7. **Interaction log** - spot-check `uv run -m solaris.tools.interactions show --last 20` (every machine's file,
    merged): recent meaningful turns should carry agent-authored `{ts, project, prompt, request, outcome}`
    entries, not just the hook's `{ts, cwd, ide, prompt}` backstop lines. If full entries are missing for
