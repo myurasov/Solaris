@@ -33,7 +33,7 @@ What the rule asks for:
 | File | What it is |
 |---|---|
 | `shared/autocode.rule.md` | Always-on rule: start, clock, guard, background work, compaction, workers, messages, shared hosts, logging and spend, notices and restarts. |
-| `shared/autocode-start.skill.md` | Starting a session, once: register, check the shells, self-compaction, the read-first set, the schedule as wakes with the guard, and where the session comes back by itself. |
+| `shared/autocode-start.skill.md` | Starting a session, once: register (a new agent's ID gets the checkout's prefix), check the shells, self-compaction, the read-first set, the schedule as wakes with the guard, and where the session comes back by itself. |
 | `shared/tools/guard.py` | The guard's check and its state: open work (`on`, `off`, `wait`, `--steps FILE`), watched background jobs (`job start`, `list`, `stop`, `extend`, `done`), `status`. Stdlib only, Python 3.8 or later. |
 | `shared/tools/wakes.py` | Prints autocode wake specs from `<pack>/.memory/schedule.json`: UTC crons that keep their instants, crons in a zone for events tied to people's local time (`--zone`, `--local`, a per-event `zone`), a wake name for every event; `--show NAME` prints one event's note. |
 | `tests/` | Offline tests of the two tools (stdlib `unittest`); not copied into projects. |
@@ -49,6 +49,21 @@ background service) and give it: "Act as the project's primary persona and run a
 schedule into wakes on its first start, sets the guard and stops the old clock. Attaching the plugin (copied or
 linked) turns Solaris self-compaction off for the project, as autocode compacts its sessions; after a compaction,
 autocode's `[autocode] compaction done` tells the session to go on with what is left.
+
+**The agent ID and its prefix.** The agents of one Solaris checkout share a prefix, the setting
+`autocode.id_prefix` (Solaris 0.50.0; `team` gives `team:<project>:<role>`, and `""` means none). A project may
+set its own in `<pack>/.memory/config.json`. It counts once, when an agent is first registered for a project or a
+task:
+
+- **An ID with the prefix** (`team:shop:engineer`) is registered as it is. To be asked nothing, name the whole ID.
+- **An ID without it** brings one question: register it with the prefix, as given, or with another prefix.
+- **No ID in the start prompt** ("... run as autocode agent: follow ..."): the skill proposes
+  `<prefix>:<project>:<role>`.
+- **No prefix chosen yet:** the skill asks for it (none is an answer) and keeps the answer in the project's
+  `<pack>/.memory/config.json`. The checkout's own setting is the orchestrator's to ask, once.
+
+At most one question is asked. It shows the whole ID before it is registered, and the user may type another. An
+agent that exists keeps its ID: nothing is asked, and nothing is renamed.
 
 Run OpenCode as its background service, which a TUI uses by default: a server that a TUI starts for itself gives
 its shells no autocode values, so a job the session starts cannot fire a wake. The Start skill checks for that.
@@ -100,6 +115,12 @@ a stand-in `autocode` program first on the PATH and no autocode values in the en
 
 ## Changelog
 
+- 0.5.13: the prefix of agent IDs (Solaris 0.50.0, the setting `autocode.id_prefix`). The Start skill (rev 8) reads
+  it at an agent's first registration with `solaris.tools.config get autocode.id_prefix`: an ID that has the prefix
+  is registered as it is, one without it brings one question (with the prefix, as given, or with another), and a
+  start prompt that names no ID gets `<prefix>:<project>:<role>` proposed. Where no prefix was chosen the skill asks
+  for it and writes the answer into the project's `<pack>/.memory/config.json`; a pack used outside a checkout
+  reads its own config. An agent that exists is not asked and not renamed. No project steps.
 - 0.5.12: autocode 1.4.3. The rule (rev 18) says that a run that still works shows its cap in the session's status
   and that a run's own status says what the run spent and its cap; that a session that was not active when its
   model changed hears of it inside its next turn (`while you were not active`); and that after a restart one of

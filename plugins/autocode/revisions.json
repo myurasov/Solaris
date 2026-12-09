@@ -3,8 +3,8 @@
   "schema_version": 1,
   "files": {
     "shared/autocode-start.skill.md": {
-      "rev": 7,
-      "hash": "4df33f232257538bed3e00e7fe1e387054661256c097c1d9c497e8c080587aba",
+      "rev": 8,
+      "hash": "bf0e51d78a838f0cf39928bd798d9a40feab5aedbad28aee168e5ec6ac357c14",
       "history": [
         {
           "rev": 1,
@@ -33,6 +33,10 @@
         {
           "rev": 7,
           "hash": "4df33f232257538bed3e00e7fe1e387054661256c097c1d9c497e8c080587aba"
+        },
+        {
+          "rev": 8,
+          "hash": "bf0e51d78a838f0cf39928bd798d9a40feab5aedbad28aee168e5ec6ac357c14"
         }
       ]
     },

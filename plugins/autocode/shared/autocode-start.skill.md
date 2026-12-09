@@ -1,9 +1,9 @@
 ---
 name: autocode-start
 triggers: ["run as autocode agent", "start as an autocode agent", "start the autocode session", "autocode start"]
-summary: Start a project's session as an autocode agent - register the agent ID, check that its shells carry autocode's values, turn Solaris self-compaction off where needed, read the read-first set by hand, convert the schedule into wakes (wakes.py), set the idle guard wake with its check (guard.py), stop the old session clock, and tell the owner whether the session comes back by itself after a reboot.
+summary: Start a project's session as an autocode agent - register the agent ID (at a first registration with the prefix of the setting autocode.id_prefix, asked for where none was chosen), check that its shells carry autocode's values, turn Solaris self-compaction off where needed, read the read-first set by hand, convert the schedule into wakes (wakes.py), set the idle guard wake with its check (guard.py), stop the old session clock, and tell the owner whether the session comes back by itself after a reboot.
 ---
-_Rev. 7_
+_Rev. 8_
 
 # Skill: autocode-start - Start a Session as an Autocode Agent <!-- omit in toc -->
 
@@ -14,17 +14,58 @@ _Rev. 7_
 5. [Wakes and the Guard](#5-wakes-and-the-guard)
 6. [Where the Session Comes Back by Itself](#6-where-the-session-comes-back-by-itself)
 
-Once, at the start of a session that runs as an autocode agent: the start prompt names the agent ID. What applies
-on every turn is in the always-on rule, `autocode.rule.md`. After a compaction only [Read](#4-read) runs again.
-`<pack>` is the project's ai-pack folder, and `<solaris root>` the Solaris checkout the project lives in. The tools
-are named where a copied plugin has them, `<pack>/plugins/autocode/tools/`; a linked plugin's are in `shared/tools/`
-under the plugin root its link file names: use that path in every call, and in the guard's check.
+Once, at the start of a session that runs as an autocode agent: the start prompt names the agent ID, or leaves it
+to step 1. What applies on every turn is in the always-on rule, `autocode.rule.md`. After a compaction only
+[Read](#4-read) runs again. `<pack>` is the project's ai-pack folder, and `<solaris root>` the Solaris checkout the
+project or the task lives in. The tools are named where a copied plugin has them, `<pack>/plugins/autocode/tools/`;
+a linked plugin's are in `shared/tools/` under the plugin root its link file names: use that path in every call,
+and in the guard's check.
 
 ## 1. Register
 
-`autocode_me action=status`, then `autocode_me action=register id=<agent id>` with the ID the start prompt names.
-Then title the session `@<agent id>` with OpenCode's session rename, so the owner finds the agent by its name. At
-the first start, record the ID and the start prompt under an "Autocode" heading in `<pack>/instructions.md`.
+`autocode_me action=status`, then settle the agent ID as said below, and `autocode_me action=register id=<agent
+id>`. Then title the session `@<agent id>` with OpenCode's session rename, so the owner finds the agent by its
+name. At the first start, record the ID and the start prompt, with the ID in it, under an "Autocode" heading in
+`<pack>/instructions.md` (a task has no pack: in its `notes.md`).
+
+**The agent ID.** A session that is registered already keeps its ID and registers nothing, and one that is not
+registers the ID that is recorded there already: ask nothing. A start never renames an agent that exists. At a
+first registration (nothing recorded: a new project or task) the ID begins with the prefix of the setting
+`autocode.id_prefix`, which keeps the agents of one Solaris checkout together (`team` gives
+`team:<project>:<role>`):
+
+1. **Read the prefix:** `uv run --directory <solaris root> -m solaris.tools.config get autocode.id_prefix --dir
+   <project>`, with the project's folder as an absolute path (the command runs in the Solaris root). A task has no
+   pack: leave out `--dir`.
+   - **Exit 0:** the line it prints is the prefix. An empty line means that no prefix is wanted: the ID gets
+     none, and nothing is asked about one.
+   - **Exit 3, nothing printed:** no prefix was chosen yet. Ask the user for it; none is an answer too. Write the
+     answer into `<pack>/.memory/config.json` as `"autocode.id_prefix"` (`""` for none), keeping its other keys
+     and making the file when it is not there, so that the project's next agent is not asked. Never write the
+     checkout's `.memory/config.json`: the checkout's prefix is the orchestrator's to ask. A task has no pack: its
+     answer holds for this ID and is written nowhere.
+   - **Exit 2, or any other failure** (an older Solaris has no such tool): the setting cannot be read. Tell the
+     user what the command said, and ask for the prefix. The answer holds for this ID and is written nowhere.
+   - **No Solaris checkout above the pack** (a pack used on its own: no folder above it holds `solaris/tools/`):
+     read `"autocode.id_prefix"` in `<pack>/.memory/config.json`, then in `<pack>/defaults.json`. The first file
+     that has the key counts, with `""` too (no prefix); a missing file has none. In neither: ask and write, as
+     for exit 3.
+2. **Make the ID.** The first of these that holds:
+   - **The start prompt names an ID, and it begins with `<prefix>:` or there is no prefix:** the ID as named. Ask
+     nothing.
+   - **It names an ID without the prefix, and step 1 asked for the prefix:** `<prefix>:<id>`, which that question
+     showed.
+   - **It names an ID without the prefix, and the prefix came from the setting:** ask which to register:
+     `<prefix>:<id>`, the ID as given, or the ID with another prefix, which the user types in the answer. Another
+     prefix holds for this ID: nothing is written.
+   - **It names none:** `<prefix>:<slug>:<role>`, or `<slug>:<role>` without a prefix. `<slug>` is the project's
+     or the task's, and `<role>` the persona the session acts as (`engineer` by default). When step 1 asked for
+     the prefix, that question showed it; otherwise ask the user to confirm it.
+3. **One question at most, with the whole ID in it.** The question, of step 1 or of step 2, shows each ID it
+   would register, whole. For a prefix that the user is still to type it shows the shape, like
+   `<prefix>:shop:engineer`, and the ID without a prefix. The user may answer with another ID, said as such:
+   register that one as it is, and write no prefix for it. An answer that gives the ID needs no second question:
+   register it.
 
 - A registration refused with `id_taken` means the ID is registered to another session: stop and tell the owner.
   Never take another ID in its place, and never unregister anything to get it. The refusal says which of two
