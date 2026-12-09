@@ -8,4 +8,4 @@ The framework's behavior lives in markdown (agents, skills, rules, templates) un
 the only Python is in ``solaris.tools`` (and its tests).
 """
 
-__version__ = "0.49.18"
+__version__ = "0.50.0"

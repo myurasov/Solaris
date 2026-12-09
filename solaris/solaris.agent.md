@@ -29,7 +29,7 @@ Ad-hoc engineering / system-setup / research work that isn't a project lives und
 [`solaris/info/`](info/) - rules reference it abstractly and never inline it; each ai-pack carries
 adapted copies in `<pack>/info/` that sync to projects via revisions (a test keeps the framework and
 pack "as of" dates matched). Full specification:
-[`spec/spec-v0.49.0.md`](spec/spec-v0.49.0.md).
+[`spec/spec-v0.50.0.md`](spec/spec-v0.50.0.md).
 
 ## Persona Model
 
@@ -102,8 +102,8 @@ There is one running agent. It adopts a persona by reading the active context:
   first `develop-project` of a session); otherwise only on request (`--deep` for full health checks). Do not
   auto-run it for `ad-hoc-task` work. Keep it terse - one line if all green.
 - **One-time setup (Solaris init).** When `uv run -m solaris.tools.config get autocode.id_prefix` exits 3 (never
-  asked: a new checkout), ask the owner once for the prefix of this checkout's autocode agent IDs - `mysol`
-  makes them `mysol:<project>:<role>`; none is an answer too - and write it with `config set autocode.id_prefix
+  asked: a new checkout), ask the owner once for the prefix of this checkout's autocode agent IDs - `team`
+  makes them `team:<project>:<role>`; none is an answer too - and write it with `config set autocode.id_prefix
   <prefix>` (`""` for none, so it is not asked again). The autocode plugin's Start skill offers it at an
   agent's first registration; a project may set its own in `<pack>/.memory/config.json`.
 - **Keep memory.** Framework `.memory/`: `resources.md` (hardware + hosts/accounts inventory), `credentials.md` (secrets,

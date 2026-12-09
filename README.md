@@ -35,8 +35,8 @@ git config core.hooksPath .githooks                        # optional commit-pol
 ```
 
 Open the repo root in Cursor or Claude Code and just talk to the agent - there are no slash
-commands. In the first session it asks once for the prefix of your autocode agent IDs (`mysol` makes them
-`mysol:<project>:<role>`; none is fine too) and keeps the answer in `.memory/config.json`. Try:
+commands. In the first session it asks once for the prefix of your autocode agent IDs (`team` makes them
+`team:<project>:<role>`; none is fine too) and keeps the answer in `.memory/config.json`. Try:
 
 - *"create a new python-cli project called pingpong"*
 - *"import project ~/code/my-app"*
@@ -259,5 +259,5 @@ project's own before the checkout's), plus `uv run pytest` for the test suite. `
 ## 11. Specification
 
 Full conventions, plugin contract, migration engine, project modes, and safety/commit policies:
-[`solaris/spec/spec-v0.49.0.md`](solaris/spec/spec-v0.49.0.md). [Apache 2.0](LICENSE); Copyright 2026
+[`solaris/spec/spec-v0.50.0.md`](solaris/spec/spec-v0.50.0.md). [Apache 2.0](LICENSE); Copyright 2026
 Mikhail Yurasov <me@yurasov.me>.

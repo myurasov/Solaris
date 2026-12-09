@@ -15,8 +15,8 @@ A setting is resolved key by key, and the first file that sets it wins: a projec
         <pack>/.memory/config.json, keeping every other key. VALUE is a string; with --json, a JSON value.
 
 Exit 2: an unreadable config file, or a --dir without an ai-pack (the reason goes to stderr). The rules and tools
-that read a key define it, e.g. "autocode.id_prefix": the prefix of this checkout's autocode agent IDs ("mysol"
-gives "mysol:<project>:<role>"; "" means none).
+that read a key define it, e.g. "autocode.id_prefix": the prefix of this checkout's autocode agent IDs ("team"
+gives "team:<project>:<role>"; "" means none).
 """
 
 from __future__ import annotations
