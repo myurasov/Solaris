@@ -1,13 +1,15 @@
-_Rev. 16_
+_Rev. 17_
 
 # Rule: Kaggle (Always-On) <!-- omit in toc -->
 
 Always-on while this plugin is attached: what must hold whenever an agent touches Kaggle, even
 when no skill was triggered. The how-to lives in `kaggle-cli.skill.md`.
 
-In a competition, read the playbook core (`how-to-kaggle.skill.md`) at every session start and
-after a compaction, the kind skill (`kaggle-kind-*.skill.md`) once the facts sheet records the
-kind, and `kaggle-kernels.skill.md` before building a submission.
+In a competition, read the playbook core (`how-to-kaggle.skill.md`) at every session start, the
+kind skill (`kaggle-kind-*.skill.md`) once the facts sheet records the kind, and
+`kaggle-kernels.skill.md` before building a submission. After a compaction read the card
+(`<pack>/card.md`) and `<pack>/.memory/context.md`, and open the playbook or the kind skill when
+the step in hand needs it.
 
 A Kaggle project's master runs only as an autocode agent (the `autocode` plugin, which this plugin requires). Its
 rule `autocode.rule.md` and its Start skill `autocode-start.skill.md` hold the wakes and their checks, the guard,
@@ -136,6 +138,15 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   suggestions. The hour-close (`tools/kaggle_hourly.py <slug> --close`) rebuilds it at each woken hour; rebuild
   it on every plan change too (render plus layout check only). A quiet hour brings no turn and no rebuild, and a
   page that needs only that rebuild does not wake the master. Keep it out of git. <!-- OD41 -->
+- No circling (owner, 2026-12-15). A stall in the research has four answers: a materially different experiment
+  underway with new evidence, a healthy longer run whose evidence keeps changing, a named blocker with its
+  remedy and date, or a recorded freeze. Never another setting, threshold, fork, note or renamed task. One
+  independent challenger, aimed at the largest measured error the current best cannot fix, is protected from
+  the first week and starts in the planning cycle that names it. Today's best entry and the research that can
+  close the gap to the goal are planned apart: a public-board goal chooses what is submitted, not what is
+  researched. No slot is filled and no GPU kept busy for its own sake. The how-to is the playbook's Research
+  That Can Close the Gap; the hourly check `research` and the gated submit hold it (the `kaggle-checks`
+  skill). <!-- OD57 -->
 
 Retired directions, their numbers never used again:
 

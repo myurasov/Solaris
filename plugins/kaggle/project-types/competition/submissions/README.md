@@ -24,7 +24,8 @@ Written before the submit and finished when the score lands, with these sections
 
 ```text
 # <NNN>: <the change in a few words>
-## What It Verifies   the question this slot answers, and the scored submission it pairs with
+## What It Verifies   the question this slot answers, the decision its score changes, and the scored
+                      submission it pairs with
 ## Approach           what was built and from what (a fork's lineage, credited); CLEAN or RESTRICTED, and what
                       is restricted
 ## Why                the evidence behind it and the expected gain
@@ -43,12 +44,26 @@ list and leaves the other fields alone:
 
 ```json
 {"competition": "{{ANSWER_COMPETITION}}", "file": "submission.csv", "message": "<NNN>: one line",
- "kernel": "<owner>/<kernel>", "version": 4}
+ "kernel": "<owner>/<kernel>", "version": 4,
+ "kind": "experiment", "mechanism": "<a short key for what is varied>",
+ "question": "<one line: what this entry tests>",
+ "decides": "<one line: the next step if it reads up, and if it does not>"}
 ```
 
 A code competition names the saved kernel version (`kernel`, and `version`: the number `kernels push` printed) and
 the output file it wrote; a file competition names the local `file` beside the record. The run lock
 `submission.json.lock` stays beside it, out of git.
+
+An entry is a decision, and the gate refuses a record that does not say which (the plugin's `kaggle-checks` skill,
+Gated Submit):
+
+- `kind` is `experiment`, `reproduction`, `repeat` or `final`; `question` and `decides` are always there.
+- An experiment names its `mechanism`, and all settings of one mechanism share that key. A repeat names the entry
+  it repeats (`repeat_of`).
+- After the score the master adds `verdict` (`gain`, `falsified`, `inconclusive` or `failed`) and a one-line
+  `verdict_note`: what the result rules out and what it leaves open.
+- After two inconclusive entries of one mechanism, or while two of them have no verdict, the gate refuses the
+  next experiment of it unless the record's `new_evidence` says what changed the prediction.
 
 ## Submitting
 

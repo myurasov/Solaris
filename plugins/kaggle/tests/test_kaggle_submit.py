@@ -39,6 +39,8 @@ class Submit(Project):
 
     def record(self, name="s1", **fields):
         rec = {"competition": SLUG, "file": "submission.csv", "message": "S1: the base", "kernel": KERNEL, "version": 3,
+               "kind": "reproduction", "question": "Does the base score what its public notebook scored?",
+               "decides": "level: build on it; lower: find what differs before anything else",
                "notes": "kept as it is", **fields}
         path = self.root / "submissions" / name / "record.json"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -403,6 +405,23 @@ class SubmitTests(Submit):
                                         "keep the record on a local disk"):
                 mod.hold(path)
 
+    def test_the_docstring_names_the_decision_fields_the_verdicts_and_the_stop(self):
+        mod = self.module("kaggle_submit")
+        doc = " ".join(mod.__doc__.split())
+        for field in ("kind", "question", "decides", "mechanism", "repeat_of", "new_evidence", "verdict",
+                      "verdict_note"):
+            self.assertIn(f'"{field}"', doc)
+        self.assertIn('"kind": experiment, reproduction, repeat or final', doc)
+        for verdict in mod.VERDICTS:
+            self.assertIn(verdict, doc)
+        self.assertIn("falsified (the idea, at the scope tested)", doc)
+        self.assertIn("inconclusive (the evaluator: the board or the local test could not tell)", doc)
+        self.assertIn("failed (the implementation: it says nothing about the idea)", doc)
+        self.assertIn("The stop, for an experiment only", doc)
+        self.assertIn("the two newest both have the verdict inconclusive", doc)
+        self.assertIn("two or more of them have no verdict, or pending: judge them first", doc)
+        self.assertIn("The other kinds are never stopped", doc)
+
     def test_the_docstring_says_it_is_a_write(self):
         mod = self.module("kaggle_submit")
         self.assertIn("This is a Kaggle write", mod.__doc__)
@@ -415,6 +434,261 @@ class SubmitTests(Submit):
         self.assertIn("--landed <ref>", doc)
         self.assertIn('A read that failed (an error, HTTP 429, a timeout) or came back empty is not "not listed"', doc)
         self.assertIn("a clean read shows no row with the exact message in that time window", doc)
+
+
+class DecisionTests(Submit):
+    """An entry is a decision: the record says what it is for, and an experiment whose mechanism circles is
+    stopped."""
+
+    EVIDENCE = '; or say in "new_evidence" what changed the prediction since'
+
+    def entry(self, name, hour, verdict=None, **fields):
+        """A submitted experiment of the mechanism "depth" (or the one named), sent at that hour of one day."""
+        fields = {"kind": "experiment", "mechanism": "depth", "verdict": verdict,
+                  "attempts": [{"at": f"2026-10-01T{hour:02d}:00:00Z", "result": "submitted"}], **fields}
+        return self.record(name=name, **fields)
+
+    def experiment(self, name="next", **fields):
+        return self.record(name=name, **{"kind": "experiment", "mechanism": "depth", **fields})
+
+    def kaggle_calls(self):
+        return [c for c in self.calls() if c["args"][0] in ("kernels", "competitions")
+                and c["args"][1] in ("status", "submit")]
+
+    def test_a_record_that_does_not_say_what_the_entry_is_for_is_refused(self):
+        self.reviewed()
+        kinds, verdicts = "experiment, reproduction, repeat, final", "gain, falsified, inconclusive, failed, pending"
+        cases = {
+            f'"kind" is missing: what this entry is, one of {kinds}': dict(kind=None),
+            f"\"kind\" is 'tuning', not one of {kinds}": dict(kind="tuning"),
+            '"question" is missing: one line, what this entry tests': dict(question=None),
+            '"question" is not one line': dict(question="a\nb"),
+            '"decides" is missing: one line, what each outcome changes (the next step if it reads up, and if it does '
+            'not)': dict(decides=" "),
+            '"decides" is not one line': dict(decides="up: a\ndown: b"),
+            '"mechanism" is missing: a short key (letters, digits, - _ .) for what this experiment varies, the same '
+            'in every entry that varies it': dict(kind="experiment"),
+            '"mechanism" is not a short key (letters, digits, - _ .) for what is varied':
+                dict(kind="experiment", mechanism="rerank depth"),
+            '"repeat_of" is missing: the entry this one repeats': dict(kind="repeat"),
+            f"\"verdict\" is 'good', not one of {verdicts}": dict(verdict="good")}
+        for why, fields in cases.items():
+            code, out, _ = self.submit(self.record(**fields), "--go", "--review", "keep")
+            self.assertEqual(code, 3, why)
+            self.assertIn(f"REFUSED:\n  - {why}\n", out)
+        # a record of before these fields: each one missing is named
+        code, out, _ = self.submit(self.record(kind=None, question=None, decides=None))
+        self.assertEqual(code, 3)
+        self.assertEqual(out[out.index("REFUSED:"):].splitlines()[1:], [
+            f'  - "kind" is missing: what this entry is, one of {kinds}',
+            '  - "question" is missing: one line, what this entry tests',
+            '  - "decides" is missing: one line, what each outcome changes (the next step if it reads up, and if it '
+            'does not)'])
+        self.assertIn("kind       (missing)\nquestion   (missing)\ndecides    (missing)\n", out)
+        self.assertEqual(self.kaggle_calls(), [])
+
+    def test_a_mechanism_is_for_an_experiment_and_repeat_of_for_a_repeat(self):
+        mod = self.module("kaggle_submit")
+        base = {"question": "q", "decides": "d"}
+        for more in ({"kind": "reproduction"}, {"kind": "final"}, {"kind": "repeat", "repeat_of": "012-0915-base"},
+                     {"kind": "repeat", "repeat_of": 12}, {"kind": "experiment", "mechanism": "rerank-depth_v2.1"},
+                     {"kind": "final", "mechanism": "blend", "repeat_of": None, "verdict": None},
+                     {"kind": "experiment", "mechanism": "m", "verdict": "pending", "verdict_note": "not scored"},
+                     *({"kind": "final", "verdict": v} for v in mod.VERDICTS)):
+            self.assertEqual(mod.decision_problems({**base, **more}), [], more)
+        for more, field in (({"kind": "experiment"}, "mechanism"),
+                            ({"kind": "experiment", "mechanism": ""}, "mechanism"),
+                            ({"kind": "experiment", "mechanism": 7}, "mechanism"),
+                            ({"kind": "final", "mechanism": "two words"}, "mechanism"),
+                            ({"kind": "repeat"}, "repeat_of"), ({"kind": "repeat", "repeat_of": " "}, "repeat_of"),
+                            ({"kind": "repeat", "repeat_of": True}, "repeat_of"), ({"kind": ["experiment"]}, "kind"),
+                            ({"kind": "Experiment", "mechanism": "m"}, "kind"),
+                            ({"kind": "final", "verdict": "Gain"}, "verdict"),
+                            ({"kind": "final", "verdict": ["gain"]}, "verdict")):
+            (problem,) = mod.decision_problems({**base, **more})
+            self.assertTrue(problem.startswith(f'"{field}" is '), problem)
+        # the check run shows what the entry is for
+        self.reviewed()
+        code, out, err = self.submit(self.record(kind="repeat", repeat_of="012-0915-base", question="Is  the gain of "
+                                                 "012 more than the board's noise?"))
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("message    S1: the base\nkind       repeat of 012-0915-base\nquestion   Is the gain of 012 "
+                      "more than the board's noise?\ndecides    level: build on it; lower: find what differs before "
+                      "anything else\n", out)
+
+    def test_two_inconclusive_entries_of_a_mechanism_stop_the_next_experiment(self):
+        self.reviewed()
+        self.entry("e1", 9, "gain")
+        self.entry("e2", 10, "inconclusive", verdict_note="the board moved less than its noise")
+        self.entry("e3", 11, "inconclusive")
+        stop = ("two inconclusive entries of depth: batch its settings offline, change the mechanism or repair the "
+                "test (the two newest: e3 and e2)" + self.EVIDENCE)
+        # a blank "new_evidence", or one that is no text, lifts nothing
+        for evidence in (None, "  ", True):
+            path = self.experiment(new_evidence=evidence)
+            code, out, _ = self.submit(path, "--go", "--review", "keep")
+            self.assertEqual(code, 3, evidence)
+            self.assertIn(f"REFUSED:\n  - {stop}\n", out)
+            self.assertIn("kind       experiment of depth: 3 earlier entries, newest first: e3 inconclusive, e2 "
+                          "inconclusive, e1 gain\n", out)
+            self.assertNotIn("lifted", out)
+        self.assertEqual(self.kaggle_calls(), [])
+        self.assertNotIn("attempts", json.loads(path.read_text()))
+        # what changed the prediction since lifts it
+        path = self.experiment(new_evidence="the offline test now tells\ndepth 40 from 80")
+        code, out, err = self.submit(path, "--go", "--review", "keep")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn('stop       lifted by "new_evidence": the offline test now tells depth 40 from 80\n', out)
+        self.assertEqual(len(self.submits()), 1)
+        self.assertEqual(json.loads(path.read_text())["attempts"][0]["result"], "submitted")
+
+    def test_two_entries_not_judged_stop_the_next_experiment(self):
+        self.reviewed()
+        self.entry("e1", 9)
+        self.entry("e2", 10, "falsified")
+        self.entry("e3", 11, "pending")
+        stop = ("judge e3 and e1 first (verdict and verdict_note): 2 submitted entries of depth have no verdict or "
+                "are pending" + self.EVIDENCE)
+        code, out, _ = self.submit(self.experiment(), "--go", "--review", "keep")
+        self.assertEqual(code, 3)
+        self.assertIn(f"REFUSED:\n  - {stop}\n", out)
+        self.assertIn("newest first: e3 pending, e2 falsified, e1 no verdict\n", out)
+        self.assertEqual(self.kaggle_calls(), [])
+        # a verdict that is none of the five is no verdict; an empty one neither
+        self.entry("e3", 11, "failed")
+        self.entry("e4", 12, "looks good")
+        self.entry("e5", 13, "")
+        code, out, _ = self.submit(self.experiment())
+        self.assertEqual(code, 3)
+        self.assertIn("judge e5, e4 and e1 first (verdict and verdict_note): 3 submitted entries of depth", out)
+        # one entry not judged holds nothing, and neither does a failed one
+        self.entry("e4", 12, "gain")
+        self.entry("e5", 13, "failed")
+        code, out, err = self.submit(self.experiment())
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("newest first: e5 failed, e4 gain, e3 failed, e2 falsified, e1 no verdict\n", out)
+        # what changed the prediction since lifts this stop too
+        self.entry("e5", 13, "pending")
+        self.assertEqual(self.submit(self.experiment())[0], 3)
+        code, out, err = self.submit(self.experiment(new_evidence="a local run of e5 reads up by 0.004"))
+        self.assertEqual(code, 0, out + err)
+        self.assertIn('stop       lifted by "new_evidence": a local run of e5 reads up by 0.004\n', out)
+        self.assertEqual(self.submits(), [])
+
+    def test_only_a_submitted_entry_of_the_same_mechanism_and_competition_counts(self):
+        self.reviewed()
+        self.entry("a1", 9, "inconclusive", mechanism="width")
+        self.entry("a2", 10, "inconclusive", competition="another-competition")
+        # never submitted: no attempt, one Kaggle refused, one that may have landed
+        self.experiment("a3", verdict="inconclusive")
+        self.experiment("a4", verdict="inconclusive", attempts=[{"at": "2026-10-01T10:00:00Z", "result": "refused"},
+                                                               {"at": "2026-10-01T11:00:00Z", "result": "unclear"}])
+        self.experiment("a5", verdict="inconclusive", attempts="submitted")
+        # a record that cannot be read, one that is no object, a file of another name, a file where a folder would be
+        folder = self.root / "submissions"
+        for name, text in (("a6", "{not json"), ("a7", json.dumps([{"mechanism": "depth"}]))):
+            (folder / name).mkdir()
+            (folder / name / "record.json").write_text(text)
+        (folder / "a8").mkdir()
+        (folder / "a8" / "other.json").write_text(self.entry("e0", 8, "inconclusive").read_text())
+        (folder / "e0" / "record.json").unlink()
+        (folder / "a9").write_text("{}")
+        self.entry("e1", 11, "inconclusive")
+        code, out, err = self.submit(self.experiment())
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("kind       experiment of depth: 1 earlier entry, newest first: e1 inconclusive\n", out)
+        # the first entry of a mechanism
+        code, out, err = self.submit(self.experiment("first", mechanism="reader"))
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("kind       experiment of reader: its first entry\n", out)
+        # the one that may have landed, once it is recorded as landed, counts
+        self.experiment("a4", verdict="inconclusive", attempts=[{"at": "2026-10-01T10:00:00Z", "result": "refused"},
+                                                               {"at": "2026-10-01T12:00:00Z", "result": "submitted",
+                                                                "was": "unclear", "ref": 7}])
+        code, out, _ = self.submit(self.experiment())
+        self.assertEqual(code, 3)
+        self.assertIn("two inconclusive entries of depth: batch its settings offline, change the mechanism or repair "
+                      "the test (the two newest: a4 and e1)", out)
+        self.assertEqual(self.submits(), [])
+
+    def test_a_gain_or_a_falsified_between_two_inconclusive_breaks_the_pair(self):
+        self.reviewed()
+        for between in ("gain", "falsified"):
+            for n, verdict in enumerate(("inconclusive", between, "inconclusive"), 1):
+                self.entry(f"{between}-{n}", 8 + n, verdict, mechanism=f"depth-{between}")
+            code, out, err = self.submit(self.experiment(f"{between}-next", mechanism=f"depth-{between}"))
+            self.assertEqual(code, 0, out + err)
+            self.assertIn(f"newest first: {between}-3 inconclusive, {between}-2 {between}, {between}-1 "
+                          "inconclusive\n", out)
+        # newest first is by the time of the submitted attempt, not by the folder's name
+        self.entry("z-oldest", 8, "inconclusive", mechanism="order")
+        self.entry("m-newest", 12, "inconclusive", mechanism="order")
+        self.entry("a-between", 10, "gain", mechanism="order")
+        code, out, err = self.submit(self.experiment("order-next", mechanism="order"))
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("newest first: m-newest inconclusive, a-between gain, z-oldest inconclusive\n", out)
+        self.entry("a-between", 7, "gain", mechanism="order")
+        code, out, _ = self.submit(self.experiment("order-next", mechanism="order"))
+        self.assertEqual(code, 3)
+        self.assertIn("two inconclusive entries of order: batch its settings offline, change the mechanism or repair "
+                      "the test (the two newest: m-newest and z-oldest)" + self.EVIDENCE, out)
+        self.assertEqual(self.submits(), [])
+
+    def test_only_an_experiment_is_stopped(self):
+        self.reviewed()
+        for n, verdict in enumerate((None, "pending", "inconclusive", "inconclusive"), 1):
+            self.entry(f"e{n}", 8 + n, verdict)
+        for kind, more in (("reproduction", {}), ("repeat", {"repeat_of": "e4"}), ("final", {})):
+            code, out, err = self.submit(self.record(name=f"k-{kind}", kind=kind, mechanism="depth", **more))
+            self.assertEqual(code, 0, out + err)
+            self.assertIn("CHECKS PASSED", out)
+        # the experiment is held by both forms of the stop, each named
+        code, out, _ = self.submit(self.experiment())
+        self.assertEqual(code, 3)
+        self.assertEqual(out[out.index("REFUSED:"):].splitlines()[1:], [
+            "  - two inconclusive entries of depth: batch its settings offline, change the mechanism or repair the "
+            "test (the two newest: e4 and e3)" + self.EVIDENCE,
+            "  - judge e2 and e1 first (verdict and verdict_note): 2 submitted entries of depth have no verdict or "
+            "are pending" + self.EVIDENCE])
+
+    def test_the_stop_reads_the_sibling_folders_of_the_project_only(self):
+        mod = self.module("kaggle_submit")
+        self.assertEqual(mod.stop_reasons("m", []), [])
+        self.assertEqual(mod.stop_reasons("m", [("b", "inconclusive")]), [])
+        self.assertEqual(mod.stop_reasons("m", [("c", "pending"), ("b", "inconclusive"), ("a", "inconclusive")]), [])
+        self.assertEqual(mod.stop_reasons("m", [("c", "failed"), ("b", "inconclusive"), ("a", "inconclusive")]), [])
+        # a long list names its first entries and counts the rest
+        (many,) = mod.stop_reasons("m", [(f"e{n}", None) for n in range(9, 0, -1)])
+        self.assertEqual(many, "judge e9, e8, e7, e6, e5, e4 and 3 more first (verdict and verdict_note): 9 "
+                               "submitted entries of m have no verdict or are pending")
+        # the time of the submitted attempt; one that is no time sorts oldest
+        at = mod.landed_at({"attempts": [{"at": "2026-10-01T09:00:00Z", "result": "unclear"},
+                                         {"at": "2026-10-01T10:00:00Z", "result": "submitted"}, "x"]})
+        self.assertEqual(at.isoformat(), "2026-10-01T10:00:00+00:00")
+        self.assertEqual(mod.landed_at({"attempts": [{"result": "submitted"}]}), mod.OLDEST)
+        self.assertIsNone(mod.landed_at({"attempts": [{"at": "2026-10-01T09:00:00Z", "result": "refused"}]}))
+        self.assertIsNone(mod.landed_at({}))
+        # a record kept at the project root has no sibling folders in the project: nothing beside the project is read
+        self.reviewed()
+        beside = self.tmp / "beside"
+        beside.mkdir()
+        for n in (1, 2):
+            (self.tmp / f"other{n}").mkdir()
+            (self.tmp / f"other{n}" / "record.json").write_text(self.entry("e1", 9 + n, "inconclusive").read_text())
+        (self.root / "submissions" / "e1" / "record.json").unlink()
+        path = self.root / "record.json"
+        path.write_text(self.experiment().read_text())
+        self.assertEqual(mod.earlier_entries(path, str(path), self.root, SLUG, "depth"), (None, None))
+        code, out, err = self.submit(path)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("kind       experiment of depth: its earlier entries were not read (the record's folder is not "
+                      "in a folder of the project)\n", out)
+        # the same records in sibling folders of the project stop it
+        for n in (1, 2):
+            self.entry(f"e{n}", 9 + n, "inconclusive")
+        got, why = mod.earlier_entries(self.experiment(), "submissions/next/record.json", self.root, SLUG, "depth")
+        self.assertEqual((got, why), ([("e2", "inconclusive"), ("e1", "inconclusive")], None))
+        self.assertEqual(self.submit(self.experiment())[0], 3)
 
 
 if __name__ == "__main__":

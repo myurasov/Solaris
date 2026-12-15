@@ -1,9 +1,9 @@
 ---
 name: kaggle-checks
 triggers: ["presubmit", "pre-submit check", "pre-submit review", "hourly check", "hourly pass", "gated submit"]
-summary: The checks around a Kaggle submission - kaggle_presubmit.py shows what is new since the last pre-submit review (the forum with host posts first, the competition pages, the public notebooks, the board; it reuses a young hourly pass's board and notebook reads and passes by a board read marked unreliable) with a TRIGGERS block, and --ack records the review; kaggle_submit.py makes one gated submit from a submission record (refused without a complete record, a fresh acked check, a finished kernel run and a one-line review; a submit Kaggle refuses is recorded with Kaggle's reason; never retried blindly; --landed records an unclear attempt that the submissions list shows); kaggle_watch.py waits for one score as a watched background job; kaggle_hourly.py is the hourly pass of the read-only checks, run as the check of the hourly autocode wake through its guard kaggle_hourly_check.sh (--check, one pass per hour with a receipt, a quiet hour takes no turn, a wake that is not closed wakes again), as the hour-close of the turn it woke (--close, the status page rebuilt offline, every receipt since the last close marked handled, their reasons and held news printed in full, the status block) and as a plain pass by hand, with a line per check, flagging what needs a decision (board jumps, errored submissions with Kaggle's error text, unpushed commits, a master off its allowed models or at another effort than the pack sets, spend limits, a stopped peer master, an older plugin copy, a stalled own line, HTTP 429 as one line; an unchanged flag held back for hours), then a status block for the hour's log, not a message to the owner (outlook, progress, tracks, machine health).
+summary: The checks around a Kaggle submission - kaggle_presubmit.py shows what is new since the last pre-submit review (the forum with host posts first, the competition pages, the public notebooks, the board; it reuses a young hourly pass's board and notebook reads and passes by a board read marked unreliable) with a TRIGGERS block, and --ack records the review; kaggle_submit.py makes one gated submit from a submission record (refused without a complete record, which names the entry's kind, its question and what its score decides, a fresh acked check, a finished kernel run and a one-line review; an experiment refused after two inconclusive entries of its mechanism unless new evidence is named; a submit Kaggle refuses is recorded with Kaggle's reason; never retried blindly; --landed records an unclear attempt that the submissions list shows); kaggle_watch.py waits for one score as a watched background job; kaggle_hourly.py is the hourly pass of the read-only checks, run as the check of the hourly autocode wake through its guard kaggle_hourly_check.sh (--check, one pass per hour with a receipt, a quiet hour takes no turn, a wake that is not closed wakes again), as the hour-close of the turn it woke (--close, the status page rebuilt offline, every receipt since the last close marked handled, their reasons and held news printed in full, the status block) and as a plain pass by hand, with a line per check, flagging what needs a decision (board jumps, errored submissions with Kaggle's error text, unpushed commits, a master off its allowed models or at another effort than the pack sets, spend limits, a stopped peer master, an older plugin copy, a stalled own line or, once the status JSON holds the research block, stalled research, HTTP 429 as one line; an unchanged flag held back for hours), then a status block for the hour's log, not a message to the owner (outlook, progress, tracks, machine health).
 ---
-_Rev. 11_
+_Rev. 12_
 
 # Skill: kaggle-checks - Pre-Submit Check, Gated Submit, Hourly Pass <!-- omit in toc -->
 
@@ -17,6 +17,7 @@ _Rev. 11_
   - [The Hour-Close](#the-hour-close)
   - [The Plain Pass](#the-plain-pass)
   - [The Lines](#the-lines)
+  - [The Research Check](#the-research-check)
 - [The Status Page](#the-status-page)
 
 ## When to Use
@@ -123,13 +124,17 @@ with the submission; the tool adds an `attempts` list and leaves other fields al
 
 ```json
 {"competition": "<slug>", "file": "submission.csv", "message": "S12: one line",
- "kernel": "<owner>/<kernel>", "version": 4}
+ "kernel": "<owner>/<kernel>", "version": 4,
+ "kind": "experiment", "mechanism": "candidate-pool",
+ "question": "does the wider candidate pool lift the hard class?",
+ "decides": "up by more than the noise: retrain the ranker on it; else: the next route to the same error"}
 ```
 
 For a code competition, `kernel` and `version` name the saved version to submit (the number `kernels
 push` printed) and `file` is the output file it wrote; without `kernel`, `file` is the local file to
-upload, beside the record. The submit is refused (exit 3) unless the record is complete and shows no
-attempt that landed or may have landed, the last pre-submit check is at most `--fresh` minutes old
+upload, beside the record. `kind`, `question`, `decides` and, by the kind, `mechanism` or `repeat_of`
+say what the entry is for (An Entry Is a Decision, below). The submit is refused (exit 3) unless the
+record is complete and shows no attempt that landed or may have landed, the last pre-submit check is at most `--fresh` minutes old
 (default 30) with whatever it found acked, the kernel run is COMPLETE (`kernels status` names the
 latest version only: make sure it is the one in the record), and `--review` gives one line: what was
 new and the decision. `--go` records the attempt before submitting, submits once, and records
@@ -141,6 +146,47 @@ Submit, below). One run at a time per record: a second run is refused (exit 3) w
 holds `<record>.lock`. The empty lock file stays beside the record: put `*.json.lock` in the project's
 `.gitignore`. The gateway refuses any `competitions submit` but the tool's own (it marks its
 call); `KAGGLE_SUBMIT_WITHOUT_GATE=1` overrides that, only on the owner's word.
+
+**An entry is a decision.** The record says what the entry tests and what its score changes, and the gate
+checks these fields with the others: for each one missing it refuses (exit 3) and names it.
+
+| Field | Holds | Needed |
+|---|---|---|
+| `"kind"` | `experiment` (a change read against a scored base), `reproduction` (a known result made again: a faithful fork, a rebuild), `repeat` (the same entry again, to measure the scorer's noise) or `final` (a candidate for the final picks). Repeats and reproductions are counted apart from experiments. | always |
+| `"question"` | One line: what this entry tests. A repeat states its reliability question and how many scores the noise needs. | always |
+| `"decides"` | One line: what each outcome changes, the next step if it reads up and the next step if it does not. | always |
+| `"mechanism"` | A short key (letters, digits, `-`, `_`, `.`) for what is varied. Every entry that varies the same thing carries the same key, and all settings of one mechanism share it (eight weights of one fusion are one mechanism, not four axes): the stop below counts by it, and a key per setting defeats it. | `experiment` |
+| `"repeat_of"` | The entry that is repeated. | `repeat` |
+| `"new_evidence"` | What changed the prediction since the mechanism's last entries. | only to pass the stop below |
+
+**After the score, the master writes the verdict** into the record: `"verdict"` and `"verdict_note"`, one line
+that says what the result rules out and what it leaves open. The five verdicts, three of them kept apart:
+
+| Verdict | Means |
+|---|---|
+| `gain` | The entry scored a gain. |
+| `falsified` | The idea, at the scope tested. |
+| `inconclusive` | The evaluator: the board or the local test could not tell. |
+| `failed` | The implementation: it says nothing about the idea. |
+| `pending` | Not yet scored. |
+
+A `verdict` that is none of the five is refused in the record submitted, and counts as no verdict in another
+record.
+
+**The stop,** for an `experiment`. The gate reads the other records in the sibling folders of the record's
+folder (the same record file name, valid JSON, the same `competition`, an attempt that was submitted), takes
+those with the same `mechanism`, newest first by the time of the submitted attempt, and refuses (exit 3) unless
+this record has a non-empty `"new_evidence"`, when:
+
+- the two newest both have the verdict `inconclusive`: `two inconclusive entries of <mechanism>: batch its
+  settings offline, change the mechanism or repair the test`;
+- or two or more of them have no verdict, or `pending`: `judge <entries> first (verdict and verdict_note)`.
+
+So a mechanism gets two unclear reads on the board, not eight: its settings are then compared offline in one
+batch, the mechanism changes, or the test is repaired (the playbook core, Research That Can Close the Gap).
+`new_evidence` is for a result that changed the prediction, a holdout read or a repaired test, say: a new
+setting is not one. The check prints the mechanism's earlier entries with their verdicts, and says so when
+`new_evidence` lifted a stop. The other kinds are never stopped, and nothing else about the gate changes.
 
 **After an unclear submit** (exit 4, or a run cut off while `submitting`), read the team's submissions
 with the newest 100 rows, `<gateway> --sdk submissions <slug> --page-size 100` (or the CLI's
@@ -415,7 +461,8 @@ to 30 seconds for a running pass, then exits 1 and makes no Kaggle read. Read th
 | `spend` | The day's spend, each figure against its own limit (Spend, below). | A limit reached; with a Brev limit set, a running instance the ledger notes in a way the tool cannot count. |
 | `peers` | The masters of the projects this one shares machines with (Peers, below). No peer, no line. | A peer that looks stopped, or a new classifier stop. |
 | `plugins` | Each attached plugin with a version (a linked one aside) against the same plugin in the Solaris checkout above the project. No checkout, no line. | An older copy, with both versions and the update: install-plugin's "update plugin <name> in <project>", which the owner runs at the Solaris root. |
-| `own-line` | A line only with its flag, at most once a day. | No own-work gain in the status JSON's `lineage` for `"kaggle.own_stall_days"` days (default 3): plan an own step, give it compute, record the decision (the playbook core, Research and Ideas). |
+| `own-line` | Only while the status JSON has no `research` block. A line only with its flag, at most once a day. | No own-work gain in the status JSON's `lineage` for `"kaggle.own_stall_days"` days (default 3): plan an own step, give it compute, record the decision (the playbook core, Research and Ideas). In a competition over `"kaggle.challenger_by_days"` days old (default 7) the flag also says to record the `research` block (The Research Check, below). |
+| `research` | Only with the status JSON's `research` block, in place of the `own-line` flag: the challenger's state, its evidence's age and its milestone, the newest own-work gain and its age, and the gap to the target (The Research Check, below). | A stall, at most once a day while it lasts: no error named, no challenger underway, a block with no remedy and date or with a date that passed or moved, a running challenger with no new evidence or a milestone that passed or moved with none, a freeze that is not valid. |
 | `settings` | A line only with its flag. | A setting the pass reads is not valid; its default is used. |
 | `browsers` | One `ps` read: this project's browserctl browsers and their age, orphaned report-render Chromes, and a count of the other browsers, which may be the owner's or another project's and are never flagged. | An orphaned render Chrome, or a browser of this project's up over 2 hours: stop what no running task needs. |
 | `news` | Only when there is some: what changed since the last pass that no other line says (our best score, our rank, the medal lines, the top teams' order, the forum's and the notebooks' news). | Never: `--check` decides with it. |
@@ -436,8 +483,9 @@ one line `unchanged: <n> flags (<checks>)` follows the FLAGS list. A new or chan
 review, forum and account flags also count as changed when what they name changes (a new topic id, a new
 label, a new error). A flag is compared without its dollar amounts: a spend limit that stays reached is one
 unchanged flag while the spend grows, so it prints, and wakes a check, once per repeat time and not every hour.
-Board, notebooks, subs, kernels, rate-limited and own-line flags are news of their pass and
-always print. Exit 10 means a flag printed in full; a pass whose only flags are unchanged prints `FLAGS: none new`
+Board, notebooks, subs, kernels, rate-limited, own-line and research flags are news of their pass and
+always print (own-line and research at most once a day). Exit 10 means a flag printed in full; a pass whose
+only flags are unchanged prints `FLAGS: none new`
 and exits 0, so a script that keys on `FLAG` or exit 10 stays quiet. Under `--check` a held flag does not wake,
 except a failed read.
 
@@ -519,7 +567,9 @@ end, as of the last `hostclaims.py shared --ack`; and the Kaggle GPU week), `sto
 kernel runs that ended since the last pass; claims live on the hosts, so `hostclaims.py status` reads
 them), `spend` (the spend line) and `for you` (the status JSON's open questions and owner actions,
 the number of FLAG lines printed in full and of those unchanged). Without the status JSON's `outlook`,
-`lineage` or `tracks` the row says n/a. `--json` prints the whole plain pass as one object: `checks` (each
+`lineage` or `tracks` the row says n/a. With the status JSON's `research` block there is a `research` row too,
+after `tracks`: the `research` check's line, and `progress` then marks no "stalled". `--json` prints the
+whole plain pass as one object: `checks` (each
 with its line and flag, held ones marked `"unchanged": true`), `flags` (those printed in full),
 `unchanged` (the held checks), `news` (`{"wake": [...], "held": [...]}`, as `--check` sorts it) and `block`.
 
@@ -527,11 +577,139 @@ with its line and flag, held ones marked `"unchanged": true`), `flags` (those pr
 
 | File | Holds |
 |---|---|
-| `last.json` | The last pass, of either kind: the submissions with the time each score was first seen, this project's running kernels, the reliable board snapshot the pass saw and how many passes in a row met an unreliable one, the board and notebook reads the pre-submit check may reuse, each flag's text and when it last printed in full, the newest own lineage entry, and what the news compares. |
+| `last.json` | The last pass, of either kind: the submissions with the time each score was first seen, this project's running kernels, the reliable board snapshot the pass saw and how many passes in a row met an unreliable one, the board and notebook reads the pre-submit check may reuse, each flag's text and when it last printed in full, the newest own lineage entry, what the news compares, when a pass first saw the project (`first_pass`), and the research check's state (The Research Check, State). |
 | `<YYYYMMDDTHH>Z.json` | `--check`'s receipt of one hour slot: its status (running, quiet or wake), exit code, reasons, the reasons of earlier wakes that were not closed (`again`), held news, the undelivered news of the passes before it (`earlier`), when `--close` marked it handled, the pass as `--json` prints it, the text printed, and `raw`: the pass's own submissions and account reads, which an offline build of the status page draws from. Receipts over 30 days old are removed. |
 | `run.lock` | Held by a pass, `--check` or plain, and by `--close` while it marks. |
 | `status-render.lock` | Held by `--close` while it rebuilds the status page, and by a rebuild by hand. |
 | `status-build.log` | The command, exit code and whole output of `--close`'s last rebuild. |
+
+### The Research Check
+
+The `research` line answers one question: is research that can close the gap to the goal underway (the playbook
+core, Research That Can Close the Gap; the rule's OD57)? It reads the optional `research` block of the status
+JSON, which the master keeps:
+
+```json
+"research": {
+  "deadline": "YYYY-MM-DD",
+  "target": {"score": "0.445", "what": "gold on the public board"},
+  "error": "the largest measured error the current best cannot fix, with its number",
+  "challenger": {
+    "name": "short name",
+    "differs": "what is materially different from the current best: its model, data or method, not a setting of it",
+    "state": "running | blocked | stopped | none",
+    "started": "YYYY-MM-DD",
+    "milestone": "the next result that can be checked",
+    "milestone_by": "YYYY-MM-DD",
+    "latest_start": "YYYY-MM-DD",
+    "evidence": "path from the project root to a file or folder its work writes (a receipt, a job's state file)",
+    "blocker": "what blocks it", "remedy": "what removes the block", "remedy_by": "YYYY-MM-DD"
+  },
+  "decided": {"at": "YYYY-MM-DD", "evidence": "path",
+              "what": "the last result that changed a decision: what changed, what stopped, what started"},
+  "freeze": {"at": "YYYY-MM-DD", "why": "...", "owner": "the owner's words with their date, when the owner ordered it"}
+}
+```
+
+- `latest_start` is the last day a start can still reach a final entry: the deadline minus training, validation,
+  packaging, the scoring queue and one retry.
+- `evidence` is a file or a folder inside the project (a link such as `__out` is followed; a path that leaves
+  the project is not read). Its time is the file's modification time; a folder's is the newest among its direct
+  entries, a subfolder counting with its own time. A time in the future counts as now. The status page reads it
+  the same way.
+- Every date is an ISO date, read as a day in this machine's zone, or an ISO time. A date something is due by
+  holds through its day.
+- `blocker`, `remedy` and `remedy_by` belong to the state `blocked`, and `freeze` is there only while a freeze
+  holds.
+
+**Without the block** the `own-line` check works as before, with one addition: once the competition is over
+`"kaggle.challenger_by_days"` days old (the status JSON's `start`, else the first pass that saw the project), the
+own-line flag also says to record the block. A pack without the block gets no other new flag.
+
+**With the block** the `own-line` flag is never raised: a score drought alone is no stall, and the newest
+own-work gain with its age is part of the `research` line. The check goes by the status JSON, the evidence's
+file time, its own state in `last.json` and the clock, and by nothing else. The first of these that fits decides:
+
+1. **A freeze** (`freeze` is present). It is valid with a `why` and either the owner's words (`owner`) or a
+   `deadline` at most `"kaggle.freeze_days"` days ahead: the line reads `frozen since <at>: <why>`, there is no
+   flag, and the stall is cleared. Not valid: STALL, `a freeze needs the owner's words or the last N days before
+   the deadline`, or `a freeze needs its why`.
+2. **No error named** (`error` missing or empty): in a competition at most `"kaggle.challenger_by_days"` days
+   old there is no flag yet, `no error named yet: the error and the challenger are due by <start +
+   challenger_by_days>`. After that day: STALL, `name the largest measured error the current best cannot fix`.
+3. **No challenger underway** (`challenger` missing, or its `state` `none`, `stopped` or unknown). The time
+   without one counts from `idle_since`, which `last.json` keeps: the first pass that found no challenger in
+   order (4 or 5 with no stall), after a pass that found one. Only a pass that finds a challenger in order ends
+   it. A newer `decided` moves nothing: its `what` is shown, and a small idea sized and dropped buys no time.
+   - a `latest_start` that has passed: STALL, `the latest viable start has passed: record the freeze, or a
+     smaller alternative that still fits`;
+   - else, after a challenger: no flag for `"kaggle.own_stall_days"` days from `idle_since`, `between challengers
+     since <idle_since's day>: <decided.what>; the next one is due by <idle_since + own_stall_days>`; then STALL,
+     `no challenger underway for X days`;
+   - else, when no pass ever found one: no flag in a competition at most `"kaggle.challenger_by_days"` days old,
+     `no challenger yet: due by <start + challenger_by_days>`; then STALL, `no challenger underway`, with the
+     days since the due day.
+4. **Blocked** (`state` `blocked`): no flag while `blocker`, `remedy` and `remedy_by` are there, `remedy_by` is
+   today or later and it has not moved (`blocked: <blocker>; remedy by <remedy_by>`). Else STALL: `blocked with
+   no remedy and date`, `the remedy date has passed`, or `the remedy date moved N time(s)`. A `remedy_by` set
+   later while the challenger stays blocked is counted, and the count ends when the state leaves `blocked`: a
+   block whose remedy slips is answered by what removes it or by the next feasible alternative, not by a new
+   date.
+5. **Running** (`state` `running`): STALL on the first of these, else no flag and the line `<name> running:
+   evidence <age> old; <milestone> by <milestone_by>`:
+   - `differs` missing: `say what differs from the current best`;
+   - `evidence` missing or not found: `no evidence file`;
+   - evidence older than `"kaggle.evidence_days"` days: `no new evidence for X days`;
+   - `milestone` or `milestone_by` missing: `no milestone with its date`;
+   - `milestone_by` passed: `the milestone date has passed`;
+   - the milestone date moved later while the evidence did not change since the pass that first saw the earlier
+     date: `the milestone moved N time(s) with no new evidence`. New evidence resets the count.
+
+**The gap** joins the line whenever it can be computed, and is never a flag by itself: with a `target.score` and
+a newest `lineage` score that both read as numbers, `needs +X to <target.score>; the last 5 steps gained +Y`. Y
+sums the `gain` of the newest 5 lineage entries, each read by its leading signed number (`+0.006 vs 009` reads
++0.006). A daily plan whose steps cannot bridge that gap says so and changes.
+
+**A stall is a FLAG of the check `research`,** told at most once a day while it lasts, as `own-line` was. The
+line gives the reason, the days stalled and the count (`stalled 4.2 days, told 4 times`), and the flag says what
+clears it:
+
+- a materially different experiment underway, with new evidence;
+- a healthy longer run, its evidence changing;
+- a named blocker with its remedy and date;
+- a recorded freeze.
+
+A new setting, threshold, fork, note or renamed task does not clear it. So change the work first and the block
+after it: start the challenger and name the file its work writes (`evidence`), record the blocker with its
+`remedy` and `remedy_by`, record the decision that stopped one challenger (`decided`) and start the next, or
+record the `freeze`. The first pass that finds no stall clears it.
+
+**Tell the owner once.** When a stall has lasted `"kaggle.stall_tell_days"` days, the flag adds one sentence,
+once per stall: tell the owner once what blocks the research and what is needed. The rule's OD55 allows that
+message, since it cannot be decided here.
+
+**Settings** (`<pack>/.memory/config.json`, else `<pack>/defaults.json`). None needs setting, and the `settings`
+line flags a value that is not valid and uses its default:
+
+| Key | Does | Default |
+|---|---|---|
+| `"kaggle.own_stall_days"` | Without the block, the days with no own-work gain before the `own-line` flag. With it, the days from `idle_since` (the first pass with no challenger in order, after one) by which the next challenger is underway. | 3 |
+| `"kaggle.challenger_by_days"` | The days from the competition's start by which the first challenger is underway. A pack without the block is told from then on to record it. | 7 |
+| `"kaggle.evidence_days"` | How old a running challenger's evidence may be. | 2 |
+| `"kaggle.freeze_days"` | A freeze without the owner's words is valid in this many last days before the `deadline`. | 5 |
+| `"kaggle.stall_tell_days"` | The days a stall lasts before its flag says to tell the owner, once. | 7 |
+
+**State.** `last.json` keeps, under `research`:
+
+- of a stall: `stalled_since` (the first pass that found one; the first pass that finds none drops these four),
+  `told` (how many times it was flagged), `told_at` (when last) and `owner_at` (when its flag said to tell the
+  owner);
+- of the milestone: `milestone_by`, `evidence_at` (the evidence time first seen with that date) and `moved` (the
+  count of moves);
+- of a block: `remedy_by` and `remedy_moved`;
+- of the challenger: `challenger_at` (the last pass that found one in order) and `idle_since`.
+
+At its top level, `first_pass` is when a pass first saw the project.
 
 ## The Status Page
 
@@ -580,7 +758,10 @@ Three optional fields of the status JSON answer the owner's usual questions unde
 (`[{"entry", "score", "gain", "origin": "own" | "public", "what", "date"}]`, the new bests oldest first, `date`
 optional (ISO, when it was set); the page sums the gains of own work and of public material) and `"tracks"`
 (`[{"name", "state": "running" | "paused" | "done" | "dropped", "last_gain": "<YYYY-MM-DD>" | null, "note":
-"<under 80 chars>"}]`, one per work track). Resources gains a Machine Health table when
+"<under 80 chars>"}]`, one per work track). A fourth, `"research"` (its form: The Research Check), adds a small
+Research table after Work Tracks: the target and the gap, the error, the challenger (name, state, what differs),
+its milestone and date, the evidence's age, the last decision and the freeze; without the block nothing
+changes. Resources gains a Machine Health table when
 `<pack>/.memory/host-health.json` exists (resource-sharing's `hosthealth.py --write`) or a project sharing
 machines with this one keeps one. The plan lists in full the items of the last `"kaggle.status_plan_days"` days
 (pack setting, default 3), undated items, and every older item that is not closed; an older item counts as

@@ -1,11 +1,11 @@
-# rev. 4
+# rev. 5
 
 """kaggle_status: the single status page of a Kaggle competition project.
 
 The one page the owner reads (it replaces the live plan and the phase progress reports): the current state (with the
-outlook, the work tracks and the best-score lineage), the leaderboard progress of the team and the top teams, the plan
-and timeline, the spending, the resources with what they are used for and the machines' health, the open questions
-and the suggestions. The master edits reports/status.json by hand; this tool adds
+outlook, the work tracks, the research and the best-score lineage), the leaderboard progress of the team and the top
+teams, the plan and timeline, the spending, the resources with what they are used for and the machines' health, the
+open questions and the suggestions. The master edits reports/status.json by hand; this tool adds
 the live figures, raises the JSON's rev, writes the HTML and renders the PDF.
 
     python3 <plugin-dir>/tools/kaggle_status.py                 raise the rev, write the HTML, render the PDF
@@ -120,6 +120,30 @@ and live data are escaped.
                                                entry before; the gains are summed for own work and public material
     "tracks": [{"name": "...", "state": "running|paused|done|dropped", "last_gain": "YYYY-MM-DD", "note": "..."}],
                                                one line per work track (last_gain null: none yet)
+    "research": {"deadline": "YYYY-MM-DD", "target": {"score": "0.445", "what": "gold on the public board"},
+                 "error": "the largest measured error the current best cannot fix, with its number",
+                 "challenger": {"name": "...", "differs": "what is materially different from the current best",
+                                "state": "running|blocked|stopped|none", "started": "YYYY-MM-DD",
+                                "milestone": "the next result that can be checked", "milestone_by": "YYYY-MM-DD",
+                                "latest_start": "YYYY-MM-DD", "evidence": "<a file or folder its work writes>",
+                                "blocker": "...", "remedy": "...", "remedy_by": "YYYY-MM-DD"},
+                 "decided": {"at": "YYYY-MM-DD", "what": "the last result that changed a decision",
+                             "evidence": "<path>"},
+                 "freeze": {"at": "YYYY-MM-DD", "why": "...", "owner": "the owner's words with their date"}},
+                                               the research that can close the gap to the goal, kept by the master and
+                                               checked by kaggle_hourly.py (its check `research`); the page shows a
+                                               Research table after the work tracks, a row for each of these the
+                                               block has: the target with the gap to it ("needs +X", from the newest
+                                               lineage score), the largest error, the challenger (its state, its
+                                               name and what differs; a blocked one also its blocker and remedy), its
+                                               milestone and date, the age of its evidence, the last decision and
+                                               the freeze. Every date is a day or an ISO time. The evidence is a path
+                                               from the project root to a file or folder inside the project (a link
+                                               such as __out is followed): its time is the file's modification time,
+                                               a folder's the newest among its direct entries, and a time in the
+                                               future counts as now; a path with nothing there reads "not found".
+                                               Each of target, challenger, decided and freeze is an object (a plain
+                                               text is taken as its what, state, what and why); no block, no table
     "plan": [{"when": "YYYY-MM-DD HH:MM", "what": "...", "status": "done"}],   when: a day or a time, else any
                                                text; an item older than the plan days (see above) is counted per
                                                day, then per week, instead of listed, when its status starts with a
@@ -219,6 +243,7 @@ BLOCKS = (
     ("headline", "the headline table", r"Metric\s+Value\s+Note"),
     ("outlook", "the Outlook table", r"Outlook( as of .*)?"),
     ("tracks", "the Work Tracks table", r"Work Tracks"),
+    ("research", "the Research table", r"Research"),
     ("lineage", "the Best-Score Lineage table", r"Best-Score Lineage"),
     ("board", "the Leaderboard Progress heading", r"\d+\.\s+Leaderboard Progress"),
     ("score", "the score chart", r"Figure \d+\. Public score of our team\b.*"),
@@ -1520,6 +1545,117 @@ def tracks_part(st, now):
                                           "split compact", lft=(0, 3))
 
 
+def filled(v):
+    """Whether a value of the status JSON says something: not null, not blank."""
+    return v is not None and str(v).strip() != ""
+
+
+def day_text(v, today):
+    """A day or a time of the status JSON with how far it is from today, as "Tue Dec 16 (in 2 days)", in the page's
+    zone; any other text as it is."""
+    t, _ = when_of(v)
+    if not t:
+        return rich(v)
+    n = (t.date() - today).days
+    days = f"{abs(n)} day{'s' if abs(n) != 1 else ''}"
+    far = "today" if n == 0 else f"in {days}" if n > 0 else f"{days} ago"
+    return f'<span class="nw">{t:%a %b %-d} ({far})</span>'
+
+
+def evidence_time(root, path):
+    """(The time of a challenger's evidence, None), or (None, why it has none: "not found", "not in the project").
+    The path runs from the project root and stays inside the project (a link such as __out is followed). A file's
+    time is its modification time; a folder's is the newest among its direct entries, its own when it holds none."""
+    base = os.path.normpath(root)
+    full = os.path.normpath(os.path.join(base, str(path).strip()))
+    if full != base and not full.startswith(os.path.join(base, "")):
+        return None, "not in the project"
+    try:
+        if os.path.isdir(full):
+            times = []
+            with os.scandir(full) as entries:
+                for e in entries:
+                    try:
+                        times.append(e.stat().st_mtime)
+                    except OSError:
+                        pass  # a link to nothing
+            t = max(times) if times else os.stat(full).st_mtime
+        else:
+            t = os.stat(full).st_mtime
+    except OSError:
+        return None, "not found"
+    return datetime.fromtimestamp(t, timezone.utc), None
+
+
+def research_part(st, now, ctx):
+    """The research that can close the gap to the goal, a row for each thing the status JSON's "research" has: the
+    target and the gap to it, the largest error, the challenger, its milestone, the age of its evidence, the last
+    decision and the freeze; "" without the block."""
+    rs = st.get("research")
+    if not isinstance(rs, dict):
+        return ""
+    today = now.astimezone(TZ).date()
+
+    def part(k, text):
+        # an object, or a plain text taken as its main field; {} when nothing in it says anything
+        v = rs.get(k)
+        v = v if isinstance(v, dict) else {text: v}
+        return v if any(filled(x) for x in v.values()) else {}
+
+    target, ch = part("target", "what"), part("challenger", "state")
+    decided, freeze = part("decided", "what"), part("freeze", "why")
+    rows = []
+    if target:
+        notes = [rich(target["what"])] if filled(target.get("what")) else []
+        chain = st.get("lineage") or []
+        newest = chain[-1] if chain and isinstance(chain[-1], dict) else {}
+        goal, best = num(target.get("score")), num(newest.get("score"))
+        if goal is not None and best is not None:
+            # the board's direction says when the target is reached; without a board only an equal score does
+            high = (ctx.get("board") or {}).get("high")
+            entry = f" (entry {rich(newest.get('entry'))})" if filled(newest.get("entry")) else ""
+            done = best == goal or (high is not None and (best > goal) == high)
+            p = places(target.get("score"), newest.get("score"))
+            notes.append(f"the newest best is {rich(newest.get('score'))}{entry}: "
+                         + ("the target is reached" if done else f"needs {goal - best:+.{p}f}"))
+        rows.append(["Target", rich(target.get("score")), "; ".join(notes)])
+    if filled(rs.get("error")):
+        rows.append(["Largest error", "", rich(rs["error"])])
+    if ch:
+        state = " ".join(str(ch.get("state") or "").split())
+        notes = [": ".join(x for x in (f"<b>{rich(ch['name'])}</b>" if filled(ch.get("name")) else "",
+                                       rich(ch["differs"]) if filled(ch.get("differs")) else "") if x)]
+        if state.lower() == "blocked":
+            if filled(ch.get("blocker")):
+                notes.append(f"blocked by: {rich(ch['blocker'])}")
+            if filled(ch.get("remedy")) or filled(ch.get("remedy_by")):
+                notes.append("remedy" + (f": {rich(ch['remedy'])}" if filled(ch.get("remedy")) else "")
+                             + (f" by {day_text(ch['remedy_by'], today)}" if filled(ch.get("remedy_by")) else ""))
+        rows.append(["Challenger", rich(state) or NA, "; ".join(x for x in notes if x)])
+        if filled(ch.get("milestone")) or filled(ch.get("milestone_by")):
+            rows.append(["Milestone", day_text(ch["milestone_by"], today) if filled(ch.get("milestone_by")) else
+                         "no date", rich(ch.get("milestone"))])
+        if filled(ch.get("evidence")):
+            t, why = evidence_time(ctx["root"], ch["evidence"]) if ctx.get("root") else (None, "not found")
+            # a time in the future counts as now
+            t = min(t, now) if t else None
+            h = (now - t).total_seconds() / 3600 if t else 0
+            age = why if not t else f"{h * 60:.0f} min old" if h < 1 else f"{h:.0f} h old" if h < 48 else \
+                f"{h / 24:.0f} days old"
+            rows.append(["Evidence", age, f"<code>{E(str(ch['evidence']).strip())}</code>"
+                         + (f", last written {fmt(t)}" if t else "")])
+    if decided:
+        rows.append(["Last decision", day_text(decided["at"], today) if filled(decided.get("at")) else "no date",
+                     rich(decided.get("what"))])
+    if freeze:
+        owner = f"the owner: {rich(freeze['owner'])}" if filled(freeze.get("owner")) else ""
+        rows.append(["Frozen since", day_text(freeze["at"], today) if filled(freeze.get("at")) else "no date",
+                     "; ".join(x for x in (rich(freeze.get("why")), owner) if x)])
+    if not rows:
+        return ""
+    return "<h3>Research</h3>" + table(["Item", "Value", "Note"], rows, [15, 23, 62], "split compact", lft=(0, 2))
+
+
 def signed(v):
     """A gain such as "+0.007" or "−0.002" as a number, else None."""
     return num(str(v).replace("+", "").replace("−", "-")) if v not in (None, "") else None
@@ -1881,7 +2017,7 @@ def build(st, now, ctx):
         ctx.get("trims", {})["lineage"] = f"Best-Score Lineage: the newest {most} of {steps} steps"
     sections = [
         ("state", "Current State", headline(st, now, ctx) + outlook_part(st, now, ctx) + tracks_part(st, now)
-         + lineage_part(st, most)),
+         + research_part(st, now, ctx) + lineage_part(st, most)),
         ("board", "Leaderboard Progress", board_section(ctx, fig)),
         ("plan", "Plan and Timeline", plan_section(st, now, ctx, fig)),
         ("spending", "Spending", spend_section(st, ctx, fig)),
@@ -2138,9 +2274,12 @@ def check_shape(st):
     for k in ("notes", "owner_actions", "plan", "resources", "questions", "suggestions", "lineage", "tracks"):
         if st.get(k) is not None and not isinstance(st[k], list):
             raise ValueError(f'"{k}" must be a list')
-    for k in ("schedule", "labels", "outlook"):
+    for k in ("schedule", "labels", "outlook", "research"):
         if st.get(k) is not None and not isinstance(st[k], dict):
             raise ValueError(f'"{k}" must be an object')
+    for k in ("target", "challenger", "decided", "freeze"):
+        if not isinstance((st.get("research") or {}).get(k), (dict, str, type(None))):
+            raise ValueError(f'the research\'s "{k}" must be an object or a text')
     lines = (st.get("outlook") or {}).get("lines")
     if lines is not None and not isinstance(lines, list):
         raise ValueError('the outlook\'s "lines" must be a list')
@@ -2276,7 +2415,7 @@ def main(argv=None):
         tzl=rich(st.get("tz_label") or now.astimezone(TZ).strftime("%Z")), css=css,
         status_rel=rel(status_path), ledger_rel=rel(os.path.join(mem, "spend.jsonl")),
         hosts_rel=rel(os.path.join(mem, "hosts.json")), ideas_rel=rel(os.path.join(mem, "improvements.md")),
-        plan_days=plan_days(root, pack), fleet=safe("the host health", fleet, root, mem))
+        plan_days=plan_days(root, pack), fleet=safe("the host health", fleet, root, mem), root=root)
     sp = safe("the spending", spend_view, st, ctx, today)
     ctx["spend"] = dict(zip(("days", "cats", "data", "rows", "every"), sp)) if sp else None
     try:

@@ -437,7 +437,10 @@ class PageTests(Tmp):
                   "schedule not an object": {"schedule": []}, "outlook not an object": {"outlook": ["0.45"]},
                   "outlook lines not a list": {"outlook": {"lines": "0.45"}},
                   "outlook line not an object": {"outlook": {"lines": [0.45]}},
-                  "lineage not a list": {"lineage": {"entry": "1"}}, "track not an object": {"tracks": [None]}}
+                  "lineage not a list": {"lineage": {"entry": "1"}}, "track not an object": {"tracks": [None]},
+                  "research not an object": {"research": ["a challenger"]},
+                  "research as a text": {"research": "a challenger"},
+                  "a part of the research not an object": {"research": {"challenger": ["Reader"]}}}
         for case, fields in broken.items():
             self.write_status(**fields)
             st = self.status_file.read_bytes()
@@ -458,7 +461,8 @@ class PageTests(Tmp):
 
 
 class FieldTests(Tmp):
-    """The outlook, the best-score lineage, the work tracks, the machines' health and the plan's rollup."""
+    """The outlook, the best-score lineage, the work tracks, the research, the machines' health and the plan's
+    rollup."""
 
     def preview(self, name="preview.html", tool=K):
         out = self.tmp / name
@@ -548,8 +552,9 @@ class FieldTests(Tmp):
         # as it is; with the new fields empty; with them null; with a seen list whose owners keep no health file;
         # with older items still open
         for extra, with_seen in (({}, False), ({"outlook": {"at": iso(NOW), "lines": []}, "lineage": [],
-                                                "tracks": []}, False),
-                                 ({"outlook": None, "lineage": None, "tracks": None}, False), ({}, True),
+                                                "tracks": [], "research": {}}, False),
+                                 ({"outlook": None, "lineage": None, "tracks": None, "research": None}, False),
+                                 ({}, True),
                                  ({"plan": st["plan"] + still}, True)):
             self.status_file.write_text(json.dumps(dict(st, **extra), indent=1))
             if with_seen:
@@ -561,7 +566,7 @@ class FieldTests(Tmp):
             table = costs.search(after).group(2)
             self.assertTrue(table.startswith('<table class="split compact">'), table)
             self.assertEqual(table.count('<tbody style="break-inside:avoid">'), 2)
-            for h3 in ("Outlook", "Work Tracks", "Best-Score Lineage", "Machine Health"):
+            for h3 in ("Outlook", "Work Tracks", "Research", "Best-Score Lineage", "Machine Health"):
                 self.assertNotIn(f"<h3>{h3}", after)
 
     def test_outlook_tracks_and_lineage_in_the_current_state(self):
@@ -615,6 +620,165 @@ class FieldTests(Tmp):
         self.assertEqual(len(re.findall(r"<td>Public material</td>", state)), 10)
         self.assertNotIn("<td>2</td><td>0.32</td>", state)
         self.assertIn("<td>3</td><td>0.33</td>", state)
+
+    def research_rows(self, **research):
+        """The Research table's rows as (item, value, note), from a preview of a status with this block."""
+        self.write_status(tracks=[{"name": "Blend", "state": "running"}], research=research,
+                          lineage=[{"entry": "231", "score": "0.404", "origin": "own"},
+                                   {"entry": "236", "score": "0.411", "gain": "+0.007", "origin": "own"}])
+        state = self.section(self.preview(), "state")
+        self.assertEqual(re.findall(r"<h3>([^<]*)</h3>", state), ["Work Tracks", "Research", "Best-Score Lineage"])
+        table = state[state.index("<h3>Research</h3>"):state.index("<h3>Best-Score Lineage</h3>")]
+        self.assertTrue(table.startswith(
+            '<h3>Research</h3><table class="split compact"><thead><tr><th style="width:15%" class="lft">Item</th>'
+            '<th style="width:23%">Value</th><th style="width:62%" class="lft">Note</th></tr></thead><tbody>'), table)
+        return re.findall(r'<tr><td class="lft">(.*?)</td><td>(.*?)</td><td class="lft">(.*?)</td></tr>', table)
+
+    def evidence(self, path, hours_ago):
+        """A file of the project last written that long ago; an existing folder is only given that time."""
+        f = self.root / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        if not f.is_dir():
+            f.write_text("{}")
+        at = (NOW - timedelta(hours=hours_ago)).timestamp()
+        os.utime(f, (at, at))
+        return f
+
+    def test_the_research_table_in_the_current_state(self):
+        self.boards()
+        # a folder's time is the newest among its direct entries: a file deeper in it does not count
+        self.evidence("__out/reader/first.json", 80)
+        self.evidence("__out/reader/receipt.json", 5)
+        self.evidence("__out/reader/deeper/later.json", 1)
+        self.evidence("__out/reader/deeper", 30)
+        challenger = {"name": "Reader <script>", "state": "running", "started": day(-3, "%Y-%m-%d"),
+                      "differs": "a model that writes the answer, <i>not</i> a rerank<img>",
+                      "milestone": "the first end-to-end <b>score</b><script>", "milestone_by": day(2, "%Y-%m-%d"),
+                      "latest_start": day(6, "%Y-%m-%d"), "evidence": "__out/reader"}
+        rows = self.research_rows(
+            deadline=day(20, "%Y-%m-%d"),
+            target={"score": "0.445", "what": "gold on the public <b>board</b><script>"},
+            error="answers missing from the candidate list: 31% of the cases <script>e()</script>",
+            challenger=challenger,
+            decided={"at": day(-3, "%Y-%m-%d"), "what": "stopped the reranker: it <i>cannot</i> reach the hard "
+                     "cases<script>", "evidence": "reports/pilot.md"})
+        written = (NOW - timedelta(hours=5)).strftime("%b %-d %-I:%M %p")
+        self.assertEqual(rows, [
+            ("Target", "0.445", "gold on the public <b>board</b>&lt;script&gt;; the newest best is 0.411 (entry "
+                                "236): needs +0.034"),
+            ("Largest error", "", "answers missing from the candidate list: 31% of the cases &lt;script&gt;e()&lt;"
+                                  "/script&gt;"),
+            ("Challenger", "running", "<b>Reader &lt;script&gt;</b>: a model that writes the answer, <i>not</i> a "
+                                      "rerank&lt;img&gt;"),
+            ("Milestone", f'<span class="nw">{day(2)} (in 2 days)</span>', "the first end-to-end <b>score</b>&lt;"
+                                                                           "script&gt;"),
+            ("Evidence", "5 h old", f"<code>__out/reader</code>, last written {written}"),
+            ("Last decision", f'<span class="nw">{day(-3)} (3 days ago)</span>',
+             "stopped the reranker: it <i>cannot</i> reach the hard cases&lt;script&gt;")])
+        # a blocked challenger names its blocker and remedy; a freeze, its reason and the owner's words
+        rows = self.research_rows(
+            challenger={"name": "Reader", "state": "blocked", "blocker": "no 80 GB <b>GPU</b><script>",
+                        "remedy": "the lease asked for <script>", "remedy_by": day(1, "%Y-%m-%d"),
+                        "milestone": "a first run"},
+            freeze={"at": day(-1, "%Y-%m-%d"), "why": "four days left: the final picks only <script>",
+                    "owner": 'yesterday: "freeze it" <script>'})
+        self.assertEqual(rows, [
+            ("Challenger", "blocked", "<b>Reader</b>; blocked by: no 80 GB <b>GPU</b>&lt;script&gt;; remedy: the "
+             f'lease asked for &lt;script&gt; by <span class="nw">{day(1)} (in 1 day)</span>'),
+            ("Milestone", "no date", "a first run"),
+            ("Frozen since", f'<span class="nw">{day(-1)} (1 day ago)</span>',
+             "four days left: the final picks only &lt;script&gt;; the owner: yesterday: &quot;freeze it&quot; &lt;"
+             "script&gt;")])
+        # only what the block has: no challenger yet, as the setup writes it; a part given as a plain text
+        self.assertEqual(self.research_rows(challenger={"state": "none"}), [("Challenger", "none", "")])
+        self.assertEqual(self.research_rows(target="gold", challenger="none", decided="dropped the fork",
+                                            freeze="the last days"),
+                         [("Target", "", "gold"), ("Challenger", "none", ""), ("Last decision", "no date",
+                                                                               "dropped the fork"),
+                          ("Frozen since", "no date", "the last days")])
+        self.assertEqual(self.research_rows(challenger={"name": "Reader", "milestone_by": day(0, "%Y-%m-%d")}),
+                         [("Challenger", '<span class="pending">n/a</span>', "<b>Reader</b>"),
+                          ("Milestone", f'<span class="nw">{day(0)} (today)</span>', "")])
+
+    def test_the_gap_to_the_target_and_the_age_of_the_evidence(self):
+        K.TZ = timezone.utc
+        st = {"lineage": [{"entry": "1", "score": "0.40"}, {"entry": "2", "score": "0.411"}]}
+        ctx = {"root": str(self.root)}
+
+        def row(item, ctx=ctx, **research):
+            part = K.research_part(dict(st, research=research), NOW, ctx)
+            found = re.search(rf'<tr><td class="lft">{item}</td><td>(.*?)</td><td class="lft">(.*?)</td></tr>', part)
+            return found.groups() if found else None
+
+        # the gap: from the newest lineage score, with the board's decimals; none without two numbers
+        self.assertEqual(row("Target", target={"score": "0.445"}), ("0.445", "the newest best is 0.411 (entry 2): "
+                                                                             "needs +0.034"))
+        self.assertEqual(row("Target", target={"score": 0.5, "what": "top 10"}),
+                         ("0.5", "top 10; the newest best is 0.411 (entry 2): needs +0.089"))
+        self.assertEqual(row("Target", target={"score": "gold", "what": "a medal"}), ("gold", "a medal"))
+        no_score = {"research": {"target": {"score": "0.445"}}, "lineage": ["a note"]}
+        self.assertEqual(K.research_part(no_score, NOW, ctx).count("needs"), 0)
+        # a target passed is reached when the board gives the metric's direction; a lower-is-better one needs a drop
+        past = {"target": {"score": "0.40"}}
+        self.assertEqual(row("Target", **past)[1], "the newest best is 0.411 (entry 2): needs -0.011")
+        self.assertEqual(row("Target", ctx=dict(ctx, board={"high": True}), **past)[1],
+                         "the newest best is 0.411 (entry 2): the target is reached")
+        self.assertEqual(row("Target", ctx=dict(ctx, board={"high": False}), **past)[1],
+                         "the newest best is 0.411 (entry 2): needs -0.011")
+        self.assertEqual(row("Target", target={"score": "0.411"})[1],
+                         "the newest best is 0.411 (entry 2): the target is reached")
+
+        # the evidence: a file's own time, in minutes, hours, then days
+        def age(path):
+            return row("Evidence", challenger={"state": "running", "evidence": path})[0]
+
+        self.evidence("out/a.json", 0.2)
+        self.evidence("out/b.json", 47)
+        self.evidence("out/run/c.json", 80)
+        self.evidence("out/run", 90)
+        self.assertEqual([age(f) for f in ("out/a.json", "out/b.json", "out/run/c.json", "out/run", "out")],
+                         ["12 min old", "47 h old", "3 days old", "3 days old", "12 min old"])
+        # a time in the future counts as now
+        self.evidence("out/ahead.json", -2)
+        self.assertEqual(age("out/ahead.json"), "0 min old")
+        # nothing there reads "not found"; a path that leaves the project is never read
+        self.assertEqual(row("Evidence", challenger={"evidence": "out/none.json <script>"}),
+                         ("not found", "<code>out/none.json &lt;script&gt;</code>"))
+        (self.tmp / "outside.json").write_text("{}")
+        outside = ("../outside.json", str(self.tmp / "outside.json"), "out/../../outside.json")
+        self.assertEqual([age(f) for f in outside], ["not in the project"] * 3)
+        self.assertEqual(row("Evidence", ctx={}, challenger={"evidence": "out/a.json"})[0], "not found")
+        # a link such as __out is followed, and a folder's link to nothing is passed over
+        store = self.tmp / "store" / "run"
+        store.mkdir(parents=True)
+        (self.root / "__out").symlink_to(self.tmp / "store")
+        (store / "gone").symlink_to(self.tmp / "nothing")
+        at = (NOW - timedelta(hours=7)).timestamp()
+        (store / "state.json").write_text("{}")
+        os.utime(store / "state.json", (at, at))
+        self.assertEqual([age("__out/run"), age("__out/run/state.json"), age("__out/run/gone")],
+                         ["7 h old", "7 h old", "not found"])
+        # an empty folder has its own time
+        (self.root / "empty").mkdir()
+        os.utime(self.root / "empty", (at, at))
+        self.assertEqual(age("empty"), "7 h old")
+        self.assertEqual(K.evidence_time(str(self.root), "empty")[0].timestamp(), at)
+
+    def test_without_a_research_block_there_is_no_research_table(self):
+        self.boards()
+        fields = dict(tracks=[{"name": "Blend", "state": "running"}], lineage=[{"entry": "1", "score": "0.40"}])
+        self.write_status(**fields)
+        page = self.preview()
+        self.assertNotIn("Research", page)
+        # a null block, an empty one and one whose parts say nothing: the same page, byte for byte
+        for research in (None, {}, {"deadline": "2026-12-30", "target": {}, "error": " ", "challenger": {},
+                                    "decided": None, "freeze": {"at": None, "why": ""}},
+                         {"target": {"score": None, "what": ""}, "challenger": {"state": None, "name": ""},
+                          "decided": "", "freeze": " "}):
+            self.write_status(research=research, **fields)
+            self.assertEqual(self.preview(), page, research)
+        self.write_status(research={"error": "a measured error"}, **fields)
+        self.assertEqual(self.preview().count("<h3>Research</h3>"), 1)
 
     def test_machine_health_from_this_project_and_the_sharing_project(self):
         # a Solaris tree: this project and the one that shares its machines with it
@@ -1233,6 +1397,23 @@ Newest Entries in aipack/.memory/improvements.md
                          [False, True])
         self.assertTrue(all(K.fit_applies(blocks, own, {}) and K.fit_applies(blocks, own, {2: (None, [])})
                             for _w, blocks, own, _m in K.FITS))
+
+    def test_the_research_table_is_a_block_of_the_page(self):
+        keys = [k for k, _n, _p in K.BLOCKS]
+        self.assertEqual(keys[keys.index("tracks"):keys.index("lineage") + 1], ["tracks", "research", "lineage"])
+        text = ("Work Tracks\n Track     State     Last gain     Note\nResearch\n Item      Value     Note\n"
+                " Target    0.445     Research on the reader\nBest-Score Lineage\n")
+        self.assertEqual(K.blocks_on(text), [("tracks", "the Work Tracks table"), ("research", "the Research table"),
+                                             ("lineage", "the Best-Score Lineage table")])
+        # no fit shortens what stands before it; a block after it can still be pulled back by a shorter lineage
+        moved = {2: (("research", "the Research table"), [("tracks", "the Work Tracks table")])}
+        self.assertEqual([K.fit_applies(blocks, own, moved) for _w, blocks, own, _m in K.FITS], [False] * 5)
+        self.assertEqual(K.moved_lines([2], moved, None), [
+            "  page 2: the Research table did not fit and moved to page 3. Page 2 holds the Work Tracks table: "
+            "shorten it, or the text after it"])
+        after = {2: (("board", "the Leaderboard Progress heading"), [("research", "the Research table")])}
+        self.assertEqual([K.fit_applies(blocks, own, after) for _w, blocks, own, _m in K.FITS],
+                         [False, False, False, True, True])
 
     def test_the_pdf_text_comes_from_pdftotext(self):
         bindir = self.tmp / "bin"

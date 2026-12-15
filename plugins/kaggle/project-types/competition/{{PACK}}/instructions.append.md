@@ -52,11 +52,13 @@ the rules and their evidence. Kaggle commands run from the project root; `<tools
   `hourly` with its check, `kaggle-reset` and `next-day-plan` in UTC on the Kaggle reset, `plan-review` in the
   owner's zone once cross-family review is set up, one-off wakes for the deadlines, and `guard`, the idle guard.
   The `plan-review` wake is the master's turn to write the day's review package and then to start one run of
-  each `review-<name>` job on it: the jobs have no trigger of their own. A new event is a new wake. No session
-  clock runs, and no turn is owed by the hour.
-- **Hard-rules card:** `{{PACK}}/card.md` (at most about 3 KB) holds the rules that must survive a compaction; the
-  master reads it again after each one (the autocode Start skill's Read step). A new owner direction of that
-  weight joins it in the same turn.
+  each `review-<name>` job on it: the jobs have no trigger of their own. The `next-day-plan` wake writes
+  tomorrow's plan and closes the day with the research ledger: what decision changed, what was stopped, what
+  started instead. A new event is a new wake. No session clock runs, and no turn is owed by the hour.
+- **Hard-rules card:** `{{PACK}}/card.md` (at most about 4 KB) holds the rules that must hold on every turn, the
+  objective among them. After a compaction the master reads the card and `{{PACK}}/.memory/context.md` and nothing
+  else (the autocode Start skill's Read step), and opens a rule, the playbook, a skill or this file when the step
+  in hand touches its subject. A new owner direction of that weight joins the card in the same turn.
 - **Hourly pass:** the check of the `hourly` wake is `sh <tools>/kaggle_hourly_check.sh {{ANSWER_COMPETITION}}`,
   with a check time limit of 5 minutes. It runs the pass (`kaggle_hourly.py {{ANSWER_COMPETITION}} --check`) and
   lets only a verified quiet pass skip the turn: a quiet hour ends there and costs no turn. When it wakes the
@@ -71,12 +73,23 @@ the rules and their evidence. Kaggle commands run from the project root; `<tools
   spend. The hour-close rebuilds the page at each woken hour; rebuild it by hand in the same turn as any plan
   change, submission, score, verdict or launch.
 - **Slots:** `submissions/PLAN.md` holds the day's plan before its first submission and tomorrow's before the reset,
-  every slot with a purpose, a prediction with an interval and the rule its score triggers. Each candidate gets a
-  folder in `submissions/` (its README there); each submit runs the pre-submit check
+  every slot with a purpose, a prediction with an interval and the rule its score triggers. The daily allowance
+  is a ceiling: every entry answers a question whose answer changes a decision, and a slot with none stays open.
+  Each candidate gets a folder in `submissions/` (its README there), and its record names the entry's `kind`, its
+  `question`, what its score `decides` and, for an experiment, its `mechanism`; the `verdict` and `verdict_note`
+  join it once it has scored (the plugin's `kaggle-checks` skill, Gated Submit). Each submit runs the pre-submit check
   (`python3 <tools>/kaggle_presubmit.py {{ANSWER_COMPETITION}}`, then `--ack`) and the gated submit
   (`python3 <tools>/kaggle_submit.py <record.json>`); each kernel push takes a sharing lease first.
 - **Research:** `research/ideas.md` is the ranked backlog and `research/discussions.md` the forum log (topic ids and
   actions); the top-teams research track is always running or queued.
+- **Objective:** {{ANSWER_GOAL}}. Today's best entry and the research that can close the gap to that goal are
+  planned apart. From the first week one independent challenger, aimed at the largest measured error the current
+  best cannot fix, runs beside the day's entries; the master keeps it in the `research` block of
+  `reports/status.json` (the target, the error, the challenger with its milestone and evidence, the last decision,
+  a freeze), which the hourly check `research` reads. A stall has four answers: a materially different experiment
+  underway with new evidence, a healthy longer run, a named blocker with its remedy and date, or a recorded
+  freeze; never another setting, threshold, fork, note or renamed task (the kaggle rule's OD57, the playbook's
+  Research That Can Close the Gap).
 - **Spend:** autocode counts the session's own AI spend, its subagents and jobs included; each cost it does not
   count is one line in `{{PACK}}/.memory/spend.jsonl`
   (`{"day": "YYYY-MM-DD", "category": "cloud GPU", "usd": 1.5, "what": "<what it paid for>"}`); the daily limits,

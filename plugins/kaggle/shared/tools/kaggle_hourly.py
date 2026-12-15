@@ -1,4 +1,4 @@
-# rev. 9
+# rev. 10
 
 """kaggle_hourly: the hourly pass of the read-only Kaggle checks, as an autocode wake check or by hand.
 
@@ -228,7 +228,70 @@ The plain pass (neither flag) prints every line, then the status block:
              its optional "date" (an ISO date, from its start in this machine's
              zone, or an ISO time), else when a pass first saw it; with no own
              entry, the oldest dated entry, else when a pass first saw the
-             lineage. A line only with its FLAG, at most once a day
+             lineage. A line only with its FLAG, at most once a day. Once the
+             project is over "kaggle.challenger_by_days" days old (default 7;
+             from the status JSON's "start", else from the pass that first saw
+             it) the flag also says to record the research block. With a
+             research block there is no own-line flag: a score drought alone
+             is no stall, and the research line says the newest own-work gain
+             and its age
+  research   only with a "research" block in the status JSON (the playbook's
+             Research That Can Close the Gap; kaggle_status.py documents its
+             fields): the research line, every pass. The first of these
+             decides it (STALL: the block is not in order, a stall):
+             1. a freeze: "frozen since <at>: <why>" when it has its why and
+                either the owner's words ("owner") or the block's "deadline"
+                at most "kaggle.freeze_days" days ahead (default 5). STALL: a
+                freeze with neither, or without its why
+             2. STALL: no "error" (the largest measured error the current best
+                cannot fix). Not yet for a project at most
+                "kaggle.challenger_by_days" days old (from the status JSON's
+                "start", else from the pass that first saw it): "no error
+                named yet: the error and the challenger are due by <day>"
+             3. no challenger, or its state is none, stopped or unknown.
+                STALL: its "latest_start" has passed. Else, once a pass found
+                a challenger in order (4 or 5 with no stall): "between
+                challengers since <day>: <decided.what>; the next one is due
+                by <time>" for "kaggle.own_stall_days" days from the first
+                pass that found none in order, then STALL: no challenger
+                underway for X days. A newer "decided" moves nothing: only a
+                pass that finds a challenger in order ends that count. When
+                no pass ever found one: "no challenger yet: due by <day>"
+                while the project is at most "kaggle.challenger_by_days" days
+                old, then STALL: no challenger underway
+             4. state blocked: "blocked: <blocker>; remedy by <remedy_by>".
+                STALL: no blocker, remedy or remedy_by; remedy_by passed;
+                remedy_by moved later while the challenger stayed blocked
+                (counted until its state leaves blocked)
+             5. state running: "<name> running: evidence <age> old;
+                <milestone> by <milestone_by>". STALL, the first of: no
+                "differs"; no evidence file ("evidence" is a path from the
+                project root that stays inside the project, links followed; a
+                file's time is its modification time, a folder's the newest
+                among its direct entries, its own when it holds none; a time
+                in the future counts as now; kaggle_status.py reads it the
+                same way); evidence over "kaggle.evidence_days" days old
+                (default 2); no milestone with its date; the milestone date
+                passed; the milestone date moved later with no new evidence
+                since the pass that first saw the earlier date (counted; new
+                evidence starts the count again)
+             A date is an ISO date, a day in this machine's zone (a "by" date
+             holds through its day, an allowance of N days from a date
+             through the day N days on), or an ISO time. The line then says
+             the newest own-work gain with its age and, when the block's
+             "target" score and the newest lineage score are numbers, the
+             gap: "needs +X to <target>; the last 5 steps gained +Y" (each
+             gain's leading signed number). Neither is ever a flag.
+             FLAG: a stall, at most once a day while it lasts, whatever its
+             reason becomes. The line says the reason, how long the stall has
+             lasted and how many times it was told; the flag says what clears
+             it (a materially different experiment underway with new
+             evidence, a healthy longer run with its evidence changing, a
+             named blocker with its remedy and date, or a recorded freeze)
+             and what does not (a new setting, threshold, fork, note or
+             renamed task). Once per stall, at the first flag after it lasted
+             "kaggle.stall_tell_days" days (default 7), the flag also says to
+             tell the owner once what blocks the research and what is needed
   settings   FLAG: a setting this tool reads that is not valid (its default is
              used)
   browsers   one `ps` read: this project's browserctl browsers and their age,
@@ -268,8 +331,9 @@ change's detail), forum (the pending topic ids, each changed one with its
 comment count) and account (its errors). A flag is compared without its
 dollar amounts: a spend limit that stays reached is one unchanged flag while
 the spend grows, so it prints, and wakes a check, once per repeat time and not
-every pass. The board, notebooks, subs, kernels, rate-limited and own-line
-flags are news of their pass and always print.
+every pass. The board, notebooks, subs, kernels and rate-limited flags are news
+of their pass and always print; so do the own-line and the research flags,
+which keep their own pace of once a day.
 
 Then the STATUS block, one line each, under 300 characters (cut at a word's
 end), n/a where the tool cannot tell: pick (today's slots used of the status
@@ -281,7 +345,9 @@ set), progress (the status JSON's "lineage": the newest best, how many of the
 last 10 new bests were own work and how many public material with their summed
 gains, the newest own gain and its age, "stalled" past kaggle.own_stall_days),
 tracks (the status JSON's "tracks": how many run, pause, are done or dropped,
-and each running one with its last gain and note), compute (the machines of
+and each running one with its last gain and note), research (the research
+line; only with a "research" block in the status JSON, and then progress marks
+no "stalled"), compute (the machines of
 <pack>/.memory/hosts.json; the nearest booking end in lease-ends.json; the
 machines other projects share with this one from resource-sharing's seen list,
 and their nearest planned end; each machine with its health and GPU busy share,
@@ -305,9 +371,26 @@ The first pass has no earlier one to compare with. State, all under
                        board snapshot and notebook list it read fresh (which
                        kaggle_presubmit.py reuses while they are young), a
                        digest of each flag and when it last printed in full,
-                       the newest own entry of the lineage, and what the news
-                       compares (our rank, zone and best score, the medal
-                       lines, the top teams, the pending forum topics)
+                       the newest own entry of the lineage ("own_line"), and
+                       what the news compares (our rank, zone and best score,
+                       the medal lines, the top teams, the pending forum
+                       topics). Once a status JSON has a lineage or a research
+                       block: "first_pass", when a pass first saw the project
+                       (the oldest hourly receipt's slot where one is kept).
+                       With a research block, "research": of a stall
+                       "stalled_since" (the first pass that found one; the
+                       first pass that finds none drops the stall's keys),
+                       "told" (how many times it was flagged), "told_at" (when
+                       last) and "owner_at" (when its flag said to tell the
+                       owner); of a running challenger "milestone_by" (the
+                       milestone date as written), "evidence_at" (the
+                       evidence's time at the pass that first saw that date)
+                       and "moved" (how many times the date moved later with
+                       no new evidence since); of a blocked one "remedy_by"
+                       (the remedy date as written) and "remedy_moved" (how
+                       many times it moved later); "challenger_at" (the last
+                       pass that found a challenger in order) and
+                       "idle_since" (the first pass after it that found none)
   <YYYYMMDDTHH>Z.json  --check's receipt of one hour slot: its status (running,
                        quiet or wake), exit code, reasons, the reasons of
                        earlier wakes that were not closed ("again"), held news,
@@ -402,7 +485,10 @@ SUBMISSIONS = 100
 BREV_TIME = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?")
 BREV_USD = re.compile(r"\$\s*(\d[\d,]*(?:\.\d+)?)")
 BREV_RATE = re.compile(r"\$\s*(\d[\d,]*(?:\.\d+)?)\s*(?:/\s*h(?:our|r)?\b|(?:per|an)\s+hour\b)", re.I)
-BLOCK = ("pick", "score", "rank", "outlook", "progress", "tracks", "compute", "stopped", "spend", "for you")
+BLOCK = ("pick", "score", "rank", "outlook", "progress", "tracks", "research", "compute", "stopped", "spend",
+         "for you")
+# a row of the block that only a status JSON with that part gets
+BLOCK_OPTIONAL = ("research",)
 NA = "n/a"
 # a status block row stays under this many characters, cut at a word's end
 ROW_WIDTH = 300
@@ -412,11 +498,39 @@ REPEAT_KEY, SILENT_KEY, STALL_KEY = "kaggle.flag_repeat_hours", "kaggle.peer_sil
 REPEAT_HOURS, SILENT_MINUTES, STALL_DAYS = 6.0, 90.0, 3.0
 # the stall flag comes once a day (a little under, so hourly passes do not drift past it)
 STALL_REPEAT_HOURS = 23
+# the research check's pack settings with their defaults, in days: a project this old has a challenger, or its
+# research block, recorded; a running challenger's evidence is this young at most; a freeze needs no owner's words
+# this close to the deadline; a stall that lasted this long is told to the owner once
+BY_KEY, EVIDENCE_KEY, FREEZE_KEY = "kaggle.challenger_by_days", "kaggle.evidence_days", "kaggle.freeze_days"
+TELL_KEY = "kaggle.stall_tell_days"
+RESEARCH_DAYS = {STALL_KEY: STALL_DAYS, BY_KEY: 7.0, EVIDENCE_KEY: 2.0, FREEZE_KEY: 5.0, TELL_KEY: 7.0}
+# where the playbook says what the research block holds
+RESEARCH_SECTION = "how-to-kaggle.skill.md, Research That Can Close the Gap"
+# what the own-line flag adds for a project older than BY_KEY whose status JSON has no research block
+RESEARCH_HINT = (f'; and record the status JSON\'s "research" block ({RESEARCH_SECTION}): the research check then '
+                 "takes this flag's place")
+# what a research stall's flag says after its reason, and once per stall when it lasted TELL_KEY days
+STALL_CLEARS = ("it clears with a materially different experiment underway with new evidence, a healthy longer run "
+                "(its evidence changing), a named blocker with its remedy and date, or a recorded freeze; a new "
+                "setting, threshold, fork, note or renamed task does not clear it")
+STALL_OWNER = ("tell the owner once what blocks the research and what is needed (the rule's OD55 allows it: it "
+               "cannot be decided here)")
+# the gap's steps: the newest lineage entries whose gains are summed; the leading signed number of a gain's text
+GAP_STEPS = 5
+GAIN_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+CHALLENGER_STATES = ("running", "blocked", "stopped", "none")
+# what last.json's "research" keeps beside a stall's own keys: the milestone date as written, the evidence's time
+# at the pass that first saw that date and how many times the date moved later with no new evidence since; a blocked
+# challenger's remedy date as written and how many times it moved later; the last pass that found a challenger in
+# order (blocked or running, no stall), and the first pass after it that found none
+RESEARCH_KEPT = ("milestone_by", "evidence_at", "moved", "remedy_by", "remedy_moved", "challenger_at", "idle_since")
+# a days setting counts up to this many days (a time further off cannot be written)
+DAYS_MAX = 36500.0
 # the progress row splits the last GAINS new bests by origin; a host's health checked longer ago is marked
 GAINS = 10
 HEALTH_OLD_HOURS = 3.0
 # a flag of these checks is news of this pass (or keeps its own pace), never held back as unchanged
-EVENT_CHECKS = ("board", "notebooks", "subs", "kernels", "rate-limited", "own-line")
+EVENT_CHECKS = ("board", "notebooks", "subs", "kernels", "rate-limited", "own-line", "research")
 SEEN_FILE = "resource-sharing-seen.json"
 # a handover note's name holds when it was written; a note without a "resumed at" line marks its project paused
 HANDOVER_RE = re.compile(r"handover-(\d{4}-\d\d-\d\d(?:-\d{4})?)")
@@ -992,13 +1106,7 @@ def own_line(P, st, last, now, days):
     own = [e for e in lineage if origin(e) == "own"]
 
     def dated(e):
-        s = clip(e.get("date"), 40)
-        if DATE_RE.fullmatch(s):
-            try:
-                return datetime.combine(date.fromisoformat(s), datetime.min.time(), datetime.now().astimezone().tzinfo)
-            except ValueError:
-                return None
-        return P.parse_time(s)
+        return day_time(P, e.get("date"))
 
     if own:
         newest = own[-1]
@@ -1016,12 +1124,340 @@ def own_line(P, st, last, now, days):
     flagged, flag = P.parse_time(state.get("flagged")), None
     if age >= days and not (flagged and timedelta(0) <= now - flagged < timedelta(hours=STALL_REPEAT_HOURS)):
         state["flagged"] = P.iso(now)
-        flag = ((f"newest own-work gain: entry {key}, {age:.1f} days ago" if key else
-                 f"no own-work gain in the lineage, seen for {age:.1f} days"),
+        flag = (own_words(key, age),
                 f"no own-work gain for over {days:g} days ({STALL_KEY}): plan the next step of the project's own (a "
                 "model or idea of its own, not a public fork), give it compute, and record the decision")
     return {"entry": key, "score": clip(newest.get("score"), 16), "days": age, "stalled": age >= days, "flag": flag,
             "state": state}
+
+
+def own_words(key, age):
+    """The newest own-work gain and its age in days, as the own-line and the research lines say it; key: its entry,
+    None without an own entry in the lineage."""
+    return (f"newest own-work gain: entry {key}, {age:.1f} days ago" if key else
+            f"no own-work gain in the lineage, seen for {age:.1f} days")
+
+
+def day_time(P, v):
+    """A date or time of the status JSON: an ISO date as the start of its day in this machine's zone, or an ISO
+    time; None for other text."""
+    s = clip(v, 40)
+    if DATE_RE.fullmatch(s):
+        try:
+            return datetime.combine(date.fromisoformat(s), datetime.min.time(), datetime.now().astimezone().tzinfo)
+        except ValueError:
+            return None
+    return P.parse_time(s)
+
+
+def day_end(P, v):
+    """Until when a date or time of the status JSON holds: the end of an ISO date's day in this machine's zone, an
+    ISO time itself; None for other text. From then on it has passed."""
+    t = day_time(P, v)
+    try:
+        return t + timedelta(days=1) if t and DATE_RE.fullmatch(clip(v, 40)) else t
+    except OverflowError:  # the calendar's last day
+        return t
+
+
+def due_after(P, v, days, now):
+    """(until when an allowance of `days` days from the date or time v lasts, that as text, the allowance's own
+    end), or None when v is neither. From an ISO date it lasts through the day that many days on, written as a
+    date; from a time, to that time plus the days. A v in the future counts as now."""
+    t = day_time(P, v)
+    if t is None:
+        return None
+    due = min(t, now.astimezone(t.tzinfo)) + timedelta(days=days)
+    if DATE_RE.fullmatch(clip(v, 40)):
+        day = due.date()
+        return datetime.combine(day, datetime.min.time(), t.tzinfo) + timedelta(days=1), day.isoformat(), due
+    return due, P.local(due, "%Y-%m-%d %H:%M %Z"), due
+
+
+def project_start(P, st, last, now):
+    """What tells the project's age, as the status JSON or last.json writes it: the status JSON's "start" when it
+    is a date or a time, else when a pass first saw the project (last.json's "first_pass"), else now."""
+    for v in ((st or {}).get("start"), last.get("first_pass")):
+        if day_time(P, v) is not None:
+            return v
+    return P.iso(now)
+
+
+def first_seen(d, now):
+    """When a pass first saw the project, for a last.json that does not say: the slot of the oldest hourly receipt
+    kept in d (they go back RECEIPT_DAYS), else now."""
+    slots = receipts(d)
+    try:
+        t = datetime.strptime(slots[0], SLOT).replace(tzinfo=timezone.utc) if slots else now
+    except ValueError:
+        t = now
+    return min(t, now)
+
+
+def research_hint(P, st, last, now, days):
+    """What the own-line flag adds for a status JSON without a research block: RESEARCH_HINT once the project is
+    over `days` days old (project_start), else ""."""
+    began = day_time(P, project_start(P, st, last, now))
+    return RESEARCH_HINT if began is not None and now - began > timedelta(days=min(days, DAYS_MAX)) else ""
+
+
+def evidence_path(root, text):
+    """The file or folder that text names from the project root, or None when it names none or leaves the project:
+    the path as written must stay inside it (a link on the way, such as __out, is followed when it is read). The
+    status page (kaggle_status.py) reads the evidence the same way."""
+    s = "" if text is None else str(text).strip()
+    if not s:
+        return None
+    base = os.path.normpath(str(root))
+    full = os.path.normpath(os.path.join(base, s))
+    return full if full == base or full.startswith(os.path.join(base, "")) else None
+
+
+def evidence_time(root, text, now):
+    """When a challenger's evidence last changed, or None when it is not found or not in the project
+    (evidence_path): a file's modification time; a folder's is the newest among its direct entries, a subfolder
+    counting with its own time, and the folder's own when it holds none. A time in the future counts as now."""
+    full = evidence_path(root, text)
+    if full is None:
+        return None
+    try:
+        stamp = os.stat(full).st_mtime
+        if os.path.isdir(full):
+            times = []
+            with os.scandir(full) as entries:
+                for e in entries:
+                    try:
+                        times.append(e.stat().st_mtime)
+                    except OSError:
+                        pass  # a link to nothing
+            stamp = max(times, default=stamp)
+        t = datetime.fromtimestamp(int(stamp), timezone.utc)
+    except (OSError, OverflowError, ValueError):
+        return None
+    return min(t, now)
+
+
+def gain_number(v):
+    """The leading signed number of a lineage entry's gain ("+0.006 vs 009" is 0.006), or None."""
+    m = GAIN_RE.match(clip(v, 40).replace("\u2212", "-")) if not isinstance(v, bool) else None
+    x = float(m.group(0)) if m else None
+    return x if x is not None and abs(x) != float("inf") else None
+
+
+def gap_text(P, st):
+    """The gap of the research line, or "" when it cannot be computed: "needs +X to <target>" from the research
+    block's target score and the newest lineage score, when both are numbers; then the summed gains of the newest
+    GAP_STEPS lineage entries (each gain's leading signed number; an entry without one adds nothing)."""
+    r = (st or {}).get("research")
+    target = r.get("target") if isinstance(r, dict) and isinstance(r.get("target"), dict) else {}
+    lineage = lineage_of(st)
+
+    def number(v):
+        x = None if isinstance(v, bool) else P.num(v)
+        return x if x is not None and x == x and abs(x) != float("inf") else None
+
+    want, have = number(target.get("score")), number(lineage[-1].get("score")) if lineage else None
+    if want is None or have is None:
+        return ""
+    steps = lineage[-GAP_STEPS:]
+    gains = [g for g in (gain_number(e.get("gain")) for e in steps) if g is not None]
+    return f"needs {want - have:+.4g} to {clip(target.get('score'), 16)}" + (
+        f"; the last {plural(len(steps), 'step')} gained {sum(gains):+.4g}" if gains else "")
+
+
+def count(v):
+    """A count kept in last.json: a whole number above zero, else 0."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
+
+
+def research_verdict(P, r, st, root, last, now, days, seen):
+    """What the research block r says, in the order of research_check: (the research line, None) for a block in
+    order, else (a detail or "", the stall's reason); then what last.json keeps of it: RESEARCH_KEPT. seen: (an
+    evidence path as written) -> its time or None."""
+    prev = last.get("research") if isinstance(last.get("research"), dict) else {}
+    marks = {k: prev[k] for k in RESEARCH_KEPT if k in prev}
+
+    def words(d, key, width=80):
+        v = d.get(key) if isinstance(d, dict) else None
+        return clip(v, width) if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ""
+
+    ch = r.get("challenger") if isinstance(r.get("challenger"), dict) else {}
+    state = words(ch, "state", 20).lower()
+    if state != "blocked":
+        # the remedy date's moves are counted while the challenger stays blocked
+        for key in ("remedy_by", "remedy_moved"):
+            marks.pop(key, None)
+    # 1. a freeze: valid with its why and either the owner's words or the last days before the deadline
+    freeze = r.get("freeze")
+    if isinstance(freeze, dict) and any(words(freeze, k) for k in ("at", "why", "owner")):
+        why, n = words(freeze, "why", 120), days[FREEZE_KEY]
+        deadline = day_time(P, r.get("deadline"))
+        if words(freeze, "owner") or (deadline is not None and deadline - now <= timedelta(days=n)):
+            if not why:
+                return "", "a freeze needs its why", marks
+            at = words(freeze, "at", 40)
+            return (f"frozen since {at}: {why}" if at else f"frozen: {why}"), None, marks
+        ahead = (f"the deadline {words(r, 'deadline', 40)} is {(deadline - now).total_seconds() / 86400:.1f} days "
+                 "ahead" if deadline is not None else "no deadline in the research block")
+        return ahead, f"a freeze needs the owner's words or the last {n:g} days before the deadline", marks
+    # a young project: until this day its first challenger, and the error it is aimed at, are not due yet
+    young = due_after(P, project_start(P, st, last, now), days[BY_KEY], now)
+    # 2. the error the research is aimed at
+    if not words(r, "error"):
+        if now < young[0]:
+            return f"no error named yet: the error and the challenger are due by {young[1]}", None, marks
+        return "", "name the largest measured error the current best cannot fix", marks
+    # the time without a challenger in order counts from the first pass that found none, after a pass that had one
+    had = P.parse_time(prev.get("challenger_at")) is not None
+    idle = P.parse_time(prev.get("idle_since")) if had else None
+    idle = (idle if idle and idle <= now else now) if had else None
+
+    def challenger():
+        # 3. no challenger underway: between two of them, not due yet, or a stall
+        if state not in ("running", "blocked"):
+            late = day_end(P, ch.get("latest_start"))
+            if late is not None and now >= late:
+                return (f"latest start {words(ch, 'latest_start', 40)}",
+                        "the latest viable start has passed: record the freeze, or a smaller alternative that still "
+                        "fits")
+            odd = (f'state "{state}" is not one of {", ".join(CHALLENGER_STATES)}'
+                   if state not in ("", "stopped", "none") else "")
+            if idle is not None:
+                due = idle + timedelta(days=days[STALL_KEY])
+                if now <= due:
+                    what = words(r.get("decided"), "what", 120)
+                    return (f"between challengers since {P.local(idle, '%Y-%m-%d')}" + (f": {what}" if what else "")
+                            + f"; the next one is due by {P.local(due, '%Y-%m-%d %H:%M %Z')}"), None
+                return odd, f"no challenger underway for {(now - idle).total_seconds() / 86400:.1f} days"
+            if now < young[0]:
+                return f"no challenger yet: due by {young[1]}", None
+            return (f"due by {young[1]}, {(now - young[2]).total_seconds() / 86400:.1f} days ago"
+                    + (f"; {odd}" if odd else "")), "no challenger underway"
+        # 4. blocked: with what blocks it, what removes the block and by when; the date's moves later are counted
+        if state == "blocked":
+            by, by_text = day_end(P, ch.get("remedy_by")), words(ch, "remedy_by", 40)
+            if not (words(ch, "blocker") and words(ch, "remedy") and by):
+                return "", "blocked with no remedy and date"
+            was = day_end(P, prev.get("remedy_by"))
+            moved = count(prev.get("remedy_moved")) + (1 if was and by > was else 0)
+            marks.pop("remedy_moved", None)
+            marks.update(remedy_by=by_text, **({"remedy_moved": moved} if moved else {}))
+            moves = f"the remedy date moved {plural(moved, 'time')}"
+            if now >= by:
+                return f"remedy by {by_text}" + (f"; {moves}" if moved else ""), "the remedy date has passed"
+            if moved:
+                return f"remedy by {by_text}", moves
+            return f"blocked: {words(ch, 'blocker')}; remedy by {by_text}", None
+        # 5. running: its evidence and its milestone, with the milestone date's moves counted first
+        path = "" if ch.get("evidence") is None else str(ch["evidence"]).strip()
+        at = seen(path) if path else None
+        at = min(at, now).replace(microsecond=0) if at else None
+        by, by_text = day_end(P, ch.get("milestone_by")), words(ch, "milestone_by", 40)
+        moved = count(marks.get("moved"))
+        if at and by:
+            was_by, was_at = day_end(P, prev.get("milestone_by")), P.parse_time(prev.get("evidence_at"))
+            known = bool(was_by and was_at)
+            if not known or at > was_at:
+                # new evidence since the pass that first saw the date: the count starts again
+                moved = 0
+            elif by > was_by:
+                moved += 1
+            if not known or by != was_by:
+                # a date new to the passes is kept with the evidence it was first seen with
+                marks.update(milestone_by=by_text, evidence_at=P.iso(at))
+            marks.pop("moved", None)
+            if moved:
+                marks["moved"] = moved
+        moves = f"the milestone moved {plural(moved, 'time')} with no new evidence"
+        if not words(ch, "differs"):
+            return "", "say what differs from the current best"
+        if at is None:
+            return ("none named" if not path else f'"{clip(path, 80)}" is not found' if evidence_path(root, path)
+                    else f'"{clip(path, 80)}" is not in the project'), "no evidence file"
+        age = (now - at).total_seconds() / 86400
+        if age > days[EVIDENCE_KEY]:
+            return (moves if moved else ""), f"no new evidence for {age:.1f} days"
+        if not words(ch, "milestone") or by is None:
+            return "", "no milestone with its date"
+        if now >= by:
+            return f"{words(ch, 'milestone')} by {by_text}", "the milestone date has passed"
+        if moved:
+            return "", moves
+        return (f"{words(ch, 'name', 40) or 'the challenger'} running: evidence {ago(at, now)} old; "
+                f"{words(ch, 'milestone')} by {by_text}"), None
+
+    said, reason = challenger()
+    if state in ("running", "blocked") and reason is None:
+        marks["challenger_at"] = P.iso(now)
+        marks.pop("idle_since", None)
+    elif had:
+        marks["idle_since"] = P.iso(idle)
+    return said, reason, marks
+
+
+def research_check(P, st, root, last, now, days=None, evidence=None):
+    """The research check: None without a "research" block (an object) in the status JSON st, else {"line" (the
+    research line), "flag" (the stall's flag when this pass tells it, at most once a day while the stall lasts,
+    else None), "stalled", "reason" (the stall's reason, else None), "state" (for last.json's "research")}. It is a
+    function of st, the time of the evidence file under root, the last pass's state (last: last.json, of which it
+    reads "research", "own_line" and "first_pass") and now. days: the settings {key: days}, RESEARCH_DAYS for each
+    one not given. evidence: a function (the evidence path as written) -> its time or None, in place of the file
+    read (a replay).
+
+    In this order:
+    1. a freeze: "frozen since <at>: <why>" with its why and either the owner's words or the deadline at most
+       FREEZE_KEY days ahead; else a stall.
+    2. no error named: a stall, but for a project at most BY_KEY days old (project_start), whose error and
+       challenger are not due yet.
+    3. no challenger underway (its state none, stopped or unknown): a stall once its latest_start has passed. After
+       a pass that found a challenger in order (4 or 5, no stall), "between challengers" for STALL_KEY days from
+       "idle_since", the first pass that found none in order, then a stall; a newer decided moves nothing, and only
+       a pass that finds a challenger in order ends it. When no pass ever found one: "no challenger yet" while the
+       project is at most BY_KEY days old, then a stall.
+    4. blocked: a stall without blocker, remedy and remedy_by, once remedy_by has passed, and once it moved later
+       while the challenger stayed blocked (counted until the state leaves blocked).
+    5. running: a stall on the first of: no differs, no evidence file, evidence over EVIDENCE_KEY days old, no
+       milestone with its date, the milestone date passed, the milestone date moved later with no new evidence
+       since the pass that first saw the earlier date (counted; new evidence starts the count again).
+    Then the line gets the newest own-work gain with its age and the gap (gap_text), neither ever a flag.
+
+    The state keeps RESEARCH_KEPT and, of a stall, "stalled_since" (the first pass that found one; the first pass
+    that finds none drops the stall's keys), "told" (how many times it was flagged), "told_at" (when last) and
+    "owner_at" (when its flag said to tell the owner: once per stall, at the first flag after TELL_KEY days)."""
+    r = (st or {}).get("research")
+    if not isinstance(r, dict):
+        return None
+    days = {k: min(float(v), DAYS_MAX) for k, v in {**RESEARCH_DAYS, **(days or {})}.items()}
+    prev = last.get("research") if isinstance(last.get("research"), dict) else {}
+    said, reason, state = research_verdict(P, r, st, root, last, now, days,
+                                           evidence or (lambda path: evidence_time(root, path, now)))
+    # a score drought alone is no stall here: the newest own-work gain is said, never flagged
+    own = own_line(P, st, last, now, float("inf"))
+    tail = [x for x in (own_words(own["entry"], own["days"]) if own else "", gap_text(P, st)) if x]
+    if reason is None:
+        return {"line": "; ".join([said, *tail]), "flag": None, "stalled": False, "reason": None, "state": state}
+    since = P.parse_time(prev.get("stalled_since"))
+    if since is None or since > now:
+        # a new stall: nothing told yet
+        since, prev = now, {}
+    told, told_at, owner_at = count(prev.get("told")), P.parse_time(prev.get("told_at")), P.parse_time(
+        prev.get("owner_at"))
+    lasted = (now - since).total_seconds() / 86400
+    head = reason + (f" ({said})" if said else "")
+    flag = None
+    if not (told_at and timedelta(0) <= now - told_at < timedelta(hours=STALL_REPEAT_HOURS)):
+        told, told_at = told + 1, now
+        flag = f"{head}; stalled {lasted:.1f} days, told {plural(told, 'time')}: "
+        if lasted >= days[TELL_KEY] and not owner_at:
+            owner_at = now
+            flag += f"it has lasted over {days[TELL_KEY]:g} days ({TELL_KEY}): {STALL_OWNER}; "
+        flag += STALL_CLEARS
+    state.update(stalled_since=P.iso(since), told=told)
+    for key, t in (("told_at", told_at), ("owner_at", owner_at)):
+        if t:
+            state[key] = P.iso(t)
+    return {"line": "; ".join([f"{head}; stalled {lasted:.1f} days, told {plural(told, 'time')}", *tail]),
+            "flag": flag, "stalled": True, "reason": reason, "state": state}
 
 
 def outlook_row(P, st, now):
@@ -2064,6 +2500,10 @@ def run_pass(P, slug, root, *, gateway=None, vs=None, status=None, now=None, jum
     status_path = Path(status).resolve() if status else root / "reports" / "status.json"
     st = P.read_json(status_path, None)
     st = st if isinstance(st, dict) else None
+    has_research = isinstance((st or {}).get("research"), dict)
+    if (has_research or lineage_of(st)) and P.parse_time(last.get("first_pass")) is None:
+        # when a pass first saw the project, for the checks that count its age (own-line's added words, research)
+        last["first_pass"] = P.iso(first_seen(state_path.parent, now))
     lines, about = [], {}
 
     def add(check, line, flag=None, what=None):
@@ -2076,6 +2516,11 @@ def run_pass(P, slug, root, *, gateway=None, vs=None, status=None, now=None, jum
                 number_setting(P, pack, SILENT_KEY, SILENT_MINUTES), number_setting(P, pack, STALL_KEY, STALL_DAYS),
                 number_setting(P, pack, LINE_KEY, 0.0, zero=True), wake_setting(P, pack), jump_setting(P, pack)]
     (repeat, _), (silent, _), (stall_days, _), (line_move, _), (wake_on, _), (pack_jump, _) = settings
+    # the research check's days: the own-line stall's, then its own
+    days = {STALL_KEY: stall_days}
+    for key in (BY_KEY, EVIDENCE_KEY, FREEZE_KEY, TELL_KEY):
+        settings.append(number_setting(P, pack, key, RESEARCH_DAYS[key]))
+        days[key] = settings[-1][0]
     jump = jump or pack_jump or JUMP_DEFAULT
     # the news: what the last pass saw (None on a first pass: nothing to compare), what this one sees, what changed
     base = last.get("news") if isinstance(last.get("news"), dict) else None
@@ -2252,12 +2697,20 @@ def run_pass(P, slug, root, *, gateway=None, vs=None, status=None, now=None, jum
     page = status_page(P, root, status_path, now, given=bool(status), scored=newest_score(P, keep, subs), slug=slug)
     if page:
         add("status", *page)
-    own_ = own_line(P, st, last, now, stall_days)
+    # with a research block a score drought alone is no stall: the research check takes the own-line flag's place
+    own_ = own_line(P, st, last, now, float("inf") if has_research else stall_days)
     keep.pop("own_line", None)
     if own_:
         keep["own_line"] = own_["state"]
         if own_["flag"]:
-            add("own-line", *own_["flag"])
+            line, flag = own_["flag"]
+            add("own-line", line, flag + research_hint(P, st, last, now, days[BY_KEY]))
+    research = research_check(P, st, root, last, now, days)
+    keep.pop("research", None)
+    if research:
+        if research["state"]:
+            keep["research"] = research["state"]
+        add("research", research["line"], research["flag"])
     spend = None
     if pack:
         git = git_line(P, root, now)
@@ -2294,7 +2747,8 @@ def run_pass(P, slug, root, *, gateway=None, vs=None, status=None, now=None, jum
         keep["news"] = seen
     flags = sum(1 for i, (_c, _l, f) in enumerate(lines) if f and i not in held)
     block = status_block(P, S, root, pack, st, now, slug=slug, subs=subs, share=share, ours=mine, ended=ended,
-                         spend=spend, flags=flags, limited=bool(reads.hit), held=len(held), own=own_, board=board)
+                         spend=spend, flags=flags, limited=bool(reads.hit), held=len(held), own=own_, board=board,
+                         research=research)
     extra = {"news": news, "own": own, "incomplete": incomplete, "repeats": repeated(lines, last, shown, held),
              "wake_on": wake_on, "raw": raw}
     return lines, dict(keep, schema=1, at=P.iso(now)), state_path, block, held, extra
@@ -2332,10 +2786,11 @@ def newest_score(P, keep, subs):
 
 
 def status_block(P, S, root, pack, st, now, *, slug, subs, share, ours, ended, spend, flags, limited, held=0, own=None,
-                 board=None):
+                 board=None, research=None):
     """The STATUS block: {field: text} for BLOCK, one line each under ROW_WIDTH characters, n/a where the tool cannot
     tell. flags: the FLAG lines printed in full; held: those held back as unchanged; own: own_line's result; board:
-    reliable_board's result, read here when not given."""
+    reliable_board's result, read here when not given; research: research_check's result (None without a research
+    block: no research row)."""
     why = "rate limited" if limited else "not read"
     out = {}
     # pick: the Kaggle day's slots, the pending submissions and the master's pick
@@ -2384,6 +2839,8 @@ def status_block(P, S, root, pack, st, now, *, slug, subs, share, ours, ended, s
     out["outlook"] = outlook_row(P, st, now)
     out["progress"] = progress_row(P, st, own)
     out["tracks"] = tracks_row(P, st)
+    if research:
+        out["research"] = research["line"]
     # compute: the machines with their health, the nearest booking end, the Kaggle GPU week
     parts = []
     if pack:
@@ -2431,7 +2888,7 @@ def status_block(P, S, root, pack, st, now, *, slug, subs, share, ours, ended, s
     # the flag count stays when the questions are cut
     tail = plural(flags, "FLAG line") + (f", {held} unchanged" if held else "")
     out["for you"] = f"{clip('; '.join(parts), ROW_WIDTH - len(tail) - 2)}; {tail}"
-    return {field: clip(out[field], ROW_WIDTH) for field in BLOCK}
+    return {field: clip(out[field], ROW_WIDTH) for field in BLOCK if field in out}
 
 
 def notebook_delta(P, root, slug, n):
@@ -2915,7 +3372,8 @@ def run_close(P, a, root, now=None):
         # the block is the pass's, not this moment's: what the turn did since is not in it
         print(f"STATUS as of {P.local(doc.get('at'))} (for the hour's log)")
         for field in BLOCK:
-            print(f"{field + ':':<9} {clip(block.get(field) or NA, ROW_WIDTH)}")
+            if field in block or field not in BLOCK_OPTIONAL:
+                print(f"{field + ':':<9} {clip(block.get(field) or NA, ROW_WIDTH)}")
     else:
         print(f"{'status:':<9} {NA} (the pass of this receipt did not finish: no status block)")
     return 0 if built else 1
@@ -3042,7 +3500,7 @@ def cli(argv):
     if unchanged:
         print(f"unchanged: {plural(len(unchanged), 'flag')} ({', '.join(unchanged)})")
     print("STATUS (for the hour's log)")
-    for field in BLOCK:
+    for field in block:
         print(f"{field + ':':<9} {block[field]}")
     return EXIT_FLAG if flags else 0
 

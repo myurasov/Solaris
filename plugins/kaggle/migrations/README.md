@@ -14,4 +14,6 @@ autocode agent, with the autocode plugin now required; the hourly pass as the ho
 `kaggle_hourly_check.sh`, and the hour-close; the hosts named for that check; outside reviews through
 `kaggle_review.py` and review jobs kept in `<pack>/jobs/`; waits for scores as watched jobs); `0.12.0.md` (no
 proxy models: each review job set again directly on the reviewer's model, the `plan-review` wake starting the
-runs, and what the retired runner `kaggle_review.py` left removed).
+runs, and what the retired runner `kaggle_review.py` left removed); `0.13.0.md` (no circling: the status JSON's
+`research` block and the hourly check that reads it, the submission record's decision fields and verdicts, the
+card's objective line, the daily plan wake's close, and the smaller reload after a compaction).

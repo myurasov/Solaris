@@ -1,9 +1,9 @@
 ---
 name: how-to-kaggle
 triggers: ["kaggle competition", "compete on kaggle", "new kaggle competition", "kaggle playbook", "how to kaggle"]
-summary: Core of the playbook for competing on Kaggle with an autonomous agent team, read at every session start and after every compaction - the first hour and the competition facts sheet, Kaggle access, the kinds of contest and their skills, compute, phases, honest validation, daily submission discipline, agent organization, research, the base to stack changes on, a pitfalls log, and the settled decisions, each rule with the evidence behind it told as a generic example. The kind skills (kaggle-kind-*), kaggle-kernels (read before building a submission) and the tool skills hold the rest; Kaggle commands go through the kaggle-cli skill's gateway.
+summary: Core of the playbook for competing on Kaggle with an autonomous agent team, read at a session's start and when a phase opens (after a compaction the card and context.md stand for it, and a section is opened when the step in hand needs it) - the first hour and the competition facts sheet, Kaggle access, the kinds of contest and their skills, compute, phases, the research that can close the gap to the goal, honest validation, daily submission discipline, agent organization, research, the base to stack changes on, a pitfalls log, and the settled decisions, each rule with the evidence behind it told as a generic example. The kind skills (kaggle-kind-*), kaggle-kernels (read before building a submission) and the tool skills hold the rest; Kaggle commands go through the kaggle-cli skill's gateway.
 ---
-_Rev. 32_
+_Rev. 33_
 
 # Skill: how-to-kaggle - Competing on Kaggle With an Autonomous Agent Team <!-- omit in toc -->
 
@@ -13,6 +13,7 @@ _Rev. 32_
 - [Kinds of Contest](#kinds-of-contest)
 - [Compute](#compute)
 - [Phases](#phases)
+- [Research That Can Close the Gap](#research-that-can-close-the-gap)
 - [Validation](#validation)
 - [Daily Submission Discipline](#daily-submission-discipline)
 - [Agent Organization](#agent-organization)
@@ -35,11 +36,13 @@ Kaggle commands go through the gateway in the `kaggle-cli` skill (`kaggle-cli.sk
 every write to Kaggle follows `kaggle.rule.md`. Project facts (the facts sheet, hosts, ids, scores, plans, and the
 evidence from the project's own competition) live in the project, not here.
 
-**What to read when:** this core at every session start and after every compaction; the skill for the competition's
-kind ([Kinds of Contest](#kinds-of-contest)) once the kind is known and recorded in the facts sheet;
-`kaggle-kernels.skill.md` before building a submission; the tool skills when using their tools (`kaggle-cli`,
-`kaggle-leaderboard`, `kaggle-discussions`, `kaggle-sharing`, `kaggle-checks`, `kaggle-reviews`), and
-`kaggle-scout` when choosing the next competition (`tools/kaggle_scout.py` lists the open ones, read-only).
+**What to read when:** this core at a session's start and when a phase opens; after a compaction the card
+(`<pack>/card.md`) and `<pack>/.memory/context.md` stand for it, and a section is opened when the step in hand
+needs it; the skill for the competition's kind ([Kinds of Contest](#kinds-of-contest)) once the kind is known and
+recorded in the facts sheet; `kaggle-kernels.skill.md` before building a submission; the tool skills when using
+their tools (`kaggle-cli`, `kaggle-leaderboard`, `kaggle-discussions`, `kaggle-sharing`, `kaggle-checks`,
+`kaggle-reviews`), and `kaggle-scout` when choosing the next competition (`tools/kaggle_scout.py` lists the open
+ones, read-only).
 
 ## Quick Start for a New Competition
 
@@ -71,14 +74,15 @@ Follow this sequence from minute one; each step's lead links the section with it
      or insight first, one experimental slot (public-first mode: see there);
    - build, review and verify the day's candidates and their follow-ups before the reset, each kernel run done
      by the runway cutoff;
-   - don't rush: hold slots for research that can finish in time; fill any still open with the best verified
-     fallback before the day ends;
+   - don't rush: hold slots for research that can finish in time; the allowance is a ceiling, and a slot with no
+     question stays open;
    - submit only through `tools/kaggle_submit.py`, after `tools/kaggle_presubmit.py <slug>` shows what is new since
      the last review; completion notifications wake the master to review and submit next;
    - each submission is a paired read against a scored base.
 8. **[Research loop](#research-and-ideas):** a ranked ideas backlog with go criteria fixed in advance; parallel
    workers on free compute, never idle; exploration phases until the owner calls the clean phase
-   ([Phases](#phases)).
+   ([Phases](#phases)); from the first week, one independent challenger aimed at the largest error the current
+   best cannot fix ([Research That Can Close the Gap](#research-that-can-close-the-gap)).
 9. **[Agents](#agent-organization):**
    - the master runs as an autocode agent (the autocode plugin's rule and Start skill); it plans, decides and
      reviews; workers do one bounded job each; adversarial review before every Kaggle push;
@@ -259,7 +263,9 @@ validation, submission and pitfall material. A contest that mixes kinds reads ea
   medal place on the public board, then a place that holds on the private board, then the top few, then first; the
   owner sets the ladder), each paired with an understanding goal (a written account of how the scorer works and what
   moves it). Start with a gap analysis: where are the points (per data class or error type), what caps the current
-  approach, what the top teams do differently.
+  approach, what the top teams do differently. It names the largest measured error the current best cannot fix (the
+  status JSON's `research.error`) and the challenger aimed at it
+  ([Research That Can Close the Gap](#research-that-can-close-the-gap)).
 - **Each phase keeps its own plan and a closing conclusion** that the owner reviews before the next; its progress
   shows on the status page (see [Setup](#setup)), not in a separate report.
 - **Exploration phases, then a clean phase** (owner direction):
@@ -271,6 +277,66 @@ validation, submission and pitfall material. A contest that mixes kinds reads ea
     using the tags to find what to replace.
   - Kaggle's account rules hold in every phase: one account per person, no private sharing, no probing the hidden
     test.
+
+## Research That Can Close the Gap
+
+A team can keep its daily schedule and still go in circles. One project named its real bottleneck early (answers
+missing from its candidate list), then tuned the order of the answers it had until a new model could no longer
+finish in time. So the owner's rule is no circling: the research that can close the gap to the goal is planned,
+started and checked apart from the day's entries, and a stall has four answers, none of them a note. <!-- OD57 -->
+
+- **One objective:** the owner's goal, the same in the card, the daily plan, the worker briefs and the checks (the
+  status JSON's `research.target`). Plan two things apart: today's best entry, and the research able to close the
+  gap to the goal. A public-board goal chooses what is submitted, not what is researched. Each daily plan compares
+  the realistic upside of its steps with the gap, and a plan that cannot bridge it says so and changes: one weekly
+  review put the needed gain at +0.034 while its steps gained +0.001 to +0.002 each, and still ranked three
+  changes to the same base.
+- **A protected, independent challenger from the first week:** one line of work that differs materially from the
+  current best in its model, data or method (not a setting of it), aimed at the largest measured error the current
+  best cannot fix (`research.error`, with its number). Protected: the day's entries take neither its worker nor
+  its compute. Its worker's brief gives an outcome, a budget, a fair small end-to-end test, a milestone with a
+  date, and the latest viable start: the deadline less training, validation, packaging, the scoring queue and one
+  retry. It starts in the planning cycle that names it, on resources already granted, and the delivery path of the
+  current best runs beside it. Blocked: start what removes the block, or the next feasible alternative, and ask
+  for resources early, before the owner has to notice.
+- **A score drought is no stall, and a stall is not answered by a note.** A run of several days is healthy while
+  its evidence keeps changing, new best or not. Research is stalled when nothing able to close the gap is underway:
+  the hourly check `research` then flags it, once a day while it lasts. A new setting, threshold, fork, note or
+  renamed task does not clear it (in one project the stall flag named the same old gain over 20 times, and each time
+  a planning note closed it). Four answers do:
+  - a materially different experiment underway, with new evidence;
+  - a healthy longer run, its evidence still changing;
+  - a named blocker, with its remedy and the remedy's date;
+  - a recorded freeze: the owner's words with their date, or the last days before the deadline.
+
+  The time without a challenger counts from the day the last one ended, and a small idea sized and dropped does
+  not start it again: on one project's records each such decision would otherwise have bought three more days.
+  Replayed on those records, the check is stalled on 13 of the 17 days on which a note closed the old flag, from
+  the fourth day after the last real challenger stopped. A milestone moved later with no new evidence, or a
+  remedy date pushed back, is a stall too.
+- **Carry the unresolved error across stops.** A stop names what it ruled out and what it did not
+  (`research.decided`). The next challenger takes the same error by another route, or says why a different
+  high-upside route gets the time. One project's pilot showed that one route could not reach the hard cases: a
+  sound reason to stop that route, but the other routes to the same error went untested, and the error was dropped
+  with it. Retiring a harness is no negative evidence. A verified negative is progress when it changes the next
+  action (a ranker whose gains depended on a leaked flag was rightly stopped), and nobody retrains every loser.
+- **Tune in batches, offline.** Compare the settings of one mechanism in one batch on the holdout; only the
+  batch's winner may take a slot (one project sent eight nearby settings of one mechanism in a row, all level).
+  After two inconclusive entries of one mechanism, stop: change the mechanism or repair the test, unless new
+  evidence changes the prediction (the record's `new_evidence`; without it the gate refuses the next one). All
+  settings of one mechanism share its `mechanism` key: the gate counts by the key, so one key per setting or per
+  axis lets the same circling through (that project's own keys split its eight settings over four axes).
+- **Keep three verdicts apart** (the record's `verdict` and `verdict_note`): `failed` is the implementation, and
+  says nothing about the idea; `inconclusive` is the evaluator (the board or the local test could not tell);
+  `falsified` is the idea, at the scope tested. The other two are `gain` and `pending`. Do not reject a whole
+  family on one invalid pilot.
+- **The daily plan's close is a research ledger:** what decision changed, what was stopped, and what started
+  instead.
+- **Where it is kept:** the status JSON's `research` block (`deadline`, `target`, `error`, `challenger`, `decided`,
+  `freeze`), which the hourly check `research` reads and the status page shows; and each submission record's
+  `kind`, `question`, `decides`, `mechanism`, `repeat_of`, `new_evidence`, `verdict` and `verdict_note`, which the
+  gated submit reads. The fields, the check's conditions and settings, and the gate's stop are in the
+  `kaggle-checks` skill (Gated Submit; Hourly Pass, The Research Check).
 
 ## Validation
 
@@ -373,27 +439,35 @@ validation, submission and pitfall material. A contest that mixes kinds reads ea
 
 ## Daily Submission Discipline
 
-- **Use every slot, every day** (bot ladders differ: the simulation kind skill). Write the day's plan before its
-  first submission (each slot's purpose, prediction with an interval, and the rule its score triggers) and
-  tomorrow's before the reset.
+- **The daily allowance is a ceiling, not a quota** (bot ladders differ: the simulation kind skill). Every entry
+  answers a question whose answer changes a decision, and its record names both (`question`, `decides`). An open
+  slot with no such question stays open. A repeat states its reliability question and how many scores the noise
+  needs; repeats and reproductions are counted apart from experiments (the record's `kind`). No slot is filled and
+  no GPU kept busy for its own sake: of one project's last 100 entries, 54 were unchanged resends, 14 of them in a
+  row. Write the day's plan before its first submission (each slot's purpose, prediction with an interval, and the
+  rule its score triggers) and tomorrow's before the reset.
 - **Public-first mode, when the owner sets it:** until the owner asks to optimize for both boards, every slot goes
   to the best chance of a new public best (public tuning included), so the insight, probe and confirmation slots
   below give way. Kaggle's rules bind: no probing of test answers, nothing keyed by visible-test ids. <!-- OD38 -->
+  The mode chooses what is submitted, not what is researched: the challenger's work goes on
+  ([Research That Can Close the Gap](#research-that-can-close-the-gap)).
 - **Otherwise, don't tune to the public board:** the private board ranks, so spend slots on questions. Probing can
   identify answers (a past winner read hidden data through scorer errors), but we never probe
   ([Settled Decisions](#settled-decisions)).
 - **Be strategic; don't rush to fill the slots at the reset** (owner rule). At the reset, submit only what is final
   for the day or whose score later decisions need (the ladder's base: say, two of five ready candidates that later
   ones build on). Hold the other slots for stronger candidates from more research that can finish (built,
-  verified, reviewed) in time, with weaker one-factor probes as fallbacks; shortly before the day ends, fill every
-  open slot with the best verified fallback.
+  verified, reviewed) in time, with weaker one-factor probes as fallbacks. Shortly before the day ends, a verified
+  fallback takes a slot only when its score answers a question that changes a decision; a slot with none stays
+  open.
 - **Order:** largest expected gain and/or insight first, then finer improvements; a slot whose score decides whether
   a long job starts (say, a days-long retrain) goes first, ahead of those valued for their score alone. One slot a
   day (more once a solid baseline exists) is an **experimental probe** of a prospective approach.
 - **Runway:** each open slot needs a reviewed kernel whose commit run finished cleanly before a fixed cutoff, set
   from the reset time and the slowest observed run (identical code on identical sessions can vary almost 2x); an
-  erroring submission still spends a slot. A candidate that misses its check is replaced by the next most
-  informative one (an ablation), never skipped.
+  erroring submission still spends a slot. A candidate that misses its check gives its slot to the next entry
+  with a question of its own (an ablation whose result changes a decision, say), or leaves it open: no entry goes
+  up only to use the slot.
 - **Pre-build and verify the day's ladder before the reset:** every candidate and the follow-ups its result would
   trigger (the next step of a setting that reads up, the combination of two changes that both read up); a follow-up
   goes up the moment its trigger's score lands. In a code competition the hidden rerun can take hours to score, so
@@ -491,6 +565,14 @@ validation, submission and pitfall material. A contest that mixes kinds reads ea
   the subagents rule apply; after a restart, the autocode rule's Notices and restarts come first (the wakes and
   the watched jobs). Kaggle runs and scores server-side; the recovery runbook also checks Kaggle and the
   dashboard.
+- **Keep what a compaction hands over small** (owner direction): `<pack>/.memory/context.md` holds the state, what
+  runs, what comes next and where the notes are, in under about 150 lines and with no history (history lives in
+  the plan and the records). A superseded direction is removed from `<pack>/instructions.md`, not marked as
+  superseded. After a compaction the master reads the card and `context.md` and starts work, with no reload of
+  the read-first set. In one project each compaction's first step took 42,000 to 68,000 tokens and about 58,000
+  tokens of files were then read again (the brief, every rule, the playbook, the skills): about 40% of the
+  working room, 13 times in four days and five times within two hours on one of them, on a model with a small
+  affordable window.
 - **Keep every queue deeper than the next check can drain:** an autopilot that tops lanes up only while run targets
   are unmet lets every lane go idle once the targets are reached. Set each target above what the lanes can run before
   the next check, keep a minimum queue depth per lane, and stage each new candidate on every host of its lane group
@@ -522,6 +604,8 @@ validation, submission and pitfall material. A contest that mixes kinds reads ea
   ranked ideas join the backlog, each recorded as taken, parked or rejected with the reason. <!-- OD39 -->
 - **Keep an own line moving:** when the hourly `own-line` flag fires, plan an own step (our own model or idea, not a
   public fork), give it compute (taking back lent capacity under the sharing rule if needed) and record the decision.
+  Once the status JSON holds the `research` block, the `research` check takes that flag's place, and a planned
+  step alone does not clear it ([Research That Can Close the Gap](#research-that-can-close-the-gap)).
 - **Feasibility -> experiment -> submission:** an idea reaches a submission only after an honest experiment with a go
   criterion set in advance, and a stop rule for cheap early exits (a one-day probe before a 100-GPU-hour retrain).
   Public-first mode: see [Validation](#validation) (two predictions).

@@ -1183,6 +1183,224 @@ class RowTests(Hourly):
         self.assertTrue(block_of(out)["progress"].endswith("for 4 days (stalled)"))
 
 
+# the own-line flag as it always was, what it adds for an older project without a research block, and what a research
+# stall's flag says after its reason
+OWN_FLAG = ("  - own-line: no own-work gain for over 3 days (kaggle.own_stall_days): plan the next step of the "
+            "project's own (a model or idea of its own, not a public fork), give it compute, and record the decision")
+BLOCK_HINT = ('; and record the status JSON\'s "research" block (how-to-kaggle.skill.md, Research That Can Close the '
+              "Gap): the research check then takes this flag's place")
+CLEARS = ("it clears with a materially different experiment underway with new evidence, a healthy longer run (its "
+          "evidence changing), a named blocker with its remedy and date, or a recorded freeze; a new setting, "
+          "threshold, fork, note or renamed task does not clear it")
+OWNER = ("tell the owner once what blocks the research and what is needed (the rule's OD55 allows it: it cannot be "
+         "decided here)")
+
+
+class ResearchTests(Hourly):
+    """The research check through the pass: the status JSON's research block, the own-line flag it replaces, the
+    STATUS row, last.json and the settings."""
+
+    status = RowTests.status
+
+    def setUp(self):
+        super().setUp()
+        self.today = datetime.now().astimezone().date()
+        self.evidence = self.root / "runs" / "challenger" / "state.json"
+        self.lineage = [
+            {"entry": "201", "score": "0.405", "gain": "+0.004", "origin": "own", "what": "own reranker",
+             "date": iso(real_now() - timedelta(days=10))},
+            {"entry": "236", "score": "0.411", "gain": "+0.006 vs 201", "origin": "public", "what": "a public fork"}]
+
+    def day(self, n=0):
+        return str(self.today + timedelta(days=n))
+
+    def touch(self, hours_ago=0.0):
+        self.evidence.parent.mkdir(parents=True, exist_ok=True)
+        self.evidence.write_text("{}")
+        at = time.time() - hours_ago * 3600
+        os.utime(self.evidence, (at, at))
+
+    def research(self, challenger=None, **more):
+        # a block in order: a running challenger with its evidence and a milestone ahead
+        ch = {"name": "retriever", "differs": "a second candidate model, not a setting of the best",
+              "state": "running", "started": self.day(-1), "milestone": "recall on the fold",
+              "milestone_by": self.day(3), "latest_start": self.day(9), "evidence": "runs/challenger/state.json",
+              **(challenger or {})}
+        return {"deadline": self.day(30), "target": {"score": "0.445", "what": "gold on the public board"},
+                "error": "answers missing from the candidate list: 31% of the rows", "challenger": ch, **more}
+
+    def state(self):
+        return json.loads(self.store("hourly", "last.json").read_text())
+
+    def back(self, **hours):
+        # move times of the last pass's state back: own_line="flagged", or a key of the research state
+        last = self.state()
+        for key, h in hours.items():
+            part = last["own_line"] if key == "flagged" else last if key == "first_pass" else last["research"]
+            part[key] = iso(real_now() - timedelta(hours=h))
+        self.store("hourly", "last.json").write_text(json.dumps(last))
+
+    def test_without_the_block_own_line_is_as_it_was_and_names_the_block_after_a_week(self):
+        self.status({"lineage": self.lineage})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertEqual(self.line(out, "own-line"), "own-line   FLAG newest own-work gain: entry 201, 10.0 days ago")
+        # a project new to the passes: nothing added, no research line, no research row
+        self.assertIn(OWN_FLAG + "\n", out)
+        self.assertNotIn("\nresearch", out)
+        self.assertEqual(list(block_of(out)), ["pick", "score", "rank", "outlook", "progress", "tracks", "compute",
+                                               "stopped", "spend", "for you"])
+        self.assertTrue(block_of(out)["progress"].endswith("10 days ago (stalled)"))
+        last = self.state()
+        self.assertNotIn("research", last)
+        self.assertEqual(sorted(last["own_line"]), ["entry", "flagged", "seen"])
+        # the pass that first saw the project is kept: a week on, the flag also names the block
+        self.assertLessEqual(abs((real_now() - datetime.strptime(last["first_pass"], ISO).replace(
+            tzinfo=timezone.utc)).total_seconds()), 60)
+        self.back(flagged=24, first_pass=6.5 * 24)
+        self.assertIn(OWN_FLAG + "\n", self.hourly()[1])
+        self.back(flagged=24, first_pass=7.5 * 24)
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertIn(OWN_FLAG + BLOCK_HINT + "\n", out)
+        self.assertEqual(self.line(out, "own-line"), "own-line   FLAG newest own-work gain: entry 201, 10.0 days ago")
+        self.assertNotIn("\nresearch", out)
+        # the status JSON's start counts before the first pass: six days back nothing is added, eight days back it is
+        self.status({"lineage": self.lineage, "start": self.day(-6)})
+        self.back(flagged=24)
+        self.assertIn(OWN_FLAG + "\n", self.hourly()[1])
+        self.status({"lineage": self.lineage, "start": self.day(-8)})
+        self.back(flagged=24, first_pass=1)
+        self.assertIn(OWN_FLAG + BLOCK_HINT + "\n", self.hourly()[1])
+        # the pack's setting moves the day
+        config = self.root / "aipack" / ".memory" / "config.json"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text(json.dumps({"kaggle.challenger_by_days": 5}))
+        self.status({"lineage": self.lineage, "start": self.day(-6)})
+        self.back(flagged=24)
+        self.assertIn(OWN_FLAG + BLOCK_HINT + "\n", self.hourly()[1])
+        # a research value that is no object is no block
+        self.status({"lineage": self.lineage, "research": None})
+        self.back(flagged=24)
+        out = self.hourly()[1]
+        self.assertIn(OWN_FLAG + "\n", out)
+        self.assertNotIn("\nresearch", out)
+
+    def test_a_research_block_takes_the_place_of_the_own_line_flag(self):
+        self.touch(hours_ago=3)
+        self.status({"lineage": self.lineage, "research": self.research()})
+        code, out, _ = self.hourly()
+        # the newest own-work gain is 10 days old: said in the research line, never flagged
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("own-line", out)
+        line = (f"retriever running: evidence 3.0 h old; recall on the fold by {self.day(3)}; newest own-work gain: "
+                "entry 201, 10.0 days ago; needs +0.034 to 0.445; the last 2 steps gained +0.01")
+        self.assertEqual(self.line(out, "research"), "research   " + line)
+        block = block_of(out)
+        self.assertEqual(list(block), ["pick", "score", "rank", "outlook", "progress", "tracks", "research",
+                                       "compute", "stopped", "spend", "for you"])
+        self.assertEqual(block["research"], line)
+        # a score drought alone is no stall
+        self.assertTrue(block["progress"].endswith("newest own gain entry 201 (0.405), 10 days ago"),
+                        block["progress"])
+        last = self.state()
+        self.assertEqual(sorted(last["research"]), ["challenger_at", "evidence_at", "milestone_by"])
+        self.assertEqual(last["research"]["milestone_by"], self.day(3))
+        self.assertNotIn("flagged", last["own_line"])
+        # --json prints the same line and row
+        code, out, _ = self.hourly("--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["flags"], doc["block"]["research"]), (0, 0, line))
+        self.assertIn({"check": "research", "line": line, "flag": None}, doc["checks"])
+
+    def test_a_research_stall_is_flagged_once_a_day_until_it_clears(self):
+        self.status({"lineage": self.lineage, "research": self.research()})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        why = 'no evidence file ("runs/challenger/state.json" is not found)'
+        tail = ("; newest own-work gain: entry 201, 10.0 days ago; needs +0.034 to 0.445; the last 2 steps gained "
+                "+0.01")
+        self.assertEqual(self.line(out, "research"),
+                         f"research   FLAG {why}; stalled 0.0 days, told 1 time{tail}")
+        self.assertIn(f"  - research: {why}; stalled 0.0 days, told 1 time: {CLEARS}\n", out)
+        self.assertEqual(block_of(out)["research"], f"{why}; stalled 0.0 days, told 1 time{tail}")
+        self.assertEqual(sorted(self.state()["research"]), ["stalled_since", "told", "told_at"])
+        # told at most once a day: the next pass says it in its line and row, with no flag
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "research"), f"research   {why}; stalled 0.0 days, told 1 time{tail}")
+        self.assertNotIn("  - research: ", out)
+        # a day on: told again, with how long it has lasted and how many times it was told
+        self.back(told_at=24, stalled_since=4.2 * 24)
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertIn(f"  - research: {why}; stalled 4.2 days, told 2 times: {CLEARS}\n", out)
+        # once per stall, after kaggle.stall_tell_days days, the flag says to tell the owner
+        self.back(told_at=24, stalled_since=7.2 * 24)
+        out = self.hourly()[1]
+        self.assertIn(f"  - research: {why}; stalled 7.2 days, told 3 times: it has lasted over 7 days "
+                      f"(kaggle.stall_tell_days): {OWNER}; {CLEARS}\n", out)
+        self.back(told_at=24, stalled_since=8.2 * 24)
+        self.assertIn(f"  - research: {why}; stalled 8.2 days, told 4 times: {CLEARS}\n", self.hourly()[1])
+        self.assertEqual(sorted(self.state()["research"]), ["owner_at", "stalled_since", "told", "told_at"])
+        # the evidence appears: the stall is over, and its count with it
+        self.touch(hours_ago=0.5)
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "research"), "research   retriever running: evidence 30 min old; recall on "
+                                                     f"the fold by {self.day(3)}{tail}")
+        self.assertEqual(sorted(self.state()["research"]), ["challenger_at", "evidence_at", "milestone_by"])
+
+    def test_a_new_projects_skeleton_is_not_flagged_in_its_first_week(self):
+        # the block as a project's setup writes it: no error yet, no challenger
+        skeleton = {"deadline": self.day(60), "target": {"score": "0.445", "what": "gold on the public board"},
+                    "error": "", "challenger": {"state": "none"}}
+        self.status({"research": skeleton, "start": self.day(-7)})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        line = f"no error named yet: the error and the challenger are due by {self.day(0)}"
+        self.assertEqual(self.line(out, "research"), "research   " + line)
+        self.assertEqual(block_of(out)["research"], line)
+        self.assertNotIn("research", self.state())
+        # the day after: the stall
+        self.status({"research": skeleton, "start": self.day(-8)})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertEqual(self.line(out, "research"), "research   FLAG name the largest measured error the current "
+                                                     "best cannot fix; stalled 0.0 days, told 1 time")
+        # without a start the week runs from the pass that first saw the project
+        self.store("hourly", "last.json").unlink()
+        self.status({"research": skeleton})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.line(out, "research").startswith(
+            "research   no error named yet: the error and the challenger are due by "), out)
+        self.back(first_pass=7 * 24 + 1)
+        self.assertEqual(self.hourly()[0], 10)
+
+    def test_a_bad_research_setting_is_a_settings_flag_and_its_default_holds(self):
+        self.touch(hours_ago=3)
+        self.status({"research": self.research()})
+        config = self.root / "aipack" / ".memory" / "config.json"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text(json.dumps({"kaggle.challenger_by_days": "a week", "kaggle.evidence_days": 0,
+                                      "kaggle.freeze_days": -2, "kaggle.stall_tell_days": True}))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertEqual(self.line(out, "settings"), "settings   FLAG 4 settings not valid, the default used")
+        self.assertIn("  - settings: " + "; ".join(
+            f"kaggle.{key} in aipack/.memory/config.json must be a positive number: fix it"
+            for key in ("challenger_by_days", "evidence_days", "freeze_days", "stall_tell_days")) + "\n", out)
+        # the defaults hold: evidence three hours old is young enough
+        self.assertTrue(self.line(out, "research").startswith("research   retriever running: evidence 3.0 h old; "))
+        # a valid setting is used: evidence older than two hours is a stall
+        config.write_text(json.dumps({"kaggle.evidence_days": 2 / 24}))
+        out = self.hourly()[1]
+        self.assertNotIn("\nsettings", out)
+        self.assertTrue(self.line(out, "research").startswith("research   FLAG no new evidence for 0.1 days; stalled "
+                                                              "0.0 days, told 1 time"), out)
+
+
 class SnoozeTests(Hourly):
     """A flag unchanged since an earlier pass prints in full at most every kaggle.flag_repeat_hours hours."""
 
@@ -3020,6 +3238,51 @@ class CloseTests(Checked):
         self.assertTrue(self.store("hourly", "last.json").is_file())
 
 
+class ResearchWake(Checked):
+    def test_a_research_stall_wakes_once_a_day_and_the_close_prints_its_row(self):
+        # a block that names no error, in a project past its first week: a stall
+        start = str(datetime.now().astimezone().date() - timedelta(days=10))
+        self.team(start=start, research={"target": {"score": "0.95"}, "challenger": {"state": "none"}})
+        said = "name the largest measured error the current best cannot fix; stalled 0.0 days, told 1 time"
+        code, out, _ = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"\n- research: {said}: it clears with a materially different experiment underway", out)
+        doc = self.receipt()
+        self.assertEqual(doc["reasons"], [f"research: {said}: {CLEARS}"])
+        self.assertEqual(doc["block"]["research"], said)
+        self.assertEqual(list(doc["block"]), ["pick", "score", "rank", "outlook", "progress", "tracks", "research",
+                                              "compute", "stopped", "spend", "for you"])
+        # the close prints the reason in full, and the row with the others
+        out = self.close()[1]
+        self.assertIn(f", woke: research: {said}: {CLEARS}\n", out)
+        self.assertEqual(block_of(out)["research"], said)
+        self.assertEqual(list(block_of(out)), list(doc["block"]))
+        # told today: the next hours are quiet, and the row still says it
+        self.next_hour()
+        code, out, _ = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.receipt()["block"]["research"], said)
+        # a day on it wakes again
+        f = self.store("hourly", "last.json")
+        last = json.loads(f.read_text())
+        for key in ("told_at", "stalled_since"):
+            last["research"][key] = iso(real_now() - timedelta(hours=25))
+        f.write_text(json.dumps(last))
+        self.next_hour()
+        code, out, _ = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.receipt()["reasons"], ["research: name the largest measured error the current best "
+                                                    f"cannot fix; stalled 1.0 days, told 2 times: {CLEARS}"])
+        # a receipt of a pass without the block has no research row, and the close prints none
+        self.close()
+        self.team()
+        self.next_hour()
+        self.assertEqual(self.check()[0], 1)
+        out = self.close()[1]
+        self.assertNotIn("research", block_of(out))
+        self.assertNotIn("research", json.loads(f.read_text()))
+
+
 class OncePlugins(TreeHourly):
     def test_an_older_plugin_copy_wakes_once(self):
         left = 3600 - time.time() % 3600
@@ -3232,6 +3495,600 @@ class HelperTests(unittest.TestCase):
                           (t("2026-10-07T06:00:00Z"), t("2026-10-07T07:30:00Z"), 2.0),
                           (None, None, 9.0), (None, None, 1.0)])
         self.assertEqual(self.H.open_notes("0 closed instances; note any still-running ones here", []), [])
+
+
+class ResearchCheckTests(unittest.TestCase):
+    """research_check as a function of the status JSON, the evidence's file time, the last pass's state and now."""
+
+    H = load(TOOLS / "kaggle_hourly.py", "test_hourly_research")
+    P = load(TOOLS / "kaggle_presubmit.py", "test_hourly_research_p")
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        # noon today in this machine's zone: a date of the block is a day in that zone
+        self.noon = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
+        # what last.json holds between two passes
+        self.last = {}
+
+    def day(self, n=0):
+        return str((self.noon + timedelta(days=n)).date())
+
+    def at(self, t):
+        # a time as last.json keeps it
+        return iso(t.astimezone(timezone.utc))
+
+    def local(self, t):
+        # a time as a line says it
+        return self.P.local(t, "%Y-%m-%d %H:%M %Z")
+
+    def touch(self, rel, when):
+        f = self.root / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("{}")
+        os.utime(f, (when.timestamp(), when.timestamp()))
+        return f
+
+    def block(self, changes=None, /, start=-30, **more):
+        """A status JSON of a project a month old (start: its first day, in days from today; None for none) whose
+        research block is in order: a running challenger with its evidence (runs/state.json) and a milestone two
+        days ahead. changes: the challenger's keys to set; more: the block's. A key given as None is left out."""
+        ch = {"name": "retriever", "differs": "a second candidate model, not a setting of the best",
+              "state": "running", "started": self.day(-1), "milestone": "recall on the fold",
+              "milestone_by": self.day(2), "latest_start": self.day(9), "evidence": "runs/state.json",
+              **(changes or {})}
+        r = {"deadline": self.day(30), "target": {"score": "0.445", "what": "gold on the public board"},
+             "error": "answers missing from the candidate list: 31% of the rows",
+             "challenger": {k: v for k, v in ch.items() if v is not None}, **more}
+        return {**({} if start is None else {"start": self.day(start)}),
+                "research": {k: v for k, v in r.items() if v is not None}}
+
+    def check(self, st, now=None, days=None):
+        """One pass at now (noon today by default): research_check's result; self.last becomes what the pass
+        keeps."""
+        now = now or self.noon
+        r = self.H.research_check(self.P, st, self.root, self.last, now, days)
+        own = self.H.own_line(self.P, st, self.last, now, float("inf"))
+        kept = {"research": r["state"] if r else None, "own_line": own["state"] if own else None,
+                "first_pass": self.last.get("first_pass")}
+        self.last = {k: v for k, v in kept.items() if v}
+        return r
+
+    def said(self, st, now=None, days=None, first_pass=None, idle=None):
+        """(the stall's reason or None, the research line) of a pass over st. first_pass: when a pass first saw the
+        project. idle: an earlier pass found a challenger in order, and the first pass that found none after it was
+        at this time (True: this pass is that one)."""
+        self.last = {"first_pass": self.at(first_pass)} if first_pass else {}
+        if idle:
+            self.last["research"] = {"challenger_at": self.at(self.noon - timedelta(days=9)),
+                                     **({} if idle is True else {"idle_since": self.at(idle)})}
+        r = self.check(st, now, days)
+        # the first pass of a stall tells it at once
+        self.assertEqual(bool(r["flag"]), r["stalled"])
+        return r["reason"], r["line"]
+
+    def stall(self, reason, detail=""):
+        return reason, reason + (f" ({detail})" if detail else "") + "; stalled 0.0 days, told 1 time"
+
+    def test_without_a_research_block_there_is_no_check(self):
+        for st in (None, {}, {"lineage": [{"entry": "1", "origin": "own"}]}, {"research": None},
+                   {"research": "a challenger"}, {"research": [{"error": "x"}]}):
+            self.assertIsNone(self.H.research_check(self.P, st, self.root, {}, self.noon))
+        # an empty block is one: it names no error
+        self.assertEqual(self.said({"research": {}, "start": self.day(-8)}),
+                         self.stall("name the largest measured error the current best cannot fix"))
+
+    def test_each_line_of_a_block_in_order_has_no_flag(self):
+        self.touch("runs/state.json", self.noon - timedelta(hours=3))
+        self.assertEqual(self.said(self.block()),
+                         (None, f"retriever running: evidence 3.0 h old; recall on the fold by {self.day(2)}"))
+        # a challenger without a name
+        self.assertEqual(self.said(self.block({"name": None}))[1],
+                         f"the challenger running: evidence 3.0 h old; recall on the fold by {self.day(2)}")
+        # blocked, with what blocks it, what removes the block and by when; the date holds through its day
+        blocked = {"state": "blocked", "blocker": "no machine with 80 GB", "remedy": "the booking of the big host",
+                   "remedy_by": self.day(0)}
+        self.assertEqual(self.said(self.block(blocked)),
+                         (None, f"blocked: no machine with 80 GB; remedy by {self.day(0)}"))
+        # between two challengers: kaggle.own_stall_days days from the first pass that found none in order, with
+        # the last decision said
+        decided = {"at": self.day(-1), "evidence": "runs/pilot.json",
+                   "what": "the reranker cannot reach the missing answers: stopped; the retriever starts"}
+        for state in ("stopped", "none", None):
+            self.assertEqual(self.said(self.block({"state": state}, decided=decided), idle=True), (
+                None, f"between challengers since {self.day(0)}: the reranker cannot reach the missing answers: "
+                      "stopped; the retriever starts; the next one is due by "
+                      f"{self.local(self.noon + timedelta(days=3))}"))
+        self.assertEqual(self.said(self.block({"state": "stopped"}), idle=self.noon - timedelta(days=3)), (
+            None, f"between challengers since {self.day(-3)}; the next one is due by {self.local(self.noon)}"))
+        # a young project that never had one: from the status JSON's start, else from the pass that first saw it
+        self.assertEqual(self.said(self.block(start=-7, challenger=None)),
+                         (None, f"no challenger yet: due by {self.day(0)}"))
+        st = self.block(start=None, challenger=None)
+        first = self.noon - timedelta(days=6, hours=23)
+        self.assertEqual(self.said(st, first_pass=first),
+                         (None, f"no challenger yet: due by {self.local(first + timedelta(days=7))}"))
+        # a first pass counts from now
+        self.assertEqual(self.said(st),
+                         (None, f"no challenger yet: due by {self.local(self.noon + timedelta(days=7))}"))
+
+    def test_a_young_project_names_its_error_by_the_day_its_challenger_is_due(self):
+        # a new project's block as its setup writes it: no error yet, no challenger
+        skeleton = {"start": self.day(-7), "research": {
+            "deadline": self.day(60), "target": {"score": "0.445", "what": "gold on the public board"}, "error": "",
+            "challenger": {"state": "none"}}}
+        why = "name the largest measured error the current best cannot fix"
+        # through the day kaggle.challenger_by_days days after its start: no flag
+        end = self.noon + timedelta(hours=12)
+        for now in (self.noon - timedelta(days=7), self.noon, end - timedelta(minutes=1)):
+            self.assertEqual(self.said(skeleton, now), (
+                None, f"no error named yet: the error and the challenger are due by {self.day(0)}"))
+        # after that day: the stall
+        self.assertEqual(self.said(skeleton, end + timedelta(minutes=1)), self.stall(why))
+        # with the error named that day, the challenger is what is due, by the same day
+        named = {**skeleton, "research": {**skeleton["research"], "error": "answers missing from the list: 31%"}}
+        self.assertEqual(self.said(named, end - timedelta(minutes=1)),
+                         (None, f"no challenger yet: due by {self.day(0)}"))
+        self.assertEqual(self.said(named, end + timedelta(minutes=1))[0], "no challenger underway")
+        # no start in the status JSON: from the pass that first saw the project
+        bare = {"research": skeleton["research"]}
+        first = self.noon - timedelta(days=7) + timedelta(hours=1)
+        self.assertEqual(self.said(bare, first_pass=first), (
+            None, "no error named yet: the error and the challenger are due by "
+                  f"{self.local(first + timedelta(days=7))}"))
+        self.assertEqual(self.said(bare, first_pass=first - timedelta(hours=2)), self.stall(why))
+        self.assertIsNone(self.said(bare)[0])
+        # a challenger that already runs does not name the error: the line still says it is due
+        self.touch("runs/state.json", self.noon - timedelta(hours=1))
+        self.assertEqual(self.said(self.block(start=-3, error=None)), (
+            None, f"no error named yet: the error and the challenger are due by {self.day(4)}"))
+        # the pack's setting moves the day
+        self.assertEqual(self.said(skeleton, days={"kaggle.challenger_by_days": 6}), self.stall(why))
+        self.assertIsNone(self.said(skeleton, end + timedelta(minutes=1), {"kaggle.challenger_by_days": 8})[0])
+
+    def test_each_reason_of_a_stall(self):
+        self.touch("runs/state.json", self.noon - timedelta(hours=3))
+        # no error named, whatever the challenger does
+        for error in (None, "", "  "):
+            self.assertEqual(self.said(self.block(error=error)),
+                             self.stall("name the largest measured error the current best cannot fix"))
+        # no challenger underway in a project that never had one: past the day it was due
+        self.assertEqual(self.said(self.block(start=-8, challenger=None)),
+                         self.stall("no challenger underway", f"due by {self.day(-1)}, 1.5 days ago"))
+        first = self.noon - timedelta(days=7, hours=6)
+        self.assertEqual(self.said(self.block(start=None, challenger=None), first_pass=first), self.stall(
+            "no challenger underway", f"due by {self.local(first + timedelta(days=7))}, 0.2 days ago"))
+        # a decision grants nothing by itself
+        decided = {"at": self.day(0), "what": "one more idea sized and dropped"}
+        for state in ("stopped", "none"):
+            self.assertEqual(self.said(self.block({"state": state}, start=-8, decided=decided)),
+                             self.stall("no challenger underway", f"due by {self.day(-1)}, 1.5 days ago"))
+        # after one: past kaggle.own_stall_days days from the first pass that found none, a new decision or not
+        idle = self.noon - timedelta(days=3, hours=12)
+        for st in (self.block({"state": "stopped"}), self.block({"state": "stopped"}, decided=decided),
+                   self.block(challenger=None, decided=decided)):
+            self.assertEqual(self.said(st, idle=idle), self.stall("no challenger underway for 3.5 days"))
+        # a state the block does not know reads as none
+        odd = 'state "paused" is not one of running, blocked, stopped, none'
+        self.assertEqual(self.said(self.block({"state": "Paused"}), idle=idle),
+                         self.stall("no challenger underway for 3.5 days", odd))
+        self.assertEqual(self.said(self.block({"state": "Paused"}, start=-8)),
+                         self.stall("no challenger underway", f"due by {self.day(-1)}, 1.5 days ago; {odd}"))
+        # the latest viable start has passed: between two challengers, in a young project and in an old one; the
+        # day itself still holds
+        late = "the latest viable start has passed: record the freeze, or a smaller alternative that still fits"
+        gone = {"state": "stopped", "latest_start": self.day(-1)}
+        for st, idle in ((self.block(gone), True), (self.block(gone, start=-2), None), (self.block(gone), None),
+                         (self.block(gone), self.noon - timedelta(days=5))):
+            self.assertEqual(self.said(st, idle=idle), self.stall(late, f"latest start {self.day(-1)}"))
+        self.assertIsNone(self.said(self.block({"state": "stopped", "latest_start": self.day(0)}), idle=True)[0])
+        # blocked without what removes the block and a date, or past the date
+        blocked = {"state": "blocked", "blocker": "no machine with 80 GB", "remedy": "the booking of the big host",
+                   "remedy_by": self.day(1)}
+        for key in ("blocker", "remedy", "remedy_by"):
+            self.assertEqual(self.said(self.block({**blocked, key: None})),
+                             self.stall("blocked with no remedy and date"))
+        self.assertEqual(self.said(self.block({**blocked, "remedy_by": "soon"})),
+                         self.stall("blocked with no remedy and date"))
+        self.assertEqual(self.said(self.block({**blocked, "remedy_by": self.day(-1)})),
+                         self.stall("the remedy date has passed", f"remedy by {self.day(-1)}"))
+        # running: the first of these
+        self.assertEqual(self.said(self.block({"differs": None, "evidence": None, "milestone": None})),
+                         self.stall("say what differs from the current best"))
+        self.assertEqual(self.said(self.block({"evidence": None, "milestone": None})),
+                         self.stall("no evidence file", "none named"))
+        self.assertEqual(self.said(self.block({"evidence": "runs/none.json", "milestone_by": self.day(-1)})),
+                         self.stall("no evidence file", '"runs/none.json" is not found'))
+        self.touch("runs/old.json", self.noon - timedelta(days=3))
+        self.assertEqual(self.said(self.block({"evidence": "runs/old.json", "milestone_by": self.day(-1)})),
+                         self.stall("no new evidence for 3.0 days"))
+        for missing in ({"milestone": None}, {"milestone_by": None}, {"milestone_by": "next week"}):
+            self.assertEqual(self.said(self.block(missing)), self.stall("no milestone with its date"))
+        self.assertEqual(self.said(self.block({"milestone_by": self.day(-1)})),
+                         self.stall("the milestone date has passed", f"recall on the fold by {self.day(-1)}"))
+        # a date holds through its day; an ISO time holds until that time
+        self.assertIsNone(self.said(self.block({"milestone_by": self.day(0)}))[0])
+        self.assertEqual(self.said(self.block({"milestone_by": self.at(self.noon - timedelta(minutes=5))}))[0],
+                         "the milestone date has passed")
+        self.assertIsNone(self.said(self.block({"milestone_by": self.at(self.noon + timedelta(minutes=5))}))[0])
+
+    def test_a_productive_run_of_several_days_is_never_flagged(self):
+        # the newest own-work gain is 10 days old; the challenger's job writes its state file every day and its
+        # milestone is ahead
+        st = {"lineage": [{"entry": "201", "score": "0.405", "gain": "+0.004", "origin": "own",
+                           "date": self.day(-10)}],
+              **self.block({"milestone": "the fold's score after the long run", "milestone_by": self.day(8)})}
+        for d in range(6):
+            now = self.noon + timedelta(days=d)
+            self.touch("runs/state.json", now - timedelta(hours=2))
+            r = self.check(st, now)
+            self.assertEqual((r["flag"], r["stalled"], r["reason"]), (None, False, None), d)
+            self.assertEqual(r["line"], "retriever running: evidence 2.0 h old; the fold's score after the long run "
+                                        f"by {self.day(8)}; newest own-work gain: entry 201, {10.5 + d:.1f} days "
+                                        "ago; needs +0.04 to 0.445; the last 1 step gained +0.004")
+            self.assertEqual(sorted(self.last["research"]), ["challenger_at", "evidence_at", "milestone_by"])
+            # the own-line check would have flagged the drought
+            self.assertIsNotNone(self.H.own_line(self.P, st, {}, now, 3.0)["flag"])
+
+    def test_a_well_supported_negative_gets_its_days_then_a_new_challenger_clears_the_stall(self):
+        # the reranker ran in order; then its pilot showed that it cannot work: stopped, with what that ruled out
+        self.touch("runs/state.json", self.noon - timedelta(hours=1))
+        self.assertIsNone(self.check(self.block({"name": "reranker"}))["reason"])
+        stopped = self.noon + timedelta(hours=2)
+        decided = {"at": self.day(0), "what": "the pilot shows the reranker cannot reach the missing answers: "
+                                              "stopped", "evidence": "runs/pilot.json"}
+        st = self.block({"name": "reranker", "state": "stopped"}, decided=decided)
+        # kaggle.own_stall_days is 3: three days from the first pass that found no challenger
+        line = (f"between challengers since {self.day(0)}: the pilot shows the reranker cannot reach the missing "
+                f"answers: stopped; the next one is due by {self.local(stopped + timedelta(days=3))}")
+        for d in range(4):
+            r = self.check(st, stopped + timedelta(days=d))
+            self.assertEqual((r["flag"], r["stalled"], r["line"]), (None, False, line), d)
+            self.assertEqual(self.last["research"]["idle_since"], self.at(stopped))
+            self.assertNotIn("stalled_since", self.last["research"])
+        r = self.check(st, stopped + timedelta(days=3, hours=1))
+        said = "no challenger underway for 3.0 days; stalled 0.0 days, told 1 time"
+        self.assertEqual((r["reason"], r["line"], r["flag"]),
+                         ("no challenger underway for 3.0 days", said, f"{said}: {CLEARS}"))
+        r = self.check(st, stopped + timedelta(days=4, hours=1))
+        self.assertEqual(r["flag"], f"no challenger underway for 4.0 days; stalled 1.0 days, told 2 times: {CLEARS}")
+        # another setting of the stopped one and a new note change nothing
+        note = {"at": self.day(4), "what": "one more threshold sized and dropped"}
+        r = self.check(self.block({"name": "reranker, threshold 0.4", "state": "stopped"}, decided=note),
+                       stopped + timedelta(days=4, hours=3))
+        kept = self.last["research"]
+        self.assertEqual((r["stalled"], r["flag"], kept["told"], kept["idle_since"]),
+                         (True, None, 2, self.at(stopped)))
+        # a new running challenger with fresh evidence clears it, and the count with it
+        now = stopped + timedelta(days=4, hours=5)
+        self.touch("runs/retriever.json", now - timedelta(minutes=30))
+        st = self.block({"name": "retriever", "evidence": "runs/retriever.json", "milestone_by": self.day(9)},
+                        decided=decided)
+        r = self.check(st, now)
+        self.assertEqual((r["flag"], r["stalled"]), (None, False))
+        self.assertEqual(r["line"], f"retriever running: evidence 30 min old; recall on the fold by {self.day(9)}")
+        self.assertEqual(self.last["research"], {"milestone_by": self.day(9), "challenger_at": self.at(now),
+                                                 "evidence_at": self.at(now - timedelta(minutes=30))})
+        # a later stall is a new one: told at once, counted from one
+        r = self.check(self.block({"evidence": "runs/retriever.json", "milestone_by": self.day(9)}, error=""),
+                       now + timedelta(hours=1))
+        self.assertTrue(r["flag"].startswith("name the largest measured error the current best cannot fix; stalled "
+                                             "0.0 days, told 1 time: "))
+
+    def test_a_new_decision_every_two_days_buys_no_time(self):
+        self.touch("runs/state.json", self.noon - timedelta(hours=1))
+        self.assertIsNone(self.check(self.block())["reason"])
+        # no challenger from tonight on: each small idea is sized and dropped, and written as a new decision
+        idle = self.noon + timedelta(hours=12)
+        told = []
+        for half in range(1, 21):
+            # two passes a day for ten days
+            now = self.noon + timedelta(hours=12 * half)
+            n = (half - 1) // 4
+            decided = {"at": self.day(2 * n), "what": f"idea {n + 1} sized and dropped"}
+            r = self.check(self.block({"state": "stopped", "latest_start": self.day(20)}, decided=decided), now)
+            # the newest decision never moves the day the count runs from
+            self.assertEqual(self.last["research"]["idle_since"], self.at(idle))
+            gone = (now - idle).total_seconds() / 86400
+            if gone <= 3:
+                self.assertEqual((r["stalled"], r["line"]), (False, (
+                    f"between challengers since {self.day(1)}: idea {n + 1} sized and dropped; the next one is due "
+                    f"by {self.local(idle + timedelta(days=3))}")), half)
+            else:
+                # it stays stalled, told once a day
+                self.assertEqual(r["reason"], f"no challenger underway for {gone:.1f} days", half)
+                told += [half] if r["flag"] else []
+        self.assertEqual(told, list(range(8, 21, 2)))
+        self.assertEqual((r["line"], self.last["research"]["told"]),
+                         ("no challenger underway for 9.5 days; stalled 6.0 days, told 7 times", 7))
+
+    def test_a_stopped_challenger_followed_by_a_new_one_in_time_never_stalls(self):
+        def step(st, hours):
+            r = self.check(st, self.noon + timedelta(hours=hours))
+            self.assertEqual((r["flag"], r["stalled"]), (None, False), hours)
+            return r
+
+        self.touch("runs/a.json", self.noon - timedelta(hours=1))
+        step(self.block({"name": "reranker", "evidence": "runs/a.json"}), 0)
+        decided = {"at": self.day(0), "what": "the reranker cannot reach the missing answers: stopped"}
+        # stopped for two days, the next one being prepared
+        for hours in (6, 30, 54):
+            step(self.block({"name": "reranker", "state": "stopped", "evidence": "runs/a.json"}, decided=decided),
+                 hours)
+            self.assertEqual(self.last["research"]["idle_since"], self.at(self.noon + timedelta(hours=6)))
+        # the retriever starts inside the three days, and its job writes its state file
+        for hours in (60, 84, 108, 132):
+            self.touch("runs/b.json", self.noon + timedelta(hours=hours - 1))
+            r = step(self.block({"name": "retriever", "evidence": "runs/b.json", "milestone_by": self.day(9)},
+                                decided=decided), hours)
+            self.assertEqual(sorted(self.last["research"]), ["challenger_at", "evidence_at", "milestone_by"])
+        self.assertEqual(r["line"], f"retriever running: evidence 60 min old; recall on the fold by {self.day(9)}")
+
+    def test_a_blocked_challenger_whose_remedy_date_is_pushed_stalls_with_the_count(self):
+        blocked = {"state": "blocked", "blocker": "no machine with 80 GB", "remedy": "the booking of the big host",
+                   "remedy_by": self.day(1)}
+        r = self.check(self.block(blocked))
+        self.assertEqual((r["reason"], r["line"]), (None, f"blocked: no machine with 80 GB; remedy by {self.day(1)}"))
+        self.assertEqual(self.last["research"], {"remedy_by": self.day(1), "challenger_at": self.at(self.noon)})
+        # pushed once while it stays blocked
+        r = self.check(self.block({**blocked, "remedy_by": self.day(3)}), self.noon + timedelta(hours=1))
+        self.assertEqual(r["flag"], f"the remedy date moved 1 time (remedy by {self.day(3)}); stalled 0.0 days, told "
+                                    f"1 time: {CLEARS}")
+        # pushed twice
+        r = self.check(self.block({**blocked, "remedy_by": self.day(6)}), self.noon + timedelta(days=1))
+        self.assertEqual(r["flag"], f"the remedy date moved 2 times (remedy by {self.day(6)}); stalled 1.0 days, "
+                                    f"told 2 times: {CLEARS}")
+        self.assertEqual((self.last["research"]["remedy_by"], self.last["research"]["remedy_moved"]),
+                         (self.day(6), 2))
+        # the same date, or an earlier one, is no further move; the count stays while it is blocked
+        for by in (self.day(6), self.day(5)):
+            r = self.check(self.block({**blocked, "remedy_by": by}), self.noon + timedelta(days=1, hours=2))
+            self.assertEqual((r["reason"], r["flag"], self.last["research"]["remedy_moved"]),
+                             ("the remedy date moved 2 times", None, 2))
+        # a pushed date that passes
+        r = self.check(self.block({**blocked, "remedy_by": self.day(5)}), self.noon + timedelta(days=6))
+        self.assertTrue(r["line"].startswith(f"the remedy date has passed (remedy by {self.day(5)}; the remedy date "
+                                             "moved 2 times); stalled 6.0 days, told "), r["line"])
+        # the count ends when the state leaves blocked: the block is gone and the challenger runs
+        now = self.noon + timedelta(days=6, hours=1)
+        self.touch("runs/state.json", now - timedelta(minutes=10))
+        r = self.check(self.block({"milestone_by": self.day(9)}), now)
+        self.assertEqual((r["reason"], sorted(self.last["research"])),
+                         (None, ["challenger_at", "evidence_at", "milestone_by"]))
+        # blocked again later: a date new to the passes
+        r = self.check(self.block({**blocked, "remedy_by": self.day(8)}), now + timedelta(hours=1))
+        self.assertEqual((r["reason"], r["line"]), (None, f"blocked: no machine with 80 GB; remedy by {self.day(8)}"))
+        self.assertNotIn("remedy_moved", self.last["research"])
+
+    def test_a_justified_freeze_is_never_flagged(self):
+        why = "nothing that can still be trained fits before the end"
+        freeze = {"at": self.day(0), "why": why}
+        # inside the last kaggle.freeze_days days before the deadline, whatever else the block says
+        for more in ({}, {"error": None}, {"challenger": None}):
+            st = self.block({"state": "stopped", "latest_start": self.day(-2)}, deadline=self.day(5), freeze=freeze,
+                            **more)
+            self.assertEqual(self.said(st), (None, f"frozen since {self.day(0)}: {why}"))
+        # earlier than that it needs the owner's words
+        st = self.block(deadline=self.day(6), freeze=freeze)
+        self.assertEqual(self.said(st), self.stall("a freeze needs the owner's words or the last 5 days before the "
+                                                   "deadline", f"the deadline {self.day(6)} is 5.5 days ahead"))
+        self.assertEqual(self.said(self.block(deadline=None, freeze=freeze)), self.stall(
+            "a freeze needs the owner's words or the last 5 days before the deadline",
+            "no deadline in the research block"))
+        self.assertIsNone(self.said(st, days={"kaggle.freeze_days": 6})[0])
+        owner = {**freeze, "owner": f'"stop here, keep the two best" ({self.day(0)})'}
+        for deadline in (self.day(40), None):
+            self.assertEqual(self.said(self.block(deadline=deadline, freeze=owner)),
+                             (None, f"frozen since {self.day(0)}: {why}"))
+        # no flag on any day of a freeze the owner ordered a month before the end
+        self.last = {}
+        for d in range(8):
+            r = self.check(self.block(deadline=self.day(40), freeze=owner), self.noon + timedelta(days=d))
+            self.assertEqual((r["flag"], r["stalled"], self.last), (None, False, {}), d)
+        # a freeze says why; a freeze with no word in it is none
+        self.assertEqual(self.said(self.block(freeze={"at": self.day(0), "owner": "stop"})),
+                         self.stall("a freeze needs its why"))
+        self.assertEqual(self.said(self.block(freeze={"why": why}, deadline=self.day(1))), (None, f"frozen: {why}"))
+        self.touch("runs/state.json", self.noon - timedelta(hours=1))
+        self.assertTrue(self.said(self.block(freeze={"at": "", "why": "", "owner": ""}))[1].startswith(
+            "retriever running: "))
+        # a recorded freeze ends a stall
+        self.last = {}
+        st = self.block({"state": "stopped"}, deadline=self.day(3))
+        self.assertEqual(self.check(st)["reason"], "no challenger underway")
+        self.assertIn("stalled_since", self.last["research"])
+        r = self.check({"research": {**st["research"], "freeze": freeze}}, self.noon + timedelta(hours=1))
+        self.assertEqual((r["flag"], r["stalled"], self.last), (None, False, {}))
+
+    def test_relabelling_does_not_clear_a_stall_and_new_evidence_does(self):
+        now = self.noon
+        f = self.touch("runs/state.json", now - timedelta(days=3))
+        r = self.check(self.block(), now)
+        self.assertEqual((r["reason"], bool(r["flag"])), ("no new evidence for 3.0 days", True))
+        since = self.last["research"]["stalled_since"]
+        self.assertEqual(self.last["research"]["milestone_by"], self.day(2))
+        # the name, the milestone and its date change; the evidence does not: the stall stays, the move is counted
+        renamed = {"name": "retriever v2", "milestone": "recall on the fold, second try", "milestone_by": self.day(6)}
+        r = self.check(self.block(renamed), now + timedelta(hours=2))
+        self.assertEqual((r["stalled"], r["flag"]), (True, None))
+        self.assertEqual(r["line"], "no new evidence for 3.1 days (the milestone moved 1 time with no new evidence); "
+                                    "stalled 0.1 days, told 1 time")
+        self.assertEqual((self.last["research"]["moved"], self.last["research"]["milestone_by"],
+                          self.last["research"]["stalled_since"]), (1, self.day(6), since))
+        r = self.check(self.block({**renamed, "name": "retriever v3", "milestone_by": self.day(9)}),
+                       now + timedelta(days=1))
+        self.assertEqual(r["flag"], "no new evidence for 4.0 days (the milestone moved 2 times with no new "
+                                    f"evidence); stalled 1.0 days, told 2 times: {CLEARS}")
+        self.assertEqual((self.last["research"]["moved"], self.last["research"]["stalled_since"]), (2, since))
+        # the same date again, or an earlier one, is no move
+        r = self.check(self.block({**renamed, "milestone_by": self.day(8)}), now + timedelta(days=1, hours=1))
+        self.assertEqual((r["stalled"], self.last["research"]["moved"]), (True, 2))
+        # the evidence file changes: the stall and the count are over
+        later = now + timedelta(days=1, hours=3)
+        os.utime(f, ((later - timedelta(hours=1)).timestamp(),) * 2)
+        r = self.check(self.block({**renamed, "milestone_by": self.day(8)}), later)
+        self.assertEqual((r["flag"], r["stalled"]), (None, False))
+        self.assertEqual(r["line"], f"retriever v2 running: evidence 60 min old; recall on the fold, second try by "
+                                    f"{self.day(8)}")
+        self.assertEqual(sorted(self.last["research"]), ["challenger_at", "evidence_at", "milestone_by"])
+
+    def test_a_milestone_moved_later_with_no_new_evidence_is_a_stall_of_its_own(self):
+        now = self.noon
+        f = self.touch("runs/state.json", now - timedelta(hours=1))
+        self.assertIsNone(self.check(self.block(), now)["reason"])
+        # the evidence is young, but the same as when the earlier date was first seen
+        r = self.check(self.block({"milestone_by": self.day(4)}), now + timedelta(hours=1))
+        self.assertEqual(r["flag"], "the milestone moved 1 time with no new evidence; stalled 0.0 days, told 1 time: "
+                                    + CLEARS)
+        # new evidence clears it; a later date that comes with new evidence is no move
+        os.utime(f, ((now + timedelta(hours=2)).timestamp(),) * 2)
+        self.assertIsNone(self.check(self.block({"milestone_by": self.day(4)}), now + timedelta(hours=3))["reason"])
+        os.utime(f, ((now + timedelta(hours=20)).timestamp(),) * 2)
+        r = self.check(self.block({"milestone_by": self.day(7)}), now + timedelta(hours=21))
+        self.assertEqual((r["reason"], self.last["research"]), (None, {
+            "milestone_by": self.day(7), "evidence_at": self.at(now + timedelta(hours=20)),
+            "challenger_at": self.at(now + timedelta(hours=21))}))
+        # and the next move with that same evidence is one again
+        r = self.check(self.block({"milestone_by": self.day(8)}), now + timedelta(hours=22))
+        self.assertEqual(r["reason"], "the milestone moved 1 time with no new evidence")
+
+    def test_a_stall_is_told_once_a_day_with_its_count_and_once_to_the_owner(self):
+        st = self.block(error="")
+        why = "name the largest measured error the current best cannot fix"
+        told = {}
+        for h in range(9 * 24 + 1):
+            r = self.check(st, self.noon + timedelta(hours=h))
+            self.assertTrue(r["stalled"])
+            if r["flag"]:
+                told[h] = r["flag"]
+            if h == 101:
+                # between two flags the line still says how long and how often
+                self.assertEqual((r["flag"], r["line"]), (None, f"{why}; stalled 4.2 days, told 5 times"))
+        # hourly passes over nine days: one flag every 23 hours
+        self.assertEqual(sorted(told), list(range(0, 9 * 24 + 1, 23)))
+        self.assertEqual(told[92], f"{why}; stalled 3.8 days, told 5 times: {CLEARS}")
+        # the first flag after kaggle.stall_tell_days days says to tell the owner, and no other does
+        self.assertEqual([h for h, flag in told.items() if "tell the owner" in flag], [184])
+        self.assertEqual(told[184], f"{why}; stalled 7.7 days, told 9 times: it has lasted over 7 days "
+                                    f"(kaggle.stall_tell_days): {OWNER}; {CLEARS}")
+        self.assertEqual(told[207], f"{why}; stalled 8.6 days, told 10 times: {CLEARS}")
+        self.assertEqual(sorted(self.last["research"]), ["owner_at", "stalled_since", "told", "told_at"])
+        # the reason may change: it is the same stall, told at its own pace
+        self.touch("runs/state.json", self.noon - timedelta(days=30))
+        r = self.check(self.block(), self.noon + timedelta(hours=9 * 24 + 1))
+        self.assertEqual((r["reason"], r["flag"], self.last["research"]["told"]),
+                         ("no new evidence for 39.0 days", None, 10))
+        # a new stall after it was cleared tells the owner again, at the pack's day
+        self.last = {}
+        told = [h for h in range(0, 80) if "tell the owner" in (
+            self.check(st, self.noon + timedelta(hours=h), {"kaggle.stall_tell_days": 2})["flag"] or "")]
+        self.assertEqual(told, [69])
+
+    def test_the_gap_reads_the_target_and_the_lineage_scores(self):
+        gap, number = self.H.gap_text, self.H.gain_number
+        lineage = [{"entry": "001", "score": "0.398", "gain": "+0.5"},
+                   {"entry": "005", "score": "0.402", "gain": "+0.004"},
+                   {"entry": "007", "score": "0.404", "gain": 0.002},
+                   {"entry": "008", "score": "0.403", "gain": "-0.001 (noise)"},
+                   {"entry": "009", "score": "0.405", "gain": "level"},
+                   {"entry": "010", "score": "0.411", "gain": "+0.006 vs 009"}]
+
+        def st(score="0.445", rows=lineage):
+            return {"research": {"target": {"score": score, "what": "gold on the public board"}}, "lineage": rows}
+
+        # the newest five entries; a gain that is no number adds nothing
+        self.assertEqual(gap(self.P, st()), "needs +0.034 to 0.445; the last 5 steps gained +0.011")
+        self.assertEqual(gap(self.P, st(0.445, lineage[-2:])),
+                         "needs +0.034 to 0.445; the last 2 steps gained +0.006")
+        self.assertEqual(gap(self.P, st(rows=lineage[-1:])), "needs +0.034 to 0.445; the last 1 step gained +0.006")
+        self.assertEqual(gap(self.P, st(rows=[{"entry": "009", "score": 0.405, "gain": "level"}])),
+                         "needs +0.04 to 0.445")
+        # a metric where lower is better
+        self.assertEqual(gap(self.P, st("0.10", [{"score": "0.12", "gain": "-0.01 vs 3"}])),
+                         "needs -0.02 to 0.10; the last 1 step gained -0.01")
+        # no gap without both numbers
+        for doc in (st("gold"), st(None), st(True), st(rows=[]), st(rows=[{"entry": "1", "score": "n/a"}]),
+                    {"lineage": lineage}, {"research": {"target": "0.445"}, "lineage": lineage}, None):
+            self.assertEqual(gap(self.P, doc), "")
+        self.assertEqual([number(v) for v in ("+0.006 vs 009", "-0.002", "\u22120.002", ".5", "1e-3 better", 0.004,
+                                              3, "+ 0.1", "level", "vs 009", "", None, True)],
+                         [0.006, -0.002, -0.002, 0.5, 0.001, 0.004, 3.0, None, None, None, None, None, None])
+        # the gap ends the line, after the own-work gain, with a stall or without one
+        self.touch("runs/state.json", self.noon - timedelta(hours=1))
+        rows = [dict(lineage[1], origin="own", date=self.day(-2)), *lineage[2:]]
+        self.assertEqual(self.said({**self.block(), "lineage": rows}), (
+            None, f"retriever running: evidence 60 min old; recall on the fold by {self.day(2)}; newest own-work "
+                  "gain: entry 005, 2.5 days ago; needs +0.034 to 0.445; the last 5 steps gained +0.011"))
+        self.assertEqual(self.said({**self.block(error=""), "lineage": lineage[-1:]})[1], (
+            "name the largest measured error the current best cannot fix; stalled 0.0 days, told 1 time; no own-work "
+            "gain in the lineage, seen for 0.0 days; needs +0.034 to 0.445; the last 1 step gained +0.006"))
+
+    def test_the_evidence_is_a_file_or_a_folder_inside_the_project(self):
+        when, now = self.H.evidence_time, self.noon
+
+        def at(hours):
+            return (now - timedelta(hours=hours)).astimezone(timezone.utc).replace(microsecond=0)
+
+        def stamp(path, hours):
+            os.utime(path, (at(hours).timestamp(),) * 2)
+
+        self.touch("runs/a/state.json", at(5))
+        self.assertEqual(when(self.root, "runs/a/state.json", now), at(5))
+        self.assertEqual(when(self.root, " ./runs/b/../a/state.json ", now), at(5))
+        self.assertEqual(when(self.root, str(self.root / "runs" / "a" / "state.json"), now), at(5))
+        # a folder: the newest among its direct entries, a subfolder counting with its own time, not with what
+        # lies deeper
+        self.touch("runs/a/log.txt", at(3))
+        self.touch("runs/a/deep/much-newer.json", at(1))
+        for path, hours in (("runs/a/deep", 4), ("runs/a", 9), ("runs", 9)):
+            stamp(self.root / path, hours)
+        self.assertEqual(when(self.root, "runs/a", now), at(3))
+        self.assertEqual(when(self.root, "runs/a/", now), at(3))
+        self.assertEqual(when(self.root, "runs/a/deep", now), at(1))
+        self.assertEqual(when(self.root, "runs", now), at(9))
+        stamp(self.root / "runs" / "a" / "deep", 2)
+        self.assertEqual(when(self.root, "runs/a", now), at(2))
+        # a folder that holds nothing: its own time
+        (self.root / "runs" / "empty").mkdir()
+        stamp(self.root / "runs" / "empty", 7)
+        self.assertEqual(when(self.root, "runs/empty", now), at(7))
+        # a time in the future counts as now
+        self.touch("runs/a/ahead.json", now + timedelta(days=2))
+        self.assertEqual(when(self.root, "runs/a/ahead.json", now), now)
+        self.assertEqual(when(self.root, "runs/a", now), now)
+        # a link inside the project is followed, also out of it (an __out that lives on another disk)
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside, True)
+        (outside / "job").mkdir()
+        (outside / "job" / "state.json").write_text("{}")
+        for path, hours in ((outside / "job" / "state.json", 2), (outside / "job", 8), (outside, 7)):
+            stamp(path, hours)
+        os.symlink(outside, self.root / "__out")
+        self.assertEqual(when(self.root, "__out/job/state.json", now), at(2))
+        self.assertEqual(when(self.root, "__out/job", now), at(2))
+        # the project's own folder is inside it: the newest among its direct entries
+        stamp(self.root / "runs", 6)
+        for path in (".", "runs/..", str(self.root)):
+            self.assertEqual(when(self.root, path, now), at(6), path)
+        # a path that leaves the project is never read, though the file is there; a missing file and no path are
+        # not found either
+        rel = os.path.relpath(outside / "job" / "state.json", self.root)
+        self.assertTrue((self.root / rel).is_file() and rel.startswith(".."))
+        for path in (rel, str(outside / "job" / "state.json"), "runs/../../" + outside.name + "/job/state.json",
+                     "..", "", "  ", "runs/none.json", None, 5, str(self.root) + "x"):
+            self.assertIsNone(when(self.root, path, now), path)
+        self.assertEqual(self.check(self.block({"evidence": rel}))["line"], (
+            f'no evidence file ("{rel}" is not in the project); stalled 0.0 days, told 1 time'))
+        # the folder as a running challenger's evidence
+        self.last = {}
+        r = self.check(self.block({"evidence": "__out/job"}))
+        self.assertEqual(r["line"], f"retriever running: evidence 2.0 h old; recall on the fold by {self.day(2)}")
+        # a replay gives the evidence's time itself
+        seen = []
+        r = self.H.research_check(self.P, self.block({"evidence": "anywhere/x"}), self.root, {}, now,
+                                  evidence=lambda path: seen.append(path) or at(4))
+        self.assertEqual((seen, r["line"]), (["anywhere/x"], "retriever running: evidence 4.0 h old; recall on the "
+                                                             f"fold by {self.day(2)}"))
 
 
 if __name__ == "__main__":

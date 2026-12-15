@@ -3,7 +3,7 @@ name: kaggle-kind-simulation
 triggers: ["simulation competition", "kaggle simulations", "bot ladder", "game bot competition", "ladder rating"]
 summary: Kind notes for Kaggle simulation competitions, where uploaded bots play each other on a rated ladder - rating bots by local games, the bot-ladder exception to using every slot, and the usual pitfalls. Read once the facts sheet records this kind.
 ---
-_Rev. 1_
+_Rev. 2_
 
 # Skill: kaggle-kind-simulation - Simulation Competitions and Bot Ladders <!-- omit in toc -->
 
@@ -33,8 +33,8 @@ evidence of our own yet.
 
 ## Submissions
 
-- **The bot-ladder exception to "use every slot":** where the latest uploads are the finals, upload only bots you
-  would keep as finals.
+- **On a bot ladder an upload is a final:** where the latest uploads are the finals, upload only bots you would
+  keep as finals. An upload there is never an experiment for the board to read.
 - *General practice:* a new bot's rating starts uncertain and settles only over many games, often days: judge a
   change by local games, and read the ladder only once the rating has settled. An upload first plays a validation
   game against copies of itself; one that fails there is marked as an error.
