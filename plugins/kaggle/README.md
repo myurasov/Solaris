@@ -188,6 +188,10 @@ kernel versions sent as `v<N>` by `kernels pull` and `kernels status`. Weigh tho
 
 ## Changelog
 
+- 0.13.1: the research check counts a remedy date as moved only with no new evidence since the pass that first
+  saw the earlier date, as it does for a milestone. In 0.13.0 two passes that each found a blocked challenger
+  counted a later date as pushed, though another challenger had run and blocked between them: a false stall on
+  one project's first day. A count kept by 0.13.0 is dropped at the next pass. No project steps.
 - 0.13.0: no circling (the rule's OD57). One project kept its daily schedule and still went in circles: its stall
   flag was told over 20 times and closed each time by a planning note, and 54 of its last 100 entries were unchanged
   resends. The hourly check `research` reads a `research` block in the status JSON (the target, the largest

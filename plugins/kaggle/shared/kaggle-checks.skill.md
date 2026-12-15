@@ -3,7 +3,7 @@ name: kaggle-checks
 triggers: ["presubmit", "pre-submit check", "pre-submit review", "hourly check", "hourly pass", "gated submit"]
 summary: The checks around a Kaggle submission - kaggle_presubmit.py shows what is new since the last pre-submit review (the forum with host posts first, the competition pages, the public notebooks, the board; it reuses a young hourly pass's board and notebook reads and passes by a board read marked unreliable) with a TRIGGERS block, and --ack records the review; kaggle_submit.py makes one gated submit from a submission record (refused without a complete record, which names the entry's kind, its question and what its score decides, a fresh acked check, a finished kernel run and a one-line review; an experiment refused after two inconclusive entries of its mechanism unless new evidence is named; a submit Kaggle refuses is recorded with Kaggle's reason; never retried blindly; --landed records an unclear attempt that the submissions list shows); kaggle_watch.py waits for one score as a watched background job; kaggle_hourly.py is the hourly pass of the read-only checks, run as the check of the hourly autocode wake through its guard kaggle_hourly_check.sh (--check, one pass per hour with a receipt, a quiet hour takes no turn, a wake that is not closed wakes again), as the hour-close of the turn it woke (--close, the status page rebuilt offline, every receipt since the last close marked handled, their reasons and held news printed in full, the status block) and as a plain pass by hand, with a line per check, flagging what needs a decision (board jumps, errored submissions with Kaggle's error text, unpushed commits, a master off its allowed models or at another effort than the pack sets, spend limits, a stopped peer master, an older plugin copy, a stalled own line or, once the status JSON holds the research block, stalled research, HTTP 429 as one line; an unchanged flag held back for hours), then a status block for the hour's log, not a message to the owner (outlook, progress, tracks, machine health).
 ---
-_Rev. 12_
+_Rev. 13_
 
 # Skill: kaggle-checks - Pre-Submit Check, Gated Submit, Hourly Pass <!-- omit in toc -->
 
@@ -462,7 +462,7 @@ to 30 seconds for a running pass, then exits 1 and makes no Kaggle read. Read th
 | `peers` | The masters of the projects this one shares machines with (Peers, below). No peer, no line. | A peer that looks stopped, or a new classifier stop. |
 | `plugins` | Each attached plugin with a version (a linked one aside) against the same plugin in the Solaris checkout above the project. No checkout, no line. | An older copy, with both versions and the update: install-plugin's "update plugin <name> in <project>", which the owner runs at the Solaris root. |
 | `own-line` | Only while the status JSON has no `research` block. A line only with its flag, at most once a day. | No own-work gain in the status JSON's `lineage` for `"kaggle.own_stall_days"` days (default 3): plan an own step, give it compute, record the decision (the playbook core, Research and Ideas). In a competition over `"kaggle.challenger_by_days"` days old (default 7) the flag also says to record the `research` block (The Research Check, below). |
-| `research` | Only with the status JSON's `research` block, in place of the `own-line` flag: the challenger's state, its evidence's age and its milestone, the newest own-work gain and its age, and the gap to the target (The Research Check, below). | A stall, at most once a day while it lasts: no error named, no challenger underway, a block with no remedy and date or with a date that passed or moved, a running challenger with no new evidence or a milestone that passed or moved with none, a freeze that is not valid. |
+| `research` | Only with the status JSON's `research` block, in place of the `own-line` flag: the challenger's state, its evidence's age and its milestone, the newest own-work gain and its age, and the gap to the target (The Research Check, below). | A stall, at most once a day while it lasts: no error named, no challenger underway, a block with no remedy and date or with a date that passed or moved with no new evidence, a running challenger with no new evidence or a milestone that passed or moved with none, a freeze that is not valid. |
 | `settings` | A line only with its flag. | A setting the pass reads is not valid; its default is used. |
 | `browsers` | One `ps` read: this project's browserctl browsers and their age, orphaned report-render Chromes, and a count of the other browsers, which may be the owner's or another project's and are never flagged. | An orphaned render Chrome, or a browser of this project's up over 2 hours: stop what no running task needs. |
 | `news` | Only when there is some: what changed since the last pass that no other line says (our best score, our rank, the medal lines, the top teams' order, the forum's and the notebooks' news). | Never: `--check` decides with it. |
@@ -650,11 +650,13 @@ file time, its own state in `last.json` and the clock, and by nothing else. The 
      `no challenger yet: due by <start + challenger_by_days>`; then STALL, `no challenger underway`, with the
      days since the due day.
 4. **Blocked** (`state` `blocked`): no flag while `blocker`, `remedy` and `remedy_by` are there, `remedy_by` is
-   today or later and it has not moved (`blocked: <blocker>; remedy by <remedy_by>`). Else STALL: `blocked with
-   no remedy and date`, `the remedy date has passed`, or `the remedy date moved N time(s)`. A `remedy_by` set
-   later while the challenger stays blocked is counted, and the count ends when the state leaves `blocked`: a
-   block whose remedy slips is answered by what removes it or by the next feasible alternative, not by a new
-   date.
+   today or later and it has not moved with no new evidence (`blocked: <blocker>; remedy by <remedy_by>`). Else
+   STALL: `blocked with no remedy and date`, `the remedy date has passed`, or `the remedy date moved N time(s)
+   with no new evidence`. A `remedy_by` set later while the state stays blocked is counted when the evidence did
+   not change since the pass that first saw the earlier date; new evidence starts the count again (another
+   challenger that ran and blocked between two passes is no pushed date), and the count ends when the state
+   leaves `blocked`. A blocked challenger with no `evidence` named has every later date counted. A block whose
+   remedy slips is answered by what removes it or by the next feasible alternative, not by a new date.
 5. **Running** (`state` `running`): STALL on the first of these, else no flag and the line `<name> running:
    evidence <age> old; <milestone> by <milestone_by>`:
    - `differs` missing: `say what differs from the current best`;
@@ -706,7 +708,8 @@ line flags a value that is not valid and uses its default:
   owner);
 - of the milestone: `milestone_by`, `evidence_at` (the evidence time first seen with that date) and `moved` (the
   count of moves);
-- of a block: `remedy_by` and `remedy_moved`;
+- of a block: `remedy_by`, `remedy_since` (the evidence time first seen with that date, else that pass's time)
+  and `remedy_moved`;
 - of the challenger: `challenger_at` (the last pass that found one in order) and `idle_since`.
 
 At its top level, `first_pass` is when a pass first saw the project.

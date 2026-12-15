@@ -3829,26 +3829,29 @@ class ResearchCheckTests(unittest.TestCase):
                    "remedy_by": self.day(1)}
         r = self.check(self.block(blocked))
         self.assertEqual((r["reason"], r["line"]), (None, f"blocked: no machine with 80 GB; remedy by {self.day(1)}"))
-        self.assertEqual(self.last["research"], {"remedy_by": self.day(1), "challenger_at": self.at(self.noon)})
+        # no evidence file yet: the date is kept with the time of the pass that first saw it
+        self.assertEqual(self.last["research"], {"remedy_by": self.day(1), "remedy_since": self.at(self.noon),
+                                                 "challenger_at": self.at(self.noon)})
         # pushed once while it stays blocked
         r = self.check(self.block({**blocked, "remedy_by": self.day(3)}), self.noon + timedelta(hours=1))
-        self.assertEqual(r["flag"], f"the remedy date moved 1 time (remedy by {self.day(3)}); stalled 0.0 days, told "
-                                    f"1 time: {CLEARS}")
+        self.assertEqual(r["flag"], f"the remedy date moved 1 time with no new evidence (remedy by {self.day(3)}); "
+                                    f"stalled 0.0 days, told 1 time: {CLEARS}")
         # pushed twice
         r = self.check(self.block({**blocked, "remedy_by": self.day(6)}), self.noon + timedelta(days=1))
-        self.assertEqual(r["flag"], f"the remedy date moved 2 times (remedy by {self.day(6)}); stalled 1.0 days, "
-                                    f"told 2 times: {CLEARS}")
+        self.assertEqual(r["flag"], f"the remedy date moved 2 times with no new evidence (remedy by {self.day(6)}); "
+                                    f"stalled 1.0 days, told 2 times: {CLEARS}")
         self.assertEqual((self.last["research"]["remedy_by"], self.last["research"]["remedy_moved"]),
                          (self.day(6), 2))
         # the same date, or an earlier one, is no further move; the count stays while it is blocked
         for by in (self.day(6), self.day(5)):
             r = self.check(self.block({**blocked, "remedy_by": by}), self.noon + timedelta(days=1, hours=2))
             self.assertEqual((r["reason"], r["flag"], self.last["research"]["remedy_moved"]),
-                             ("the remedy date moved 2 times", None, 2))
+                             ("the remedy date moved 2 times with no new evidence", None, 2))
         # a pushed date that passes
         r = self.check(self.block({**blocked, "remedy_by": self.day(5)}), self.noon + timedelta(days=6))
         self.assertTrue(r["line"].startswith(f"the remedy date has passed (remedy by {self.day(5)}; the remedy date "
-                                             "moved 2 times); stalled 6.0 days, told "), r["line"])
+                                             "moved 2 times with no new evidence); stalled 6.0 days, told "),
+                        r["line"])
         # the count ends when the state leaves blocked: the block is gone and the challenger runs
         now = self.noon + timedelta(days=6, hours=1)
         self.touch("runs/state.json", now - timedelta(minutes=10))
@@ -3859,6 +3862,49 @@ class ResearchCheckTests(unittest.TestCase):
         r = self.check(self.block({**blocked, "remedy_by": self.day(8)}), now + timedelta(hours=1))
         self.assertEqual((r["reason"], r["line"]), (None, f"blocked: no machine with 80 GB; remedy by {self.day(8)}"))
         self.assertNotIn("remedy_moved", self.last["research"])
+
+    def test_a_later_remedy_date_after_new_evidence_is_no_move(self):
+        # two passes three hours apart both find a blocked challenger, but another one ran in between
+        first = {"name": "controller", "state": "blocked", "blocker": "a game server lost its port",
+                 "remedy": "the port fix, then the 40 pairs again", "remedy_by": self.day(0),
+                 "evidence": "runs/controller/STATE.md"}
+        self.touch("runs/controller/STATE.md", self.noon - timedelta(hours=2))
+        r = self.check(self.block(first))
+        self.assertEqual((r["reason"], self.last["research"]["remedy_since"]),
+                         (None, self.at(self.noon - timedelta(hours=2))))
+        second = {"name": "crossing", "state": "blocked", "blocker": "the day's cost limit",
+                  "remedy": "the new day's budget, then the 40 briefs", "remedy_by": self.day(1),
+                  "evidence": "runs/crossing/next-cost.json"}
+        self.touch("runs/crossing/next-cost.json", self.noon + timedelta(hours=1))
+        r = self.check(self.block(second), self.noon + timedelta(hours=3))
+        self.assertEqual((r["reason"], r["flag"], r["line"]),
+                         (None, None, f"blocked: the day's cost limit; remedy by {self.day(1)}"))
+        self.assertEqual((self.last["research"]["remedy_by"], self.last["research"]["remedy_since"]),
+                         (self.day(1), self.at(self.noon + timedelta(hours=1))))
+        self.assertNotIn("remedy_moved", self.last["research"])
+        # the same challenger's date pushed with nothing new written since: a move
+        r = self.check(self.block({**second, "remedy_by": self.day(2)}), self.noon + timedelta(hours=6))
+        self.assertEqual((r["reason"], self.last["research"]["remedy_moved"]),
+                         ("the remedy date moved 1 time with no new evidence", 1))
+        # its work goes on (the evidence changes): the count starts again, and the stall is gone
+        self.touch("runs/crossing/next-cost.json", self.noon + timedelta(hours=8))
+        r = self.check(self.block({**second, "remedy_by": self.day(2)}), self.noon + timedelta(hours=9))
+        self.assertEqual((r["reason"], r["stalled"]), (None, False))
+        self.assertEqual(sorted(self.last["research"]), ["challenger_at", "remedy_by", "remedy_since"])
+
+    def test_a_remedy_count_kept_without_its_time_is_dropped(self):
+        # last.json as 0.13.0 left it: a count with no "remedy_since"
+        self.last = {"research": {"remedy_by": self.day(1), "remedy_moved": 1,
+                                  "challenger_at": self.at(self.noon - timedelta(hours=3)),
+                                  "idle_since": self.at(self.noon), "stalled_since": self.at(self.noon), "told": 1,
+                                  "told_at": self.at(self.noon)}}
+        blocked = {"state": "blocked", "blocker": "the day's cost limit", "remedy": "the new day's budget",
+                   "remedy_by": self.day(1)}
+        r = self.check(self.block(blocked), self.noon + timedelta(hours=3))
+        self.assertEqual((r["reason"], r["line"]), (None, f"blocked: the day's cost limit; remedy by {self.day(1)}"))
+        self.assertEqual(self.last["research"], {"remedy_by": self.day(1),
+                                                 "remedy_since": self.at(self.noon + timedelta(hours=3)),
+                                                 "challenger_at": self.at(self.noon + timedelta(hours=3))})
 
     def test_a_justified_freeze_is_never_flagged(self):
         why = "nothing that can still be trained fits before the end"

@@ -3,7 +3,7 @@ name: how-to-kaggle
 triggers: ["kaggle competition", "compete on kaggle", "new kaggle competition", "kaggle playbook", "how to kaggle"]
 summary: Core of the playbook for competing on Kaggle with an autonomous agent team, read at a session's start and when a phase opens (after a compaction the card and context.md stand for it, and a section is opened when the step in hand needs it) - the first hour and the competition facts sheet, Kaggle access, the kinds of contest and their skills, compute, phases, the research that can close the gap to the goal, honest validation, daily submission discipline, agent organization, research, the base to stack changes on, a pitfalls log, and the settled decisions, each rule with the evidence behind it told as a generic example. The kind skills (kaggle-kind-*), kaggle-kernels (read before building a submission) and the tool skills hold the rest; Kaggle commands go through the kaggle-cli skill's gateway.
 ---
-_Rev. 33_
+_Rev. 34_
 
 # Skill: how-to-kaggle - Competing on Kaggle With an Autonomous Agent Team <!-- omit in toc -->
 
@@ -312,8 +312,8 @@ started and checked apart from the day's entries, and a stall has four answers, 
   The time without a challenger counts from the day the last one ended, and a small idea sized and dropped does
   not start it again: on one project's records each such decision would otherwise have bought three more days.
   Replayed on those records, the check is stalled on 13 of the 17 days on which a note closed the old flag, from
-  the fourth day after the last real challenger stopped. A milestone moved later with no new evidence, or a
-  remedy date pushed back, is a stall too.
+  the fourth day after the last real challenger stopped. A milestone or a remedy date moved later with no new
+  evidence is a stall too.
 - **Carry the unresolved error across stops.** A stop names what it ruled out and what it did not
   (`research.decided`). The next challenger takes the same error by another route, or says why a different
   high-upside route gets the time. One project's pilot showed that one route could not reach the hard cases: a

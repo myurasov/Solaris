@@ -3,13 +3,9 @@
   "schema_version": 1,
   "files": {
     "shared/how-to-kaggle.skill.md": {
-      "rev": 33,
-      "hash": "85bbfc05871668e6119e9599e9b7dae9128e6800d27155f9440550e0f8b92d1a",
+      "rev": 34,
+      "hash": "7c2be069ae6e5ba914a19ff77d930c408d2639309af7f4ceb8457c9db516ccd0",
       "history": [
-        {
-          "rev": 24,
-          "hash": "888dbefb3082704c3f2f183861aad1dade93278cfb14ae1e63a37f70e1dd4746"
-        },
         {
           "rev": 25,
           "hash": "c69c3edd8657967b9aa88ce8561edc7a8f6a3aa0e304e3ed1d265542891144a6"
@@ -45,6 +41,10 @@
         {
           "rev": 33,
           "hash": "85bbfc05871668e6119e9599e9b7dae9128e6800d27155f9440550e0f8b92d1a"
+        },
+        {
+          "rev": 34,
+          "hash": "7c2be069ae6e5ba914a19ff77d930c408d2639309af7f4ceb8457c9db516ccd0"
         }
       ]
     },
@@ -63,13 +63,9 @@
       ]
     },
     "shared/kaggle-checks.skill.md": {
-      "rev": 12,
-      "hash": "f744f7379487212d813fbe46e36787089897e800a0b66537ccebce17ae0f58bf",
+      "rev": 13,
+      "hash": "b3bafd2b08f6c5f177539a4d674e366da40c5549780243144bfaf92d01b8cae0",
       "history": [
-        {
-          "rev": 3,
-          "hash": "274d8412295f700bf029887532eee2f457d1bdd2f0992b5ed26045ea29b3664f"
-        },
         {
           "rev": 5,
           "hash": "56956dcd1335dd77ad44c01f7e317d99cc493425076df1318c680b6fbe1ecc25"
@@ -105,6 +101,10 @@
         {
           "rev": 12,
           "hash": "f744f7379487212d813fbe46e36787089897e800a0b66537ccebce17ae0f58bf"
+        },
+        {
+          "rev": 13,
+          "hash": "b3bafd2b08f6c5f177539a4d674e366da40c5549780243144bfaf92d01b8cae0"
         }
       ]
     },
@@ -639,13 +639,9 @@
       ]
     },
     "shared/tools/kaggle_hourly.py": {
-      "rev": 10,
-      "hash": "0130dfbb95dbdf0ac668a3ea149959c21911a09b4fd408fca2de8fd5e7a231f4",
+      "rev": 11,
+      "hash": "4c5e5f9bc132472739cd8f3a8e3c337ebdd872757547b2d4334251dc0e09c90f",
       "history": [
-        {
-          "rev": 2,
-          "hash": "6384786befcdec4cea858d67313999e979f98bbee9b2b3391e939606636fac27"
-        },
         {
           "rev": 3,
           "hash": "f279f9b45ece2235a6be8a73f48631d1201f5d254dc30a1c4e4114242ab717a7"
@@ -681,6 +677,10 @@
         {
           "rev": 10,
           "hash": "0130dfbb95dbdf0ac668a3ea149959c21911a09b4fd408fca2de8fd5e7a231f4"
+        },
+        {
+          "rev": 11,
+          "hash": "4c5e5f9bc132472739cd8f3a8e3c337ebdd872757547b2d4334251dc0e09c90f"
         }
       ]
     },

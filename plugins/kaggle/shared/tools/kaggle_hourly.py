@@ -1,4 +1,4 @@
-# rev. 10
+# rev. 11
 
 """kaggle_hourly: the hourly pass of the read-only Kaggle checks, as an autocode wake check or by hand.
 
@@ -261,8 +261,11 @@ The plain pass (neither flag) prints every line, then the status block:
                 old, then STALL: no challenger underway
              4. state blocked: "blocked: <blocker>; remedy by <remedy_by>".
                 STALL: no blocker, remedy or remedy_by; remedy_by passed;
-                remedy_by moved later while the challenger stayed blocked
-                (counted until its state leaves blocked)
+                remedy_by moved later while the state stayed blocked, with no
+                new evidence since the pass that first saw the earlier date
+                (counted until the state leaves blocked; new evidence, as of
+                another challenger that ran between two passes, starts the
+                count again; with no "evidence" named every move counts)
              5. state running: "<name> running: evidence <age> old;
                 <milestone> by <milestone_by>". STALL, the first of: no
                 "differs"; no evidence file ("evidence" is a path from the
@@ -387,8 +390,11 @@ The first pass has no earlier one to compare with. State, all under
                        evidence's time at the pass that first saw that date)
                        and "moved" (how many times the date moved later with
                        no new evidence since); of a blocked one "remedy_by"
-                       (the remedy date as written) and "remedy_moved" (how
-                       many times it moved later); "challenger_at" (the last
+                       (the remedy date as written), "remedy_since" (the
+                       evidence's time at the pass that first saw that date,
+                       else that pass's time) and "remedy_moved" (how many
+                       times it moved later with no new evidence since);
+                       "challenger_at" (the last
                        pass that found a challenger in order) and
                        "idle_since" (the first pass after it that found none)
   <YYYYMMDDTHH>Z.json  --check's receipt of one hour slot: its status (running,
@@ -521,9 +527,11 @@ GAIN_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 CHALLENGER_STATES = ("running", "blocked", "stopped", "none")
 # what last.json's "research" keeps beside a stall's own keys: the milestone date as written, the evidence's time
 # at the pass that first saw that date and how many times the date moved later with no new evidence since; a blocked
-# challenger's remedy date as written and how many times it moved later; the last pass that found a challenger in
-# order (blocked or running, no stall), and the first pass after it that found none
-RESEARCH_KEPT = ("milestone_by", "evidence_at", "moved", "remedy_by", "remedy_moved", "challenger_at", "idle_since")
+# challenger's remedy date as written, the evidence's time at the pass that first saw that date (that pass's time
+# without evidence) and how many times the date moved later with no new evidence since; the last pass that found a
+# challenger in order (blocked or running, no stall), and the first pass after it that found none
+RESEARCH_KEPT = ("milestone_by", "evidence_at", "moved", "remedy_by", "remedy_since", "remedy_moved", "challenger_at",
+                 "idle_since")
 # a days setting counts up to this many days (a time further off cannot be written)
 DAYS_MAX = 36500.0
 # the progress row splits the last GAINS new bests by origin; a host's health checked longer ago is marked
@@ -1285,7 +1293,7 @@ def research_verdict(P, r, st, root, last, now, days, seen):
     state = words(ch, "state", 20).lower()
     if state != "blocked":
         # the remedy date's moves are counted while the challenger stays blocked
-        for key in ("remedy_by", "remedy_moved"):
+        for key in ("remedy_by", "remedy_since", "remedy_moved"):
             marks.pop(key, None)
     # 1. a freeze: valid with its why and either the owner's words or the last days before the deadline
     freeze = r.get("freeze")
@@ -1338,11 +1346,27 @@ def research_verdict(P, r, st, root, last, now, days, seen):
             by, by_text = day_end(P, ch.get("remedy_by")), words(ch, "remedy_by", 40)
             if not (words(ch, "blocker") and words(ch, "remedy") and by):
                 return "", "blocked with no remedy and date"
-            was = day_end(P, prev.get("remedy_by"))
-            moved = count(prev.get("remedy_moved")) + (1 if was and by > was else 0)
+            path = "" if ch.get("evidence") is None else str(ch["evidence"]).strip()
+            at = seen(path) if path else None
+            at = min(at, now).replace(microsecond=0) if at else None
+            was, since = day_end(P, prev.get("remedy_by")), P.parse_time(prev.get("remedy_since"))
+            # a date kept without the time it was first seen (a state of 0.13.0) is a date new to the passes
+            known = bool(was and since)
+            fresh = bool(known and at and at > since)
+            moved = count(prev.get("remedy_moved")) if known else 0
+            if fresh:
+                # new evidence since the pass that first saw the earlier date (another challenger ran, or this one's
+                # work went on, between two passes): the count starts again
+                moved = 0
+            elif known and by > was:
+                moved += 1
+            if not known or fresh or by != was:
+                # a date new to the passes is kept with the evidence's time first seen with it, else the pass's time
+                marks.update(remedy_by=by_text, remedy_since=P.iso(at or now))
             marks.pop("remedy_moved", None)
-            marks.update(remedy_by=by_text, **({"remedy_moved": moved} if moved else {}))
-            moves = f"the remedy date moved {plural(moved, 'time')}"
+            if moved:
+                marks["remedy_moved"] = moved
+            moves = f"the remedy date moved {plural(moved, 'time')} with no new evidence"
             if now >= by:
                 return f"remedy by {by_text}" + (f"; {moves}" if moved else ""), "the remedy date has passed"
             if moved:
@@ -1415,7 +1439,9 @@ def research_check(P, st, root, last, now, days=None, evidence=None):
        a pass that finds a challenger in order ends it. When no pass ever found one: "no challenger yet" while the
        project is at most BY_KEY days old, then a stall.
     4. blocked: a stall without blocker, remedy and remedy_by, once remedy_by has passed, and once it moved later
-       while the challenger stayed blocked (counted until the state leaves blocked).
+       while the state stayed blocked with no new evidence since the pass that first saw the earlier date (counted
+       until the state leaves blocked; new evidence starts the count again; with no evidence named every move
+       counts).
     5. running: a stall on the first of: no differs, no evidence file, evidence over EVIDENCE_KEY days old, no
        milestone with its date, the milestone date passed, the milestone date moved later with no new evidence
        since the pass that first saw the earlier date (counted; new evidence starts the count again).
