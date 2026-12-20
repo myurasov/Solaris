@@ -42,7 +42,7 @@ if args[1:2] == ["set"]:
     name, rest, job = args[2], args[3:], {}
     flags = {"--host": "host", "--model": "model", "--variant": "variant", "--prompt": "prompt",
              "--trigger": "trigger", "--to": "to", "--description": "description", "--timeout": "timeout",
-             "--run-usd": "run_usd", "--agent": "opencode_agent"}
+             "--run-usd": "run_usd", "--agent": "opencode_agent", "--max-runs": "max_runs"}
     i = 0
     while i < len(rest):
         if rest[i] == "--keep-session":
@@ -53,10 +53,12 @@ if args[1:2] == ["set"]:
             i += 2
     if "run_usd" in job:
         job["run_usd"] = float(job["run_usd"])
+    if "max_runs" in job:
+        job["max_runs"] = int(job["max_runs"])
     old = state["jobs"].get(name, {})
     # a set replaces the definition; the server keeps its own facts
     new = {"name": name, "variant": None, "to": None, "description": "", "timeout": "1h", "run_usd": None,
-           "delete_session": True, **{k: old[k] for k in ("directory", "machine", "last_run") if k in old}, **job}
+           "delete_session": True, "max_runs": 1, **{k: old[k] for k in ("directory", "machine", "last_run") if k in old}, **job}
     if state.get("ignore") in new:
         new[state["ignore"]] = old.get(state["ignore"])
     state["jobs"][name] = new
@@ -313,6 +315,52 @@ class ApplyTests(Jobs):
         self.assertEqual(code, 1)
         self.assertIn("apply: kaggle:demo:master:review-astra set, but the server differs from "
                       "aipack/jobs/review-astra.json in: timeout", out)
+
+
+class RunsAtATimeTests(Jobs):
+    """A job's "max_runs" (autocode 1.6.0): how many of its runs may work at the same time."""
+
+    def test_apply_names_the_runs_at_a_time_and_a_file_without_them_sets_one_again(self):
+        self.put("gpu", name="kaggle:demo:master:gpu", max_runs=3)
+        code, out, err = self.jobs("apply", "gpu")
+        self.assertEqual(code, 0, out + err)
+        call = [c for c in self.cli_calls() if c[:2] == ["job", "set"]][-1]
+        self.assertEqual(call[-2:], ["--max-runs", "3"])
+        self.assertEqual(self.server_job("kaggle:demo:master:gpu")["max_runs"], 3)
+        self.assertIn("kaggle:demo:master:gpu  same", self.jobs("list")[1])
+        # set again from a file that names none: the server has one run at a time again
+        self.put("gpu", name="kaggle:demo:master:gpu")
+        self.assertEqual(self.jobs("apply", "gpu")[0], 0)
+        call = [c for c in self.cli_calls() if c[:2] == ["job", "set"]][-1]
+        self.assertNotIn("--max-runs", call)
+        self.assertEqual(self.server_job("kaggle:demo:master:gpu")["max_runs"], 1)
+
+    def test_one_run_at_a_time_is_left_out_and_more_is_a_difference(self):
+        self.put("review-astra", name="review-astra", description="", max_runs=1)
+        self.assertIn("review-astra  kaggle:demo:master:review-astra  same", self.jobs("list")[1])
+        self.put("review-astra", name="review-astra", description="", max_runs=4)
+        self.assertIn("review-astra  kaggle:demo:master:review-astra  differs: max_runs", self.jobs("list")[1])
+        self.put("one", max_runs=1)
+        self.assertNotIn("max_runs", json.loads(self.jobs("show", "one", "--tool")[1]))
+
+    def test_the_tool_call_and_a_backup_carry_them(self):
+        self.put("gpu", max_runs="2")
+        call = json.loads(self.jobs("show", "gpu", "--tool")[1])
+        self.assertEqual(call["max_runs"], 2)
+        self.server(jobs=[self.job("kaggle:demo:master:gpu", max_runs=5),
+                          self.job("kaggle:demo:master:build", max_runs=1)])
+        self.assertEqual(self.jobs("backup")[0], 0)
+        self.assertEqual(json.loads(self.file("gpu").read_text())["max_runs"], 5)
+        self.assertNotIn("max_runs", json.loads(self.file("build").read_text()))
+
+    def test_what_is_no_whole_number_of_runs_is_refused(self):
+        for bad in (0, -1, 2.5, "many", True):
+            self.put("bad", max_runs=bad)
+            code, _out, err = self.jobs("show", "bad", "--tool")
+            self.assertEqual(code, 2, repr(bad))
+            self.assertIn("max_runs is how many runs may work at the same time", err)
+            self.assertEqual(self.jobs("apply", "bad")[0], 2, repr(bad))
+        self.assertEqual([c for c in self.cli_calls() if c[:2] == ["job", "set"]], [])
 
 
 class ShowTests(Jobs):

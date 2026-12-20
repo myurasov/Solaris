@@ -100,6 +100,8 @@ ICONS = {
     "sparkle": '<path d="M12 3l2.1 6.9L21 12l-6.9 2.1L12 21l-2.1-6.9L3 12l6.9-2.1z"/>',
     "down": '<path d="M12 4.5v15M6 13.5l6 6 6-6"/>',
     "up": '<path d="M12 19.5v-15M6 10.5l6-6 6 6"/>',
+    "server": '<rect x="4" y="4.5" width="16" height="6.5" rx="1.5"/><rect x="4" y="13" width="16" height="6.5" '
+              'rx="1.5"/><path d="M7.6 7.75h.01M7.6 16.25h.01"/>',
 }
 
 
@@ -122,7 +124,7 @@ def number(n, size, bg):
 
 def tag(role, word, pic=None):
     """Who acts: a small filled label, with the role's pictogram when it has one."""
-    inner = (icon(pic, 15, "#ffffff", 2.2) if pic else "") + f"<span>{esc(word)}</span>"
+    inner = (icon(pic, 18, "#ffffff", 2.2) if pic else "") + f"<span>{esc(word)}</span>"
     return f'<div class="tag" style="background:{ROLE[role]["strong"]}">{inner}</div>'
 
 
@@ -181,6 +183,7 @@ class Wires:
 
 # ---- the page -------------------------------------------------------------------------------------------------
 
+# No text is under 17.5 px: the README shows a picture at about two thirds of the page's width.
 CSS = f"""
 *{{box-sizing:border-box;margin:0;padding:0}}
 html,body{{background:{BG}}}
@@ -189,25 +192,25 @@ body{{width:{W}px;font-family:{FONT};color:{INK};-webkit-font-smoothing:antialia
 .pic>*{{position:absolute;z-index:2}}
 .pic>.under{{z-index:0}}
 .h1{{left:40px;top:28px;font-size:30px;line-height:36px;font-weight:700;letter-spacing:-.3px}}
-.sub{{left:40px;top:70px;width:800px;font-size:16px;line-height:22px;color:{MUTED}}}
+.sub{{left:40px;top:70px;width:800px;font-size:18px;line-height:24px;color:{MUTED}}}
 .wires{{left:0;top:0;z-index:1}}
 .tile{{border-radius:16px;display:flex;align-items:center;gap:14px;padding:0 18px}}
 .tile.stack{{flex-direction:column;justify-content:center;gap:0;text-align:center;padding:0 12px}}
 .t{{font-size:20px;line-height:24px;font-weight:700}}
 .t18{{font-size:18px;line-height:22px;font-weight:700}}
-.c{{font-size:14px;line-height:19px;margin-top:3px}}
+.c{{font-size:17.5px;line-height:23px;margin-top:3px}}
 .grow{{flex:1 1 auto;min-width:0}}
 .badge,.num{{flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center}}
 .num{{color:#fff;font-weight:700}}
-.chip{{transform:translate(-50%,-50%);background:#fff;border-radius:999px;padding:4px 12px;font-size:14px;
-  line-height:18px;font-weight:700;white-space:nowrap}}
-.lab{{font-size:14px;line-height:19px;transform:translateY(-50%)}}
+.chip{{transform:translate(-50%,-50%);background:#fff;border-radius:999px;padding:4px 13px;font-size:17.5px;
+  line-height:22px;font-weight:700;white-space:nowrap}}
+.lab{{font-size:17.5px;line-height:23px;transform:translateY(-50%)}}
 .lab div{{display:flex;align-items:center;gap:5px;white-space:nowrap}}
 .tag{{flex:none;display:flex;align-items:center;gap:6px;border-radius:999px;padding:5px 12px 5px 10px;color:#fff;
-  font-size:14px;line-height:18px;font-weight:700}}
-.pill{{border-radius:999px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px;
-  line-height:20px;font-weight:700}}
-.mono{{font-family:{MONO};font-size:14px;line-height:18px;border-radius:8px;padding:4px 9px;white-space:nowrap}}
+  font-size:17.5px;line-height:22px;font-weight:700}}
+.pill{{border-radius:999px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:18px;
+  line-height:22px;font-weight:700}}
+.mono{{font-family:{MONO};font-size:17.5px;line-height:22px;border-radius:8px;padding:4px 9px;white-space:nowrap}}
 .row{{display:flex;align-items:center;gap:8px}}
 """
 
@@ -235,7 +238,7 @@ def lab(x, y, rows, color=INK):
     out = []
     for r in rows:
         if isinstance(r, tuple):
-            out.append(f"<div>{icon(r[0], 14, color, 2.4)}<span>{esc(r[1])}</span></div>")
+            out.append(f"<div>{icon(r[0], 17, color, 2.4)}<span>{esc(r[1])}</span></div>")
         else:
             out.append(f"<div>{esc(r)}</div>")
     return f'<div class="lab" style="left:{x}px;top:{y}px;color:{color}">{"".join(out)}</div>'
@@ -254,20 +257,25 @@ def words(title, caption=None, tcls="t", ccolor=None):
 # ---- 1. who does what -----------------------------------------------------------------------------------------
 
 def team():
-    H = 748
+    H = 808
     R = ROLE
     w = Wires()
     out = [head("Who does what",
                 "The dispatcher handles routine work and passes on to the master only what needs a decision.")]
 
     def big(x, y, role, pic, title, caption):
-        return box(x, y, 290, 120, badge(pic, 56, "rgba(255,255,255,.2)") + words(title, caption, "t"),
+        return box(x, y, 290, 180, badge(pic, 56, "rgba(255,255,255,.2)") + words(title, caption, "t"),
                    R[role]["strong"], color="#ffffff", style="font-size:22px")
 
     def side(x, y, role, pic, title, caption):
         inner = (badge(pic, 40, R[role]["strong"]) + f'<div class="t18" style="margin-top:9px">{esc(title)}</div>'
                  f'<div class="c" style="color:{R[role]["deep"]}">{esc(caption)}</div>')
-        return box(x, y, 210, 116, inner, R[role]["tint"], "tile stack")
+        return box(x, y, 185, 116, inner, R[role]["tint"], "tile stack")
+
+    def arrow_text(x, y, wd, h, rows):
+        return (f'<div style="left:{x}px;top:{y}px;width:{wd}px;height:{h}px;display:flex;align-items:center;'
+                'justify-content:center;text-align:center;color:#fff;font-size:17.5px;line-height:22px;'
+                f'font-weight:700">{"<br>".join(esc(r) for r in rows)}</div>')
 
     # the owner and the status page
     out.append(box(40, 124, 290, 84, badge("person", 48, R["owner"]["strong"])
@@ -282,40 +290,43 @@ def team():
     # the owner and the master
     w.line([(76, 208), (76, 296)], R["owner"]["strong"])
     out.append(lab(94, 250, ["goal, limits,", "approvals"]))
-    w.line([(196, 296), (196, 208)], R["master"]["strong"])
-    out.append(lab(214, 250, ["questions, new best", "scores, research results"]))
+    w.line([(216, 296), (216, 208)], R["master"]["strong"])
+    out.append(lab(234, 250, ["questions, new best", "scores, research results"]))
 
-    # the two large tiles and the point between them
+    # the two large tiles, and what goes between them: the master's requests one way, the bundled news the other
     out.append(big(40, 296, "master", "compass", "The master", "plans, decides, submits"))
-    out.append(big(550, 296, "dispatcher", "tray", "The dispatcher", "handles routine work"))
-    w.raw(f'<path d="M340,356 L378,312 L378,326 L530,326 Q540,326 540,336 L540,376 Q540,386 530,386 L378,386 '
-          f'L378,400 Z" fill="{INK}" stroke="{INK}" stroke-width="6" stroke-linejoin="round"/>')
-    out.append('<div style="left:380px;top:326px;width:158px;height:60px;display:flex;align-items:center;'
-               'justify-content:center;text-align:center;color:#fff;font-size:17px;line-height:21px;'
-               'font-weight:700">only what needs<br>a decision</div>')
+    out.append(big(550, 296, "dispatcher", "tray", "The dispatcher", "runs the routine, the jobs and most wake\u2011ups"))
+    blue = R["master"]["strong"]
+    w.raw(f'<path d="M540,342 L502,306 L502,316 L350,316 Q340,316 340,326 L340,358 Q340,368 350,368 L502,368 '
+          f'L502,378 Z" fill="{blue}" stroke="{blue}" stroke-width="6" stroke-linejoin="round"/>')
+    out.append(arrow_text(348, 316, 170, 52, ["what to run,", "in plain words"]))
+    w.raw(f'<path d="M340,429 L378,384 L378,392 L530,392 Q540,392 540,402 L540,456 Q540,466 530,466 L378,466 '
+          f'L378,474 Z" fill="{INK}" stroke="{INK}" stroke-width="6" stroke-linejoin="round"/>')
+    out.append(arrow_text(380, 392, 158, 74, ["only what needs", "a decision,", "in one bundle"]))
 
     # the dispatcher builds the status page
     w.line([(695, 296), (695, 208)], R["dispatcher"]["strong"])
     out.append(chip(695, 250, "builds", R["dispatcher"]["deep"]))
 
-    # around them
-    out.append(side(40, 516, "review", "magnifier", "Outside reviewers", "models from other vendors"))
-    out.append(side(335, 516, "work", "gear", "Workers and jobs", "one task each"))
-    out.append(side(630, 516, "tool", "clock", "Scheduled checks", "they only read"))
-    w.line([(76, 416), (76, 516)], R["review"]["strong"], tail=True)
-    out.append(lab(94, 466, [("down", "the plan for the day"), ("up", "findings")]))
-    w.line([(296, 416), (296, 466), (398, 466), (398, 516)], R["master"]["strong"])
-    out.append(chip(347, 466, "tasks", R["master"]["deep"]))
-    w.line([(482, 516), (482, 466), (584, 466), (584, 416)], R["work"]["strong"])
-    out.append(chip(533, 466, "results", R["work"]["deep"]))
-    w.line([(735, 516), (735, 416)], R["tool"]["strong"])
-    out.append(chip(735, 466, "news", R["tool"]["deep"]))
+    # around them: the reviewers are the master's readers; the jobs, the checks and the machines are the dispatcher's
+    out.append(side(40, 576, "review", "magnifier", "Outside reviewers", "from other vendors"))
+    out.append(side(245, 576, "work", "gear", "Jobs", "one task each"))
+    out.append(side(450, 576, "tool", "clock", "Scheduled checks", "they only read"))
+    out.append(side(655, 576, "calm", "server", "Fleet manager", "shared machines"))
+    w.line([(76, 476), (76, 576)], R["review"]["strong"], tail=True)
+    out.append(lab(94, 526, [("down", "the plan for the day"), ("up", "findings")]))
+    w.line([(570, 476), (570, 526), (337, 526), (337, 576)], R["work"]["strong"], tail=True)
+    out.append(chip(452, 526, "runs and results", R["work"]["deep"]))
+    w.line([(622, 576), (622, 476)], R["tool"]["strong"])
+    out.append(chip(622, 526, "news", R["tool"]["deep"]))
+    w.line([(760, 476), (760, 576)], R["calm"]["strong"], tail=True)
+    out.append(chip(760, 526, "machines", R["calm"]["deep"]))
 
     # Kaggle, under everything
-    out.append(box(40, 656, 800, 56,
+    out.append(box(40, 716, 800, 56,
                    f'<div style="flex:none;background:{R["kaggle"]["strong"]};color:#fff;border-radius:12px;'
                    f'padding:7px 18px;font-size:20px;line-height:24px;font-weight:700">Kaggle</div>'
-                   f'<div style="font-size:15px;line-height:20px;color:{R["kaggle"]["deep"]}">The checks only '
+                   f'<div style="font-size:17.5px;line-height:23px;color:{R["kaggle"]["deep"]}">The checks only '
                    f'read. Every change needs the owner\'s approval.</div>',
                    R["kaggle"]["tint"], style="padding:0 10px"))
     return "team.png", H, w.html(H) + "".join(out)
@@ -350,10 +361,10 @@ def hourly_check():
     # the quiet lane
     quiet = (icon("moon", 60, calm["strong"], 1.8)
              + '<div style="font-size:24px;line-height:30px;font-weight:700;margin-top:14px">Quiet hour</div>'
-             + f'<div style="font-size:16px;line-height:22px;margin-top:6px;color:{calm["deep"]}">'
+             + f'<div style="font-size:18px;line-height:24px;margin-top:6px;color:{calm["deep"]}">'
                'No agent is started.</div>'
              + f'<div style="margin-top:22px;background:#fff;color:{calm["deep"]};border-radius:999px;'
-               'padding:5px 14px;font-size:14px;line-height:18px;font-weight:700">most hours</div>')
+               'padding:5px 14px;font-size:17.5px;line-height:22px;font-weight:700">most hours</div>')
     out.append(box(40, 356, 290, 326, quiet, calm["tint"], "tile stack"))
 
     # the lane with something to do
@@ -367,7 +378,7 @@ def hourly_check():
         return box(370, y, 470, 68, inner, disp["tint"])
 
     out.append(lane(454, 3, "It handles routine items itself", None, badge("tray", 34, disp["strong"])))
-    out.append(lane(534, 4, "Only what needs a decision", "goes to the master, in one message",
+    out.append(lane(534, 4, "Only what needs a decision", "one message to the master",
                     tag("master", "master", "compass")))
     out.append(lane(614, 5, "The hour is marked done", None, badge("check", 34, disp["strong"])))
     return "hourly-check.png", H, w.html(H) + "".join(out)
@@ -402,16 +413,16 @@ def submit():
              "a third try of the same idea after two that decided nothing"]
     rows = "".join(
         f'<div style="display:flex;gap:10px;align-items:flex-start;margin-top:16px">{badge("cross", 26, bad["strong"])}'
-        f'<div style="font-size:14.5px;line-height:20px;color:{bad["deep"]};padding-top:3px">{esc(t)}</div></div>'
+        f'<div style="font-size:17.5px;line-height:23px;color:{bad["deep"]};padding-top:2px">{esc(t)}</div></div>'
         for t in items)
-    out.append(box(614, 124, 226, 304,
+    out.append(box(614, 124, 226, 338,
                    f'<div style="width:100%"><div class="t18" style="color:{bad["deep"]}">The tool refuses</div>'
                    f'{rows}</div>', bad["tint"], style="padding:0 18px"))
-    out.append(box(614, 438, 226, 236,
+    out.append(box(614, 472, 226, 202,
                    '<div><div style="font-size:18px;line-height:24px;font-weight:700">The only way to submit</div>'
-                   '<div style="font-size:14.5px;line-height:20px;margin-top:10px;opacity:.92">The wrapper '
+                   '<div style="font-size:17.5px;line-height:23px;margin-top:8px;opacity:.92">The wrapper '
                    'refuses a submission made any other way.</div>'
-                   '<div style="font-size:14.5px;line-height:20px;margin-top:10px;opacity:.92">The tool never '
+                   '<div style="font-size:17.5px;line-height:23px;margin-top:8px;opacity:.92">The tool never '
                    'retries by itself.</div></div>',
                    INK, color="#ffffff", style="padding:0 18px"))
     return "submit.png", H, w.html(H) + "".join(out)
@@ -436,7 +447,7 @@ def run_record():
 
     def note(x, y, wd, text, align="center"):
         return (f'<div style="left:{x}px;top:{y}px;width:{wd}px;transform:translateY(-50%);text-align:{align};'
-                f'font-size:14px;line-height:18px;color:{MUTED}">{lines(text)}</div>')
+                f'font-size:17.5px;line-height:22px;color:{MUTED}">{lines(text)}</div>')
 
     out.append(pill(60, 180, 306, "ready", "dot", tool["tint"], INK, tool["strong"]))
     w.line([(213, 224), (213, 252)], tool["strong"], width=6)
@@ -454,7 +465,7 @@ def run_record():
     out.append(note(218, 473, 148, "it did not run"))
     out.append(f'<div style="left:60px;top:498px;width:306px;height:2px;background:{BG}"></div>')
     out.append(pill(60, 516, 130, "cancelled", "minus", off["tint"], off["deep"], off["strong"]))
-    out.append(note(202, 538, 164, "the side exit, from ready,\nrunning or waiting", "left"))
+    out.append(note(202, 538, 164, "the side exit, from\nready, running\nor waiting", "left"))
 
     # right: the three questions
     cards = [("play", "Did it run?", "ran", [("true", None), ("false", None)]),
@@ -468,18 +479,18 @@ def run_record():
                    f'<div class="row" style="margin-top:8px">{vals}</div></div>'
                  + f'<div class="mono" style="align-self:flex-start;margin-top:14px;color:{MUTED};padding:0">'
                    f'{esc(field)}</div>')
-        out.append(box(410, 124 + i * 116, 430, 104, inner, "#ffffff"))
+        out.append(box(410, 124 + i * 106, 430, 96, inner, "#ffffff"))
 
     # the example
     def val(pic, color, text):
         return (f'<div class="mono" style="background:#fff;color:{INK};display:flex;align-items:center;gap:5px">'
-                f'{icon(pic, 14, color, 3)}{esc(text)}</div>')
+                f'{icon(pic, 17, color, 3)}{esc(text)}</div>')
 
-    example = ('<div style="width:100%"><div style="font-size:16px;line-height:21px;font-weight:700">It ran, its '
-               'check said no, so the next step is held.</div>'
-               f'<div class="row" style="margin-top:10px;gap:7px">{val("check", good["strong"], "ran: true")}'
+    example = ('<div style="width:100%"><div style="font-size:18px;line-height:23px;font-weight:700">It ran, its '
+               'check said no: next step held.</div>'
+               f'<div class="row" style="margin-top:10px;gap:7px;flex-wrap:wrap">{val("check", good["strong"], "ran: true")}'
                f'{val("cross", bad["strong"], "test: fail")}{val("pause", off["strong"], "launch: held")}</div></div>')
-    out.append(box(410, 472, 430, 108, example, INK, color="#ffffff"))
+    out.append(box(410, 442, 430, 138, example, INK, color="#ffffff"))
     return "run-record.png", H, w.html(H) + "".join(out)
 
 
@@ -492,16 +503,16 @@ def phases():
     out = [head("From the first hour to the final picks",
                 "What happens in each phase of a competition, and which steps are the owner's.")]
     rows = [
-        ("clock", "First hour", None, [("Private repo and basic files", False), ("Kaggle sign-in", False),
-                                       ("The owner accepts the rules", True)]),
+        ("clock", "First hour", None, [("Private repo and\nbasic files", False), ("Kaggle sign-in", False),
+                                       ("The owner accepts\nthe rules", True)]),
         ("book", "Day 0", None, [("The rules read and summarized", False),
                                  ("Data, leaderboard, forum and\npublic notebooks read", False)]),
         ("sprout", "Phase 0", "one day", [("A simple baseline of our own", False),
-                                          ("The best public notebook reproduced", False)]),
-        ("target", "Later phases", None, [("Each with a goal on the leaderboard", False),
-                                          ("A challenger from the first week", False)]),
+                                          ("The best public notebook\nreproduced", False)]),
+        ("target", "Later phases", None, [("Each with a goal on\nthe leaderboard", False),
+                                          ("A challenger from\nthe first week", False)]),
         ("sparkle", "Clean phase", None, [("When the owner calls for it", True),
-                                          ("The best result rebuilt from clean parts", False)]),
+                                          ("The best result rebuilt\nfrom clean parts", False)]),
         ("flag", "Deadline", None, [("The owner chooses the final picks", True)]),
     ]
     top, pitch, high = 124, 90, 76
@@ -514,13 +525,13 @@ def phases():
         for text, owners in points:
             if owners:
                 chips.append(f'<div style="display:flex;align-items:center;gap:7px;background:{own["tint"]};'
-                             f'color:{own["deep"]};border-radius:12px;padding:8px 12px;font-size:14px;'
-                             f'line-height:18px;font-weight:700;white-space:nowrap">'
+                             f'color:{own["deep"]};border-radius:12px;padding:8px 12px;font-size:17.5px;'
+                             f'line-height:22px;font-weight:700;white-space:nowrap">'
                              f'<div style="flex:none;display:flex">'
-                             f'{icon("person", 16, own["deep"], 2.4)}</div><span>{lines(text)}</span></div>')
+                             f'{icon("person", 19, own["deep"], 2.4)}</div><span>{lines(text)}</span></div>')
             else:
                 chips.append(f'<div style="background:{R["tool"]["tint"]};border-radius:12px;padding:8px 12px;'
-                             f'font-size:14px;line-height:18px;white-space:nowrap">{lines(text)}</div>')
+                             f'font-size:17.5px;line-height:22px;white-space:nowrap">{lines(text)}</div>')
         sub = f'<div class="c" style="color:{MUTED};margin-top:1px">{esc(note)}</div>' if note else ""
         inner = (f'<div style="flex:none;width:128px"><div class="t18">{esc(name)}</div>{sub}</div>'
                  f'<div class="row grow">{"".join(chips)}</div>')

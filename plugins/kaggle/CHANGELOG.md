@@ -3,6 +3,18 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.16.0: in a project with a dispatcher the autocode jobs and most wakes are the dispatcher's. It sets every
+  job, starts every run and gets every result; the master sets no job and starts no run, says in plain words what
+  to run, and gets the result in the dispatcher's next message. A job keeps the model and the cap of the master's
+  plan, and a new kind of job is the master's word. The dispatcher also sets, changes and cancels the wakes; the
+  master keeps its idle guard, its `stamp` and its own turns by the calendar, and asks in plain words for anything
+  else that is timed. With autocode 1.6.0 a busy job gets more runs at a time (`max_runs`) instead of a second
+  job under another name, and `kaggle_jobs.py` knows the field (job files, `show --tool`, `apply`, `backup`,
+  `list`). The `kaggle-dispatcher` skill has the sections The Jobs and The Wakes and hands both over in Setting
+  It Up; OD60 and OD62 say so; the `kaggle-reviews` skill and the playbook say who sets and starts a review job.
+  The README and its pictures show the dispatcher's part as it is now; the pictures are shown at 65% of the
+  page's width, and their smallest text is a quarter larger. A project with a dispatcher moves its jobs and
+  wakes once: `migrations/0.16.0.md`.
 - 0.15.0: the dispatcher bundles what it sends to the master: at most one message every
   `kaggle.dispatcher_bundle_minutes` minutes (default 5), with what is not urgent held in its notes and sent at a
   one-time `bundle` wake; a safety or budget issue, a lease, a lock or a running job about to be lost, and what

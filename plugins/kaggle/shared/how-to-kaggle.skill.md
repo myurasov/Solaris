@@ -3,7 +3,7 @@ name: how-to-kaggle
 triggers: ["kaggle competition", "compete on kaggle", "new kaggle competition", "kaggle playbook", "how to kaggle"]
 summary: Core of the playbook for competing on Kaggle with an autonomous agent team, read at a session's start and when a phase opens (after a compaction the card and context.md stand for it, and a section is opened when the step in hand needs it) - the first hour and the competition facts sheet, Kaggle access, the kinds of contest and their skills, compute, phases, the research that can close the gap to the goal, honest validation, daily submission discipline, agent organization, research, the base to stack changes on, a pitfalls log, and the settled decisions, each rule with the evidence behind it told as a generic example. The kind skills (kaggle-kind-*), kaggle-kernels (read before building a submission) and the tool skills hold the rest; Kaggle commands go through the kaggle-cli skill's gateway.
 ---
-_Rev. 35_
+_Rev. 36_
 
 # Skill: how-to-kaggle - Competing on Kaggle With an Autonomous Agent Team <!-- omit in toc -->
 
@@ -538,14 +538,16 @@ started and checked apart from the day's entries, and a stall has four answers, 
   compaction and reports to the owner follow the autocode plugin's `autocode.rule.md`, and a new session starts
   with its `autocode-start.skill.md`. No session clock runs, and no turn is owed by the hour.
 - **The dispatcher,** a second autocode agent beside the master, on Opus 5.5 at high effort with a short history
-  (the rule's OD60), takes the scheduled checks, the results of routine jobs and other agents' messages, settles
-  the routine, builds the status page and wakes the master only for an exception. Its whole brief is the
+  (the rule's OD60), takes the scheduled checks, the project's autocode jobs and other agents' messages, settles
+  the routine, builds the status page and wakes the master only for an exception. The jobs are its own: it sets
+  them, starts their runs and gets their results, and the master says in plain words what to run. So are the
+  wakes, apart from the master's idle guard, its `stamp` and its own turns by the calendar. Its whole brief is the
   `kaggle-dispatcher` skill.
 - **Run records:** each run of a job, a worker or a script has one, kept with `tools/kaggle_runs.py <slug>`. A
   worker never waits for a chat reply: its brief ends with `done` (did it run, did its check pass, may the next
   step launch), and it goes on with the next approved step. Its `check` prints only the exceptions, for a wake's
-  check. When ready work waits on a busy job, the master or the dispatcher sets a second job of the same kind
-  under another name; never two reviews of one build to get the better answer (the rule's OD62).
+  check. When ready work waits on a busy job, the agent that owns the jobs raises the job's `max_runs`, its
+  runs at a time (autocode 1.6.0); never two reviews of one build to get the better answer (the rule's OD62).
 - **Worker briefs** follow the subagents rule's task contract and ask for a "New ideas" block and a "for
   instructions.md" block. Each launch passes the model (below); a brief keeps each wait to about 270 seconds a
   call, hands longer waits to a background script, and never starts a command with `sleep`.
@@ -561,15 +563,15 @@ started and checked apart from the day's entries, and a stall has four answers, 
 - **Outside reviews are autocode jobs,** one per reviewer (`review-<name>`), each set directly on the
   reviewer's model, never on a cheaper model that starts it (the rule's OD56), and kept as files in
   `<pack>/jobs/` with `tools/kaggle_jobs.py`. The master's `plan-review` wake is its turn to write the day's
-  review package and to start one run of each job on it. OpenCode's config is the truth for model features,
-  verified with a real call, and autocode's figure for each run is the spend of record for the review. The
-  how-to is the `kaggle-reviews` skill. <!-- OD19 -->
+  review package; one run of each job is then started on it, by the dispatcher where the project has one.
+  OpenCode's config is the truth for model features, verified with a real call, and autocode's figure for each
+  run is the spend of record for the review. The how-to is the `kaggle-reviews` skill. <!-- OD19 -->
 - **Each worker runs on the model `kaggle.rule.md` sets for its kind of job,** passed on every launch, at the
   master's effort and never above it: the owner chooses that effort per session, no file fixes a level, and the
   master does not ask for another. A worker is an OpenCode subagent: it runs in the background and its result
   comes later, in a turn of its own, so launch it and go on with other work or end the turn, and never sleep or
   poll for it. Long work, or work that must outlive a restart, runs as an autocode job (the autocode rule,
-  Workers).
+  Workers), which the dispatcher sets and starts where the project has one.
 - **After a stretch on a fallback model** (the usual one refused or unavailable), keep the schedule and the outside
   reviews, and recheck that stretch's decisions when the usual model returns.
 - **Never idle:** each woken hour starts the next approved step on free compute, keeps leases alive, reads the

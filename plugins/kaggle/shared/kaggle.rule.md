@@ -1,4 +1,4 @@
-_Rev. 19_
+_Rev. 20_
 
 # Rule: Kaggle (Always-On) <!-- omit in toc -->
 
@@ -18,7 +18,8 @@ watched background jobs, workers, compaction and reports to the owner: this rule
 session clock runs, and no turn is owed by the hour: the hourly reads below run as the check of the `hourly` wake
 (`sh tools/kaggle_hourly_check.sh <slug>`, which runs `tools/kaggle_hourly.py <slug> --check`), so a quiet hour
 takes no turn. A woken hour ends with `tools/kaggle_hourly.py <slug> --close`. With a dispatcher (OD60) the
-`hourly` wake and its close are the dispatcher's, and the master keeps a `stamp` wake that never starts a turn.
+`hourly` wake and its close are the dispatcher's, like the project's jobs and most of its wakes, and the master
+keeps a `stamp` wake that never starts a turn.
 
 - **Gateway only.** Every Kaggle command runs through this plugin's `tools/kaggle.py`, started from
   the project root or task folder - never a bare `kaggle`, `pip install kaggle`, or
@@ -148,22 +149,29 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   fixes the level. <!-- C6 -->
 - The dispatcher (owner, 2026-12-19). Each project runs a second autocode agent beside the master, the
   dispatcher, on Opus 5.5 at high effort with a short history; its agent ID is the pack's `"kaggle.dispatcher"`.
-  It takes the scheduled checks, the results of routine jobs and other agents' messages, settles the routine
-  and builds the status page. It wakes the master only for an exception: a safety or budget issue, a decision
-  that blocks the next experiment, a verified result (a negative one too), or what it cannot settle. Its messages to the master are bundled and
-  compact: at most one every `kaggle.dispatcher_bundle_minutes` minutes (default 5), an urgent one at once, in
-  the master's terms, with run IDs, hosts and commands left in the run records. It speaks for the project to
-  the fleet or host manager. The owner
-  writes to the master directly. A worker never waits for a chat reply: it saves its result in its run record
-  and goes on with the next approved step. The dispatcher decides no research question, sends no entry and
-  takes nothing this rule reserves for the owner. It takes no new spending decision and raises no limit: it
-  works inside the owner's limits and the plan the master approved, and a second job of the same kind for ready
-  work that waits on a busy job (OD62) is inside that plan. The how-to is the `kaggle-dispatcher` skill.
-  <!-- OD60 -->
-- A second job of the same kind (owner, 2026-12-19: "allow competing agents to do that on their own initiative
-  if needed"). When ready work waits on a job that is busy, the master or the dispatcher sets a second job of
-  the same kind (the same prompt and model under another name) on its own initiative. Never two reviews of one
-  build to get the better answer. <!-- OD62 -->
+  It takes the scheduled checks, the project's autocode jobs, its wakes and other agents' messages, settles the
+  routine and builds the status page. The jobs are the dispatcher's (owner, 2026-12-19: "they should be created
+  and owned by dispatcher"): it sets every job, starts every run and gets every result, and the master, which
+  sets no job and starts no run, says in plain words what to run. The wakes are the dispatcher's too (owner,
+  2026-12-19: "majority of the wakes should be owned and managed by dispatcher"): it sets, changes and cancels
+  them, and the master keeps only its idle guard, its `stamp` and its own turns by the calendar (the day's
+  entries after Kaggle's reset, the daily plan, the plan review, a deadline). The dispatcher wakes the master
+  only for an exception: a safety or budget issue, a decision that blocks the next experiment, a verified
+  result (a negative one too), or what it cannot settle. Its messages to the master are bundled and compact: at
+  most one every `kaggle.dispatcher_bundle_minutes` minutes (default 5), an urgent one at once, in the master's
+  terms, with run IDs, hosts and commands left in the run records. It speaks for the project to the fleet or
+  host manager. The owner writes to the master directly. A worker never waits for a chat reply: it saves its
+  result in its run record and goes on with the next approved step. The dispatcher decides no research
+  question, sends no entry and takes nothing this rule reserves for the owner. It takes no new spending
+  decision and raises no limit: it works inside the owner's limits and the plan the master approved, a job
+  keeps the model and the cap of that plan, and more runs of a job at a time for ready work that waits (OD62)
+  are inside it. The how-to is the `kaggle-dispatcher` skill. <!-- OD60 -->
+- Several runs of one job (owner, 2026-12-19: "allow competing agents to do that on their own initiative if
+  needed"). When ready work waits on a job that is busy, the agent that owns the jobs (the dispatcher; the
+  master in a project without one) raises the job's `max_runs`, how many of its runs may work at the same time
+  (autocode 1.6.0), on its own initiative; on an older server it sets a second job of the same kind under
+  another name. Runs of one job share its folder: each run's text names the files that are its own. Never two
+  reviews of one build to get the better answer. <!-- OD62 -->
 - Run browsers headless by default, and close every browser you start. <!-- OD09 -->
 - Track spend (AI, cloud GPUs, other paid services) and show it with each status (the status page, the hour's
   block): autocode counts the session's own AI spend, its subagents and jobs included, and each cost it does

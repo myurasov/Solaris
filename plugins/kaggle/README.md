@@ -33,20 +33,33 @@ decisions.
 
 ## How the Team Works
 
-<p align="center"><img src="docs/team.png" alt="Who does what: the owner, the master and the dispatcher, with workers, reviewers, scheduled checks, the status page and Kaggle around them; the dispatcher passes on to the master only what needs a decision." width="50%"></p>
+<p align="center"><img src="docs/team.png" alt="Who does what: the owner, the master and the dispatcher, with outside reviewers, jobs, scheduled checks, the fleet manager, the status page and Kaggle around them; the master tells the dispatcher what to run, and the dispatcher passes on to the master only what needs a decision, in one bundle." width="65%"></p>
 
 The master and the dispatcher are agents of the `autocode` plugin, which starts them on a schedule or when a
-message arrives. The dispatcher is optional: without one the master does both jobs. The dispatcher passes on to
-the master only what needs it: a safety or budget problem, a decision that holds up the next experiment, a
-confirmed result, or something it cannot handle. The master writes to the owner for three things only: a
-question it may not decide itself, a new best public score, and a confirmed research result.
+message arrives. The master plans, decides and submits. The dispatcher is optional: without one the master does
+both parts. With one, the dispatcher handles the routine:
+
+- **It passes on to the master only what needs it:** a safety or budget problem, a decision that holds up the
+  next experiment, a confirmed result, or something it cannot handle.
+- **It bundles what it passes on:** the master gets at most one message every five minutes, unless the project
+  sets another interval. The message is short and in plain terms, and an urgent matter goes at once.
+- **It runs the jobs:** it creates the project's autocode jobs, starts their runs and receives their results,
+  and the master tells it in plain words what to run. A busy job may have several runs at once.
+- **It keeps most of the wake-ups:** whatever checks on something or times something is the dispatcher's, and
+  the master keeps only its own turns by the calendar.
+- **It speaks for the project to the fleet manager,** where shared machines have one: it asks for machines,
+  and takes and gives back what the project holds.
+
+The master writes to the owner for three things only: a question it may not decide itself, a new best public
+score, and a confirmed research result.
 
 ## A Day in a Competition
 
 The team runs on a few scheduled wake-ups: one every hour; one after Kaggle's daily reset, when the day's
 submissions become available; one before it, to plan the next day; one in the owner's morning, for an outside
-review of the plan; and one for each deadline. In between, workers and jobs run experiments on the machines the
-project was given. No machine sits idle without a written reason, and a problem holds up only the work that
+review of the plan; and one for each deadline. The hourly one is the dispatcher's, where there is one; the
+others are the master's own turns. In between, workers and jobs run experiments on the machines the project was
+given. No machine sits idle without a written reason, and a problem holds up only the work that
 depends on it.
 
 ### The Hourly Check
@@ -56,7 +69,7 @@ anything: the leaderboard, the public notebooks, the forum, our submissions, the
 agents' models, the spending against each limit, the research lines and the run records. It marks with `FLAG`
 what needs a decision.
 
-<p align="center"><img src="docs/hourly-check.png" alt="The hourly check in five steps: a script checks every hour, a quiet hour starts no agent, and otherwise the dispatcher handles routine items and sends the master only what needs a decision." width="50%"></p>
+<p align="center"><img src="docs/hourly-check.png" alt="The hourly check in five steps: a script checks every hour, a quiet hour starts no agent, and otherwise the dispatcher handles routine items and sends the master only what needs a decision." width="65%"></p>
 
 A flag that has not changed, and news that can wait, are held back. If the check itself cannot run, the agent
 is started anyway, so a broken tool never looks like a quiet hour.
@@ -67,7 +80,7 @@ Every entry answers a question whose answer changes a decision: the daily allowa
 A submission cannot be taken back, so it goes through a few checks first, and the wrapper refuses a submission
 made any other way.
 
-<p align="center"><img src="docs/submit.png" alt="Submitting an entry in seven steps, with who acts at each, and what the submit tool refuses." width="50%"></p>
+<p align="center"><img src="docs/submit.png" alt="Submitting an entry in seven steps, with who acts at each, and what the submit tool refuses." width="65%"></p>
 
 The submit tool refuses an entry whose record does not say what it is for, a news check that is old or not
 confirmed, and a third try of the same idea after two that decided nothing. It never retries by itself.
@@ -94,7 +107,7 @@ progress, a named obstacle with its fix and date, or a recorded decision to stop
 Every run of a job, a worker or a script has a **run record**, a small file kept with `kaggle_runs.py`. A
 worker never waits for a reply: it writes its result into the record and goes on with the next approved step.
 
-<p align="center"><img src="docs/run-record.png" alt="A run record: the life of a run from ready to done, failed or cancelled, and the three questions a finished record answers." width="50%"></p>
+<p align="center"><img src="docs/run-record.png" alt="A run record: the life of a run from ready to done, failed or cancelled, and the three questions a finished record answers." width="65%"></p>
 
 A finished record answers three questions, kept separate on purpose:
 
@@ -110,7 +123,7 @@ deadline or has sat ready too long: the dispatcher acts on it.
 
 ## The Phases of a Competition
 
-<p align="center"><img src="docs/phases.png" alt="The six phases of a competition, from the first hour to the final picks, with the owner's steps marked." width="50%"></p>
+<p align="center"><img src="docs/phases.png" alt="The six phases of a competition, from the first hour to the final picks, with the owner's steps marked." width="65%"></p>
 
 ## Tools
 
@@ -129,7 +142,7 @@ All in `shared/tools/`. None needs an install of its own: the wrapper installs K
 | `kaggle_hourly.py`, `kaggle_hourly_check.sh` | The hourly check and its close, and the small script the hourly wake-up calls. |
 | `kaggle_runs.py` | Run records: creates and lists them, and reports the ones that need attention. |
 | `kaggle_status.py` | Builds the status page from the status file and live figures. |
-| `kaggle_jobs.py` | Keeps the project's autocode jobs as files, and creates one from a template. |
+| `kaggle_jobs.py` | Keeps the project's autocode jobs as files, with how many runs of each may work at once, and creates one from a template. |
 | `kaggle_scout.py` | Lists the open competitions, with a first look at one. |
 | `kaggle_output.py` | Fetches named files from a very large notebook output. |
 
@@ -145,7 +158,7 @@ The instruction files the agents read.
 | [`kaggle-kernels`](shared/kaggle-kernels.skill.md) | Before building a submission. |
 | [`kaggle-cli`](shared/kaggle-cli.skill.md) | For any Kaggle command: the wrapper and sign-in. |
 | [`kaggle-checks`](shared/kaggle-checks.skill.md) | Around a submission and every hour, and for the status page. |
-| [`kaggle-dispatcher`](shared/kaggle-dispatcher.skill.md) | For the dispatcher and the run records. |
+| [`kaggle-dispatcher`](shared/kaggle-dispatcher.skill.md) | For the dispatcher (its jobs, wake-ups and messages) and the run records. |
 | [`kaggle-leaderboard`](shared/kaggle-leaderboard.skill.md) | To follow the leaderboard and the notebooks' scores. |
 | [`kaggle-discussions`](shared/kaggle-discussions.skill.md) | To watch the forum. |
 | [`kaggle-sharing`](shared/kaggle-sharing.skill.md) | Before a notebook run: reserving the account's sessions. |
@@ -193,8 +206,9 @@ The whole list is in `kaggle.rule.md`.
 ## Install and Requirements
 
 - **The plugin needs** `python3`, `uv` and the `autocode` plugin (OpenCode 2.3.0 or later, connected to an
-  autocode server). Optional plugins are `reporting` (the status page as a PDF), `resource-sharing` (shared
-  machines), `nvidia-brev` (cloud GPUs) and `browserctl` (forum pages the client cannot list).
+  autocode server; several runs of one job at once need autocode 1.6.0 or later). Optional plugins are
+  `reporting` (the status page as a PDF), `resource-sharing` (shared machines), `nvidia-brev` (cloud GPUs) and
+  `browserctl` (forum pages the client cannot list).
 - **For a new competition,** use `create-project` with the type `kaggle:competition`
   ([`competition.project.md`](competition.project.md)).
 - **For an existing project,** say "install plugin kaggle to `<project>`" (a copy) or "link plugin kaggle to

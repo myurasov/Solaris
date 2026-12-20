@@ -1,4 +1,4 @@
-# rev. 2
+# rev. 3
 
 """kaggle_jobs: the project's autocode jobs, kept as files in the pack.
 
@@ -22,8 +22,11 @@ A job file, <pack>/jobs/<file>.json, holds one definition with the fields of aut
      fire-only>", "to": "<who gets the results>", "description": "<what it does>", "timeout": "<1h>",
      "run_usd": <the most a run may spend>, "keep_session": <true to keep each run's session>}
 
-and, when the job runs as an OpenCode agent of its own, "opencode_agent". A field whose name starts with _ is a
-note and is ignored. Text in {{BRACES}} is a placeholder of a template: a file that still has one is never applied.
+and, when the job runs as an OpenCode agent of its own, "opencode_agent"; and "max_runs", how many of the job's
+runs may work at the same time (a whole number; left out, one; autocode 1.6.0 or later). A job set again without
+"max_runs" has one run at a time again, so the file is where the number is kept. A field whose name starts with
+_ is a note and is ignored. Text in {{BRACES}} is a placeholder of a template: a file that still has one is never
+applied.
 
 list    compares each file with the server's job of the same name (a file whose name has no colon also matches
         the one job of this project that ends with :<name>, as an agent's own jobs are named <agent ID>:<name>):
@@ -37,11 +40,13 @@ backup  writes the server's definition of each job named, or with no name of eve
         temp file, then a rename).
 apply   sets each file named (by file name, or by the job's name) on the server with `autocode job set NAME
         --host ... --model ... [--variant ...] --prompt ... --trigger ... [--to ...] [--description ...]
-        [--timeout ...] [--run-usd ...] [--keep-session] [--agent ...]`, then reads the job back and compares.
+        [--timeout ...] [--run-usd ...] [--keep-session] [--agent ...] [--max-runs ...]`, then reads the job back and
+        compares.
         This changes the server: it is the owner's step.
 show    prints the file's definition. With --tool it prints, as one JSON object, the arguments of the agent's
         own call `autocode_me action=job_set` (job: the name's part after the last colon; the server names the
-        job <agent ID>:<job>; empty fields are left out; run_usd is required there).
+        job <agent ID>:<job>; empty fields are left out; run_usd is required there; max_runs is named when it
+        is more than one).
 new     writes <pack>/jobs/NAME.json from a template of the plugin (the jobs/ folder beside tools/: plan-review,
         an outside review as a job on the reviewer's own model), with each {{KEY}} replaced by --set KEY=VALUE
         (KEY= sets it empty). Filled in when not set, where the template has the placeholder: {{PROJECT_DIR}}
@@ -80,7 +85,7 @@ EXIT_FAILED, EXIT_USAGE, EXIT_OWNER = 1, 2, 3
 FIELDS = ("name", "host", "model", "variant", "prompt", "trigger", "to", "description", "timeout", "run_usd",
           "keep_session")
 REQUIRED = ("name", "host", "model", "prompt", "trigger")
-OPTIONAL = ("opencode_agent",)
+OPTIONAL = ("opencode_agent", "max_runs")
 COMPARED = tuple(f for f in FIELDS + OPTIONAL if f != "name")
 FILE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 JOB_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
@@ -197,6 +202,20 @@ def number(v):
     return int(n) if n == int(n) else n
 
 
+def runs(v):
+    """A job's runs at a time ("max_runs") as a whole number; None where none is named. What is no whole number is
+    given back as it is, for checked to refuse."""
+    if blank(v):
+        return None
+    if isinstance(v, bool):
+        return v
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return v
+    return int(n) if n == int(n) else v
+
+
 def definition(job):
     """A job as a job file holds it: the fields in order, empty ones as "", the cap as a number."""
     out = {}
@@ -210,6 +229,11 @@ def definition(job):
         elif f == "opencode_agent":
             v = v if not blank(v) else job.get("agent")
             if blank(v):
+                continue
+        elif f == "max_runs":
+            # one run at a time is the server's default: it is left out, as a file that names none leaves it out
+            v = runs(v)
+            if v is None or (v == 1 and not isinstance(v, bool)):
                 continue
         elif blank(v):
             v = ""
@@ -448,6 +472,10 @@ def checked(stem, job, path):
     if left:
         raise Stop(EXIT_USAGE, f"{path} still has placeholders: "
                    + "; ".join(f"{{{{{k}}}}} ({', '.join(v)})" for k, v in sorted(left.items())))
+    n = runs(job.get("max_runs"))
+    if n is not None and (isinstance(n, bool) or not isinstance(n, int) or n < 1):
+        raise Stop(EXIT_USAGE, f"{path}: max_runs is how many runs may work at the same time, a whole number of 1 "
+                   f"or more: {job.get('max_runs')!r}")
     return job
 
 
@@ -466,6 +494,8 @@ def set_args(job):
         args.append("--keep-session")
     if not blank(job.get("opencode_agent")):
         args += ["--agent", job["opencode_agent"]]
+    if runs(job.get("max_runs")) not in (None, 1):
+        args += ["--max-runs", str(runs(job["max_runs"]))]
     return args
 
 
@@ -516,6 +546,8 @@ def cmd_show(a, root, pack):
             call[f] = job[f]
     if job.get("keep_session"):
         call["keep_session"] = True
+    if runs(job.get("max_runs")) not in (None, 1):
+        call["max_runs"] = runs(job["max_runs"])
     print(f"{NAME}: the arguments of autocode_me for {pack.name}/jobs/{stem}.json; the server names the job "
           f"<your agent ID>:{call['job']}, and the owner may have to approve it", file=sys.stderr)
     print(json.dumps(call, indent=1, ensure_ascii=False))

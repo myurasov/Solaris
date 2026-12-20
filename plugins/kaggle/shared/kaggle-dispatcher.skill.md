@@ -3,12 +3,14 @@ name: kaggle-dispatcher
 triggers: ["dispatcher", "run record", "kaggle_runs", "stamp wake"]
 summary: The dispatcher of a Kaggle project, a second autocode agent beside the master - its whole brief, the run records of kaggle_runs.py, and how the master sets it up and tests it once.
 ---
-_Rev. 3_
+_Rev. 4_
 
 # Skill: kaggle-dispatcher - The Dispatcher and the Run Records <!-- omit in toc -->
 
 - [What the Dispatcher Is](#what-the-dispatcher-is)
 - [What It Takes Over](#what-it-takes-over)
+- [The Jobs](#the-jobs)
+- [The Wakes](#the-wakes)
 - [What Reaches the Master](#what-reaches-the-master)
 - [What It Never Does](#what-it-never-does)
 - [Run Records](#run-records)
@@ -37,9 +39,10 @@ autocode, and the master's from the stamp.
    asks.
 2. **The `runs` wake.** It brings the output of `kaggle_runs.py <slug> check`: settle or escalate each
    exception, then `ack` it.
-3. **A routine job's result, or another agent's message** about hosts, leases and schedules: read `check`, go
-   on as in 2, and answer the agent.
-4. **The fleet or host manager.** The dispatcher is the project's voice to it: it asks for machines and
+3. **The project's jobs** (The Jobs): it sets them, starts their runs and gets their results. At a result:
+   write it into the run's record, read `check`, and go on as in 2.
+4. **Another agent's message** about hosts, leases and schedules: settle it and answer the agent.
+5. **The fleet or host manager.** The dispatcher is the project's voice to it: it asks for machines and
    leases, takes and releases claims and locks, answers a request to yield, and keeps the record of what the
    project holds. To the master goes only what needs its judgement, such as which research line gives way.
 
@@ -52,9 +55,60 @@ host that went away) started again once.
 
 **What it may start by itself:** the next approved step that a run record names: a record `done` with `launch:
 allowed` and `needs: none` whose `next` says what to run, or a `ready` record with `owner: dispatcher`. It
-runs on hardware the project already has (the rule's OD58). When the job it needs is busy, the dispatcher sets
-a second job of the same kind under another name (the rule's OD62). A step that does not say how to run it
-goes to the master.
+runs on hardware the project already has (the rule's OD58). When the job it needs is busy, the dispatcher
+raises the job's runs at a time (The Jobs; the rule's OD62). A step that does not say how to run it goes to the
+master.
+
+## The Jobs
+
+The project's autocode jobs are the dispatcher's (the rule's OD60). A job's name starts with the ID of the
+agent that set it, its runs count for that agent, and a run's result comes to the agent that started it: a job
+of the master's would wake the master with every result.
+
+- **It sets every job** (`autocode_me action=job_set`), from the job's file in `<pack>/jobs/` (`python3
+  <tools>/kaggle_jobs.py show <name> --tool` prints the arguments), and keeps that file for each job it sets.
+  The master sets no job.
+- **It starts every run** (`autocode_me action=run job=<name> text=...`), each with its run record, and gets
+  every result: it writes the result into the record and settles it as What Reaches the Master says. The
+  master starts no run.
+- **The master asks in plain words:** the research line, the step, its input and the test that says pass or
+  fail, in a message to the dispatcher or in a `ready` run record with `owner: dispatcher`. The dispatcher
+  picks the job and the machine. A brief of more than a few lines is a file, and the message names its path.
+- **What the master gets back** comes in the dispatcher's next message: the result with its number against
+  its reference and the path of its evidence, a failure the dispatcher could not settle, a decision needed.
+  The full text of a review or of a research job stays in its file.
+- **Models and caps.** A job runs on the model the rule sets for its kind (Models by job) and keeps the
+  `run_usd` of the master's plan. A new kind of job, another model or a higher cap is the master's word; the
+  dispatcher then sets it.
+- **Several runs of one job** (autocode 1.6.0; the rule's OD62). A job's `max_runs` is how many of its runs
+  may work at the same time, one unless set. When ready work waits on a busy job, the dispatcher sets the job
+  again with a higher `max_runs` and starts the run: its own call, no question to the master. The number is
+  kept in the job's file, since a job set again without it has one run at a time again. Each run is its own:
+  its session, its time limit, its `run_usd`, its result and its run record. The runs share the job's folder,
+  so each run's text names the files that are its own, its record and its output folder among them. At the
+  limit a start is refused and names the runs that work; nothing is queued, so the record stays `ready` and
+  the `runs` wake brings it up again. A run is known by its result notice and its record, never by the form of
+  its ID. On an older server, which refuses the field, a second job of the same kind under another name does
+  the same.
+- **Spend.** The runs are in the dispatcher's figure with autocode, since the jobs are its own. The hourly
+  `spend` line names the master's figure and the dispatcher's, and checks the budget against their sum.
+
+## The Wakes
+
+The project's wakes are the dispatcher's too (the rule's OD60): it sets, changes and cancels them. Every wake
+of the master's loads the master's long history, and most wakes only look at something.
+
+- **The master keeps** its idle guard (`guard`, the autocode plugin's), its `stamp`, and its own turns by the
+  calendar: the day's entries after Kaggle's reset, the daily plan, the plan review, a deadline. It sets no
+  other wake.
+- **Everything else is the dispatcher's:** whatever looks at something or times something. A run's expected
+  end, a checkpoint, a pace or a connection check, a spend figure, a survey or a clean-up that is due.
+- **Cheapest first.** A deadline of a run goes into its run record (`--deadline`), which the `runs` wake
+  reads. A wake gets a check where a script can decide, so it costs no turn while nothing needs a hand. Only
+  what needs reading by an agent is a plain wake.
+- **The master asks in plain words:** "look at the long run at 20:30 and tell me if it is under 0.38". The
+  dispatcher sets the wake for itself, looks at that time, and passes on only what needs the master. What the
+  master asked to be woken for goes at once, not in the next bundle.
 
 ## What Reaches the Master
 
@@ -91,7 +145,7 @@ is in the run records and on the status page.
 - It decides no research question: what to try, what to stop, which result counts.
 - It sends no entry and makes no pick: no submit, no kernel push, no other write to Kaggle.
 - It takes no new spending decision and raises no limit: it works inside the owner's limits and the plan the
-  master approved. A second job under OD62 is inside that plan.
+  master approved. More runs of a job at a time under OD62 are inside that plan.
 - It takes nothing the rule or the pack reserves for the owner, and asks the owner nothing: that goes to the
   master.
 
@@ -178,14 +232,18 @@ The master does this once; nothing here needs the owner's hand.
      master cancels its own;
    - run watching: the dispatcher sets a wake `runs` (`every 10m`) whose check is `python3
      <pack>/plugins/kaggle/tools/kaggle_runs.py <slug> check`, which costs no turn while there is no exception;
-   - the master's other routine wakes that need no research judgement (spend and status cadence checks,
-     connection and pace checks of runs): cancelled at the master and set by the dispatcher, or replaced by
-     run records with a deadline;
-   - routine jobs: a run comes back to the agent that started it, so the dispatcher starts the routine runs (a
-     run that the master starts still comes back to the master, whatever the job's `to` says), and a scheduled
-     job's `to` is set to the dispatcher (changing a job asks the owner again where the owner approves jobs).
+   - every other wake of the master's that looks at something or times something (The Wakes): cancelled at the
+     master and set by the dispatcher, with a check where a script can decide, or replaced by a run record with
+     a deadline;
+   - the jobs (The Jobs): autocode cannot hand a job to another agent, so each is set again. The master writes
+     the definition of each job it owns into `<pack>/jobs/`, one file each (name, model, variant, prompt,
+     trigger, host, timeout, `run_usd`); the dispatcher sets each under its own ID with the same fields (where
+     the owner approves jobs, each asks the owner again); and the master deletes its own (`autocode_me
+     action=job_delete`) once the dispatcher has its copy and no run of the master's is in flight. A run in
+     flight ends and reports to the master, which records it. A scheduled job goes first, so that it never
+     runs twice.
 6. **The master keeps** the owner's turns, the daily plan and its review, every research decision, every entry
-   and pick, and one cheap wake `stamp` (`every 30m`) whose check is `python3
+   and pick, the few wakes The Wakes names, and among them one cheap wake `stamp` (`every 30m`) whose check is `python3
    <pack>/plugins/kaggle/tools/kaggle_hourly.py <slug> --stamp`: it always exits 1, so it never starts a turn,
    and it leaves the master's model, effort and spend where the dispatcher's hourly pass reads them.
 7. **The other agents.** The dispatcher tells the other agents the project deals with (a fleet or host
@@ -195,12 +253,12 @@ The master does this once; nothing here needs the owner's hand.
    (`agent.compact_at`) is the owner's, for one agent or for every dispatcher at once (`autocode settings set
    agent.compact_at <tokens> --match '*:dispatcher'`); the dispatcher sets no limit of its own.
 9. **Two agents in one folder share its files:** autocode keeps their sessions apart, not their work. The
-   dispatcher writes only the run records, its own notes file, the hourly receipts, its messages and the built
-   status page. It never edits the plan, the status JSON, the code, an entry or the pack's instructions; when
-   one of those needs a change it tells the master.
+   dispatcher writes only the run records, the job files in `<pack>/jobs/`, its own notes file, the hourly
+   receipts, its messages and the built status page. It never edits the plan, the status JSON, the code, an
+   entry or the pack's instructions; when one of those needs a change it tells the master.
 
 ## Without a Dispatcher
 
 A project with no `"kaggle.dispatcher"` in its settings has none, as after a failed test (Setting It Up, 3):
-its master holds the `hourly` wake and the routine as before, and may use `kaggle_runs.py <slug> check` as the
-check of a wake of its own.
+its master holds the `hourly` wake, the jobs and the routine as before, and may use `kaggle_runs.py <slug>
+check` as the check of a wake of its own.

@@ -3,7 +3,7 @@ name: kaggle-reviews
 triggers: ["outside review", "plan review", "daily review", "review package", "reviewer pool", "cross-family review", "review job", "strategy review", "bounded review", "question our rules", "kaggle_jobs"]
 summary: Outside reviews for a Kaggle team - the daily plan review (a package written for an outsider, with the research block and three fixed questions on it, a pool of reviewers from other model families, the master weighing the union of findings), each reviewer an autocode job set directly on its own model so that autocode counts and caps its cost, review jobs kept as pack files with kaggle_jobs.py, what bounds a review (its checks and its end fixed before it starts, one review of the frozen candidate, a review before each entry only on the owner's word), what guards a reviewer that works inside the project, and the strategy review that questions the team's own rules and ends in one table for the owner.
 ---
-_Rev. 5_
+_Rev. 6_
 
 # Skill: kaggle-reviews - Outside Reviews and the Strategy Review <!-- omit in toc -->
 
@@ -55,6 +55,13 @@ the package.
 - A **run** reads the package and writes `review-<name>.md` into the package folder. Its one result line, the
   verdict and the file's path, comes back to the master with the run's cost. The master then weighs the
   findings.
+
+**With a dispatcher** (the rule's OD60) the review jobs are the dispatcher's, like every job of the project.
+The master writes the package and tells the dispatcher its folder; the dispatcher starts one run of each
+reviewer's job, makes the check after each run, and passes on each verdict with the path of its file in its
+next message. The master reads the reviews and weighs the findings. Below, where this skill says that the
+master sets a job, starts a run, gets its result or checks a run, that is the dispatcher's in such a project,
+and the runs' cost is in the dispatcher's spend.
 
 **The package** is a folder the master prepares, `__out/review/<MMDD>-plan-review/` say:
 
@@ -109,16 +116,17 @@ each finding write what changed, or why not, in `actions.md` beside the reviews,
 register what was taken in the plan; then act. A finding outside the fixed checks is taken only as Bounded
 says. A verdict is advice: the master decides, and says why.
 
-**Cost.** Autocode counts each review as a run of the master's job: the result notice says what the run cost,
+**Cost.** Autocode counts each review as a run of the job, for the agent that set it: the result notice says
+what the run cost,
 and `autocode_me action=status` lists the day's runs with their costs. That figure is the spend of record for
-the review, and it is part of the master's spend of the day. The job's `run_usd` caps one review: a run past
+the review, and it is part of that agent's spend of the day. The job's `run_usd` caps one review: a run past
 its cap is stopped and counts as failed. No line goes to the cost ledger `<pack>/.memory/spend.jsonl` for a
 review any more. The rule's OD56 forbids a review job on a cheap model that only starts the reviewer from its
 shell: autocode would count the starter and miss the reviewer, and the job's cap would bind the starter alone.
 
 ## The Review Job
 
-Each reviewer of the pool is one autocode job of the master's, `review-<name>`, made from the plugin's
+Each reviewer of the pool is one autocode job of the project's, `review-<name>`, made from the plugin's
 template `plan-review` (below). Its model and variant are the reviewer's.
 
 **What a run does.** The run's session is the reviewer. Its prompt tells it that it is not part of the team
@@ -136,9 +144,9 @@ autocode_me action=run job=review-<name> text="package: __out/review/<MMDD>-plan
 ```
 
 The result comes to the master as a notice, with the run's cost: no turn waits for it. The reviewers of a pool
-run at the same time, each as a run of its own job. A job has one run at a time, so a second package for the
-same reviewer waits until its run has ended, or goes to a second job of the same kind under another name (the
-rule's OD62: for another package, never for a second review of the same build).
+run at the same time, each as a run of its own job. A job has one run at a time unless its `max_runs` says
+more (autocode 1.6.0), so a second package for the same reviewer waits until its run has ended, or the job's
+`max_runs` is raised (the rule's OD62: for another package, never for a second review of the same build).
 
 **A one-off review** (a research note before it drives a decision; a pick before it is sent, when the owner
 asks for it) uses the same jobs: write a package folder for that question, then start a run of each reviewer
@@ -179,14 +187,15 @@ saved copy and a lost job can be set again. Run the tool from the project root:
 |---|---|
 | `kaggle_jobs.py list` | The pack's files against the server's jobs: same, differs (the fields), pack only, server only. |
 | `kaggle_jobs.py new <name> --template plan-review --set KEY=VALUE ...` | A job file from the plugin's template. |
-| `kaggle_jobs.py show <name> --tool` | The arguments of the master's own `autocode_me action=job_set` call. |
+| `kaggle_jobs.py show <name> --tool` | The arguments of the agent's own `autocode_me action=job_set` call. |
 | `kaggle_jobs.py backup [<name> ...]` | Writes the server's definitions into `<pack>/jobs/`. The owner's CLI. |
 | `kaggle_jobs.py apply <name> ...` | Sets the files' definitions on the server. The owner's CLI. |
 
 A script in an agent's shell can call only `autocode me`, `fire me` and `send`. So `backup` and `apply` stop
-there (exit 3): the owner runs them in a terminal. The master sets a job of its own with the `autocode_me`
-tool, from `show --tool`; the owner may have to approve it. Before any change to a job, have its current
-definition in the pack: ask the owner for a `backup`, or check `list`.
+there (exit 3): the owner runs them in a terminal. The agent that owns the jobs (the dispatcher; the master in
+a project without one) sets a job with the `autocode_me` tool, from `show --tool`; the owner may have to
+approve it. Before any change to a job, have its current definition in the pack: ask the owner for a `backup`,
+or check `list`.
 
 **The daily plan-review job**, one per reviewer of the pool, made from the template `plan-review`:
 
@@ -208,10 +217,10 @@ definition in the pack: ask the owner for a `backup`, or check `list`.
      pool's.
    - Then set `run_usd` in the file above what one review of that model costs (the template has 5; the result
      notice of each run says its cost).
-3. Set the job: the master with `autocode_me action=job_set`, from `kaggle_jobs.py show review-<name> --tool`,
-   or the owner with `kaggle_jobs.py apply review-<name>`, which needs `host` filled in in the file. Then
-   check that the job's model is the reviewer's and its trigger `fire-only`: `autocode_me action=jobs` for the
-   master, `kaggle_jobs.py list` with the owner's CLI.
+3. Set the job: the agent that owns the jobs with `autocode_me action=job_set`, from `kaggle_jobs.py show
+   review-<name> --tool`, or the owner with `kaggle_jobs.py apply review-<name>`, which needs `host` filled in in the file. Then
+   check that the job's model is the reviewer's and its trigger `fire-only`: `autocode_me action=jobs` for that
+   agent, `kaggle_jobs.py list` with the owner's CLI.
 4. Each morning the `plan-review` wake brings the master's turn: write the package, then start one run of each
    review job (above). When the results are in, check each run and weigh the union of the findings.
 

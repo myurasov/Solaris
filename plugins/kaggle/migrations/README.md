@@ -19,4 +19,6 @@ runs, and what the retired runner `kaggle_review.py` left removed); `0.13.0.md` 
 card's objective line, the daily plan wake's close, and the smaller reload after a compaction); `0.14.0.md` (the
 dispatcher, a second autocode agent that takes the master's routine wakes, set up with one test; the master's
 `stamp` wake; run records kept with `kaggle_runs.py`; the status JSON's `research.lines`; the status page built
-at most every `kaggle.status_min_hours` hours; the card's new lines and its size limit; limits per provider).
+at most every `kaggle.status_min_hours` hours; the card's new lines and its size limit; limits per provider);
+`0.16.0.md` (the project's jobs set again under the dispatcher, which starts their runs and gets their results;
+the wakes handed to the dispatcher; several runs of one job at a time with `max_runs`).

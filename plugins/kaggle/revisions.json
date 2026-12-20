@@ -3,17 +3,9 @@
   "schema_version": 1,
   "files": {
     "shared/how-to-kaggle.skill.md": {
-      "rev": 35,
-      "hash": "a8168c20fcf9cc603676623e2bf09ea49b755b7b258e4e023d13d04095ff485e",
+      "rev": 36,
+      "hash": "fc9487f48b051cb08ce424f2b24203746951e516bb1f3174b91eb7240aa3ac02",
       "history": [
-        {
-          "rev": 25,
-          "hash": "47e8caeaa658100958b6ad6ccd53a14c25640134c6e6abde80af9badf6b251e0"
-        },
-        {
-          "rev": 27,
-          "hash": "7848349f6c53bb5fad6c3bd85fb93a37a34a81d6cdafddb6cb36c3faca12867c"
-        },
         {
           "rev": 28,
           "hash": "fc20a324d5144f0609d23250832ecfac4470098863730f81b2e405beca847be1"
@@ -45,12 +37,20 @@
         {
           "rev": 35,
           "hash": "a8168c20fcf9cc603676623e2bf09ea49b755b7b258e4e023d13d04095ff485e"
+        },
+        {
+          "rev": 36,
+          "hash": "b6683efe61907bef9126e3421bfa09124dbd1d7750c639a9c47e98ed3ad86277"
+        },
+        {
+          "rev": 36,
+          "hash": "fc9487f48b051cb08ce424f2b24203746951e516bb1f3174b91eb7240aa3ac02"
         }
       ]
     },
     "shared/jobs/plan-review.json": {
-      "rev": 2,
-      "hash": "0f1b47174a1336a08f5c26296221206d750b2435635423d24f258a432b29553b",
+      "rev": 3,
+      "hash": "052cc7e227852bfaf9a60738b1511e5c1f15427379cb4c88f90ca516a96963a3",
       "history": [
         {
           "rev": 1,
@@ -59,6 +59,10 @@
         {
           "rev": 2,
           "hash": "0f1b47174a1336a08f5c26296221206d750b2435635423d24f258a432b29553b"
+        },
+        {
+          "rev": 3,
+          "hash": "052cc7e227852bfaf9a60738b1511e5c1f15427379cb4c88f90ca516a96963a3"
         }
       ]
     },
@@ -345,8 +349,8 @@
       ]
     },
     "shared/kaggle-dispatcher.skill.md": {
-      "rev": 3,
-      "hash": "8f19f299f875baa70008653496d01370537265b8c16df4027a3f3cb502b3f1a7",
+      "rev": 4,
+      "hash": "6bd2b2ef6c52ddd70a2d2b5d9e77205a5f0c457a9f0c6ede6889c9cea63e2b4c",
       "history": [
         {
           "rev": 1,
@@ -359,6 +363,14 @@
         {
           "rev": 3,
           "hash": "8f19f299f875baa70008653496d01370537265b8c16df4027a3f3cb502b3f1a7"
+        },
+        {
+          "rev": 4,
+          "hash": "f94484f8797540a28fc5c1b75de1714c4c837a3ddb1ae862cc40e20852c9f7a7"
+        },
+        {
+          "rev": 4,
+          "hash": "6bd2b2ef6c52ddd70a2d2b5d9e77205a5f0c457a9f0c6ede6889c9cea63e2b4c"
         }
       ]
     },
@@ -463,8 +475,8 @@
       ]
     },
     "shared/kaggle-reviews.skill.md": {
-      "rev": 5,
-      "hash": "0ff77e56363023a72ec52a076253d9a4146425e60ac9543b246bf92c7f22e0f0",
+      "rev": 6,
+      "hash": "0cf039862c289fe13c324ad6ad863796cd9da0fd49087d2b97470a437dcae221",
       "history": [
         {
           "rev": 1,
@@ -485,6 +497,14 @@
         {
           "rev": 5,
           "hash": "0ff77e56363023a72ec52a076253d9a4146425e60ac9543b246bf92c7f22e0f0"
+        },
+        {
+          "rev": 6,
+          "hash": "dd1339409eccddefdbe4da5243c609feb720e0e195468b355ef41db56d97005c"
+        },
+        {
+          "rev": 6,
+          "hash": "0cf039862c289fe13c324ad6ad863796cd9da0fd49087d2b97470a437dcae221"
         }
       ]
     },
@@ -529,17 +549,9 @@
       ]
     },
     "shared/kaggle.rule.md": {
-      "rev": 19,
-      "hash": "405b5e67a1bad086ed7430aef096f7b5a8b373db7e9a8e2ca95b7173cd701fd6",
+      "rev": 20,
+      "hash": "ed8236b40e0d325b54f61ca05f48b6a3053b394d03e498676dbdde98b1593066",
       "history": [
-        {
-          "rev": 9,
-          "hash": "666c02d8cb6e5a18d223f0159172c3dff0ef385ec3780e6996c9bc6c3116053d"
-        },
-        {
-          "rev": 11,
-          "hash": "23907f326b574666ab2424ba337395b45a1867d382837709bf6d748f26dd1f68"
-        },
         {
           "rev": 12,
           "hash": "17e9e5f7d1a3711a4afd39cfb3089aacf0eb8d3fcbcc489ccb530129c5834c90"
@@ -571,6 +583,14 @@
         {
           "rev": 19,
           "hash": "405b5e67a1bad086ed7430aef096f7b5a8b373db7e9a8e2ca95b7173cd701fd6"
+        },
+        {
+          "rev": 20,
+          "hash": "0e7347a82717cbdc64201f4ab1b6216b04d6cd5af0c76640942d0b54d09d86ee"
+        },
+        {
+          "rev": 20,
+          "hash": "ed8236b40e0d325b54f61ca05f48b6a3053b394d03e498676dbdde98b1593066"
         }
       ]
     },
@@ -717,8 +737,8 @@
       ]
     },
     "shared/tools/kaggle_jobs.py": {
-      "rev": 2,
-      "hash": "a1d43d2811b5d44e4010a3cbee2a76606fc7d0ba801069d2d197473c4b466df9",
+      "rev": 3,
+      "hash": "d2183e2d78a8ee4270622f0995515756bce53dfc7d4e08a69f73113cd32ccc14",
       "history": [
         {
           "rev": 1,
@@ -727,6 +747,10 @@
         {
           "rev": 2,
           "hash": "a1d43d2811b5d44e4010a3cbee2a76606fc7d0ba801069d2d197473c4b466df9"
+        },
+        {
+          "rev": 3,
+          "hash": "d2183e2d78a8ee4270622f0995515756bce53dfc7d4e08a69f73113cd32ccc14"
         }
       ]
     },
