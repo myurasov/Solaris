@@ -6,6 +6,7 @@
   - [The Hourly Check](#the-hourly-check)
   - [Submitting an Entry](#submitting-an-entry)
   - [The Status Page](#the-status-page)
+  - [The Live Dashboard](#the-live-dashboard)
 - [Research and Run Records](#research-and-run-records)
 - [The Phases of a Competition](#the-phases-of-a-competition)
 - [Tools](#tools)
@@ -49,6 +50,8 @@ both parts. With one, the dispatcher handles the routine:
   the master keeps only its own turns by the calendar.
 - **It speaks for the project to the fleet manager,** where shared machines have one: it asks for machines,
   and takes and gives back what the project holds.
+- **It takes the owner's orders within its part,** such as one about the jobs or the dashboard: it logs the
+  owner's words, acts and tells the master.
 
 The master writes to the owner for three things only: a question it may not decide itself, a new best public
 score, and a confirmed research result.
@@ -92,6 +95,13 @@ date. It opens with the research lines (last result, next result and when) and w
 come our progress and the top teams' on the leaderboard, the plan, the spending, the machines and the open
 questions. It is rebuilt at most every six hours, unless the project sets another interval.
 
+### The Live Dashboard
+
+`kaggle_dash.py <slug> --watch` shows what is going on as one screen of text in a terminal: each research line
+with its ID, the runs at work on it, what is verified so far, what it waits on, and when its next real answer
+is due. It is drawn from the status file and the run records alone, with no model call, and it redraws when
+one of them changes.
+
 ## Research and Run Records
 
 Today's best entry and the research that can close the gap to the goal are planned separately. From the first
@@ -106,6 +116,8 @@ progress, a named obstacle with its fix and date, or a recorded decision to stop
 
 Every run of a job, a worker or a script has a **run record**, a small file kept with `kaggle_runs.py`. A
 worker never waits for a reply: it writes its result into the record and goes on with the next approved step.
+The record also says who ran it, on which model, when it really started, and when its first real measurement
+came.
 
 <p align="center"><img src="docs/run-record.png" alt="A run record: the life of a run from ready to done, failed or cancelled, and the three questions a finished record answers." width="65%"></p>
 
@@ -142,6 +154,7 @@ All in `shared/tools/`. None needs an install of its own: the wrapper installs K
 | `kaggle_hourly.py`, `kaggle_hourly_check.sh` | The hourly check and its close, and the small script the hourly wake-up calls. |
 | `kaggle_runs.py` | Run records: creates and lists them, and reports the ones that need attention. |
 | `kaggle_status.py` | Builds the status page from the status file and live figures. |
+| `kaggle_dash.py` | Draws the live dashboard in a terminal from the status file and the run records. |
 | `kaggle_jobs.py` | Keeps the project's autocode jobs as files, with how many runs of each may work at once, and creates one from a template. |
 | `kaggle_scout.py` | Lists the open competitions, with a first look at one. |
 | `kaggle_output.py` | Fetches named files from a very large notebook output. |
@@ -176,6 +189,8 @@ A project's settings, all optional: `<pack>/.memory/config.json`, with `<pack>/d
 | `kaggle.master_effort`, `kaggle.dispatcher_effort` | none | The effort each agent is expected to run at. |
 | `kaggle.allowed_models` | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-*` | The models an agent may run on without a flag. |
 | `kaggle.review.pool` | none | The outside reviewers and their models. |
+| `kaggle.job_models` | none | The model each job is expected to run on; a run on another is flagged. |
+| `kaggle.dash_size` | the terminal's | The live dashboard's width and height, such as `150x100`. |
 | `kaggle.inbox_research` | true | Confirmed research results are sent to the owner. |
 | `kaggle.status_min_hours` | 6 | The least hours between two builds of the status page. |
 | `kaggle.status_plan_days` | 3 | How many days of plan items the page lists in full. |

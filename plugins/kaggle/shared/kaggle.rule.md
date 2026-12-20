@@ -1,4 +1,4 @@
-_Rev. 20_
+_Rev. 21_
 
 # Rule: Kaggle (Always-On) <!-- omit in toc -->
 
@@ -134,7 +134,9 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   jobs (builds, bring-up, cleanup, file edits) on Sonnet 5.5; read-only mechanical sweeps may use Haiku.
   Newest and strongest variant first, cost only breaks ties. The owner may name another model for a session or
   a job (a master on another model, say): that word, logged in `directions.md`, wins, and the model goes into
-  `"kaggle.allowed_models"`, so that the hourly pass does not flag it. Pass the model on every launch, by its
+  `"kaggle.allowed_models"`, so that the hourly pass does not flag it; a job's model goes into
+  `"kaggle.job_models"` (job name to model), and the hourly pass flags a job whose run of today ran on another.
+  Pass the model on every launch, by its
   full ID through the endpoint the owner chose for it (where a hub offers one model through several clouds,
   never switch between them yourself), and check the model that actually ran; the playbook's cross-family
   review adds another vendor's model. <!-- OD07 -->
@@ -160,7 +162,8 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   result (a negative one too), or what it cannot settle. Its messages to the master are bundled and compact: at
   most one every `kaggle.dispatcher_bundle_minutes` minutes (default 5), an urgent one at once, in the master's
   terms, with run IDs, hosts and commands left in the run records. It speaks for the project to the fleet or
-  host manager. The owner writes to the master directly. A worker never waits for a chat reply: it saves its
+  host manager. The owner writes to the master, and may give the dispatcher an order inside its part: the
+  dispatcher logs his words, acts and tells the master. A worker never waits for a chat reply: it saves its
   result in its run record and goes on with the next approved step. The dispatcher decides no research
   question, sends no entry and takes nothing this rule reserves for the owner. It takes no new spending
   decision and raises no limit: it works inside the owner's limits and the plan the master approved, a job

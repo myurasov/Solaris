@@ -1,4 +1,4 @@
-# rev. 1
+# rev. 2
 
 """kaggle_runs: one record per run, and the runs that need somebody.
 
@@ -26,12 +26,19 @@ A record's fields
   owner            who works on it: a job's name, a worker, "dispatcher", "master"
   where            the machine (optional)
   input            the version of what it runs on: a build name and hash, a checkpoint (optional)
+  run              the autocode run that does it: the agent ID of the job's run; empty when the work is not a
+                   job's run
+  model, effort    the model and the effort the run works on (optional)
   state            ready (it may start and nobody started it), running, waiting (on what waits_on names), done
                    (the command ran to its end), failed (it did not), cancelled. The first three are open
+  phase            what an open run is doing now, in one word: building, running, testing, review, fixing and
+                   fixed are the known ones, and any other text on one line is kept (optional). done and cancel
+                   empty it
   waits_on         what it waits on and who owns that; required while waiting
-  ready_at, started_at, first_result_at, ended_at, updated_at
-                   stamped by the tool: when the run was recorded, first started, gave its first result, ended,
-                   and when the record last changed
+  ready_at, started_at, first_result_at, first_measured_at, ended_at, updated_at
+                   stamped by the tool: when the run was recorded, first started, gave its first result, gave
+                   its first result with --measured (the first real measurement), ended, and when the record
+                   last changed
   deadline         when its result is due: a time, or a date (through that day, UTC) (optional)
   ran              true, false or null: did the command run to its end
   test             pass, fail, none or null: did its own check pass (none: it has no check)
@@ -42,6 +49,8 @@ A record's fields
   needs            none, master or owner: who must decide before next
   measured         true when result is a real measurement of its research line: a number on real data or a real
                    scorer; not a build, a smoke test or a check on made-up data
+  once             true when the run uses up something that cannot be used again: a sealed data split, fresh
+                   starts, a submission slot. Default false
   seen_at          when an exception of this record was handled (ack)
 
 "Did it run", "did its check pass" and "may the next step start" are three fields on purpose: a command that
@@ -51,50 +60,72 @@ ended well with a check that said no is ran true, test fail, launch held. Times 
 Commands (each prints one line; every write stamps updated_at)
 
   new ID --what TEXT --owner TEXT [--line TEXT] [--where TEXT] [--input TEXT] [--deadline TIME]
-         [--state ready|running]
+         [--state ready|running] [--phase TEXT] [--once]
       A new record: ready, or running with --state running. Stamps ready_at, and started_at when running. An ID
       that is taken is refused: a new run gets a new ID. TIME is an ISO time (2026-12-20T18:00:00Z; no zone
-      means UTC), an ISO date (2026-12-20: through that day, UTC) or a span from now (45m, 6h, 2d).
+      means UTC), an ISO date (2026-12-20: through that day, UTC) or a span from now (45m, 6h, 2d). --once
+      marks a run that uses up what it runs on.
           kaggle_runs.py <slug> new train-v7 --what "Train v7 on the full set" --owner worker-2 \\
               --line "wider net" --where gpu-box --input "build v7 3f9c2a1" --deadline 6h
-  start ID [--where TEXT]
-      running; stamps started_at the first time. A waiting run goes on, and its waits_on is emptied.
-          kaggle_runs.py <slug> start train-v7 --where gpu-box
+  start ID [--where TEXT] [--run TEXT] [--model TEXT] [--effort TEXT] [--phase TEXT]
+      running; stamps started_at the first time, and sets what is given. A waiting run goes on, and its
+      waits_on is emptied. Called by a job's run of autocode, it also records who runs it: when --run is not
+      given and the record has no run yet, run, model and effort are filled from `autocode me --json` (the
+      agent's id, model and effort; a job's run is an agent whose description starts with "run of job"), and
+      what is given wins over that. This is best effort: outside an autocode session (no AUTOCODE_SESSION in
+      the environment), in a session that is no job's run, or when the command fails or does not answer in 5
+      seconds, nothing is said and the fields stay as they are. KAGGLE_RUNS_AUTOCODE names another command to
+      run in place of `autocode` (the tests; a .py file runs under this Python); the value off skips the call.
+          kaggle_runs.py <slug> start train-v7 --where gpu-box --phase building
   wait ID --on TEXT
       waiting, with what it waits on and who owns that.
           kaggle_runs.py <slug> wait train-v7 --on "the GPU that eval-v6 holds (worker-1)"
   result ID TEXT [--evidence PATH] [--measured]
-      A result while the run goes on; stamps first_result_at the first time. The state stays.
+      A result while the run goes on; stamps first_result_at the first time, and first_measured_at the first
+      time it comes with --measured. The state stays.
           kaggle_runs.py <slug> result train-v7 "epoch 3: 0.812 on the holdout, base 0.800" --measured
   done ID --ran yes|no --test pass|fail|none --launch allowed|held|n/a [--result TEXT] [--evidence PATH]
           [--next TEXT] [--needs none|master|owner] [--measured]
-      The end: done when it ran, else failed; stamps ended_at, and first_result_at when this result is the
-      first. A worker's brief ends with this command. It is taken in any state, so a result is never lost; on
-      a record that is done or failed it corrects the three answers and keeps ended_at.
+      The end: done when it ran, else failed; stamps ended_at, first_result_at when this result is the first,
+      and first_measured_at when --measured comes for the first time; the phase is emptied. A worker's brief
+      ends with this command. It is taken in any state, so a result is never lost; on a record that is done or
+      failed it corrects the three answers and keeps ended_at.
           kaggle_runs.py <slug> done train-v7 --ran yes --test fail --launch held \\
               --result "0.795 on the holdout, base 0.800: no gain" --evidence runs/v7/eval.json \\
               --next "drop the wider net" --needs master --measured
   cancel ID --why TEXT
-      cancelled; stamps ended_at. The reason goes into result as "cancelled: TEXT", after a result that is there.
+      cancelled; stamps ended_at, and the phase is emptied. The reason goes into result as "cancelled: TEXT",
+      after a result that is there.
           kaggle_runs.py <slug> cancel train-v7 --why "v8 replaces it"
   set ID KEY=VALUE ...
-      Change fields: what, line, owner, where, input, waits_on, result, evidence, next (text; KEY= empties
-      it), deadline (a TIME as for new; deadline= removes it), test, launch, needs (their values), measured
-      (yes or no). The state, ran and the times are not set here: the commands above stamp them. All the pairs
-      are checked before anything is written.
-          kaggle_runs.py <slug> set train-v7 deadline=2d next="train v8" needs=none
+      Change fields: what, line, owner, where, input, run, model, effort, phase, waits_on, result, evidence,
+      next (text; KEY= empties it), deadline (a TIME as for new; deadline= removes it), test, launch, needs
+      (their values), measured, once (yes or no). The state, ran and the times are not set here: the commands
+      above stamp them. All the pairs are checked before anything is written.
+          kaggle_runs.py <slug> set train-v7 deadline=2d next="train v8" needs=none phase=testing
+  show ID [--json]
+      The record as a short receipt, for a reader who decides on it. The first line is the record's path from
+      the project root. Then one line, "name: value", for each of these that has a value: what, line, owner,
+      where, input, ran by (the run, "model M", "effort E"), state (with "phase P" and "waits on W"), the times
+      by their names (recorded, started, first result, first real measurement, ended), answers ("ran yes, test
+      fail, launch held"), result, evidence, next, needs (master or owner), once ("yes: it uses up what it runs
+      on"). Nothing is cut and nothing is written. --json prints the record as the file has it, with its id
+      and its state as the tool reads it; a field the file does not have is not added.
+          kaggle_runs.py <slug> show train-v7
   list [--all] [--json]
       The open records as a table: id, line, owner, where, state, since (how long it has been in its state:
       ready from ready_at, running from started_at, waiting from its last change, an ended one from ended_at),
       due (the deadline, UTC, with "passed" on an open record), and what it waits on or, when it does not wait,
       its next step. Running first, then waiting, then ready, the longest first. --all adds the newest 50 that
-      ended. A file that is no record is named under the table. The last line is the two clocks, as medians
+      ended. A file that is no record is named under the table. The last line is the three clocks, as medians
       over the runs of the last 7 days: "ready to start: median 4 min (12 runs); start to first result: median
-      38 min (9 runs)", or "no clocks yet". Ready to start counts the runs that started in those days after a
-      time as ready (a run recorded as running from its first second had no wait to count); start to first
-      result counts those whose first result came in those days. --json prints one document: {"at", "runs":
-      [the records shown], "bad": [{"id", "why"}], "clocks": {"ready_to_start": {"median_minutes", "runs"} or
-      null, "start_to_first_result": the same}}.
+      38 min (9 runs); start to first real measurement: median 52 min (3 runs)", or "no clocks yet". Ready to
+      start counts the runs that started in those days after a time as ready (a run recorded as running from
+      its first second had no wait to count); start to first result counts those whose first result came in
+      those days, and start to first real measurement those whose first_measured_at did: a first technical
+      check and a first real measurement are two clocks. --json prints one document: {"at", "runs": [the
+      records shown], "bad": [{"id", "why"}], "clocks": {"ready_to_start": {"median_minutes", "runs"} or null,
+      "start_to_first_result": the same, "start_to_first_measurement": the same}}.
   check [--ready-minutes N]
       Prints the exceptions, one line each, and exits 0. With none it prints one line that says so and exits 1.
       As a wake's check: exit 0 starts a turn with those lines, exit 1 starts none.
@@ -115,7 +146,8 @@ records do.
 
   1  failed, or done with test fail or launch held:
        "ID failed: RESULT; next: NEXT", "ID ran and its check said no: RESULT; next: NEXT", "ID is done and its
-       next step is held: RESULT; next: NEXT"
+       next step is held: RESULT; next: NEXT". A record with once true that failed, or is done with test fail,
+       ends the text with "; it used up what it ran on: reconcile before any second try"
   2  done or failed with needs master or owner:
        "ID is done and waits for a decision of the master: NEXT" (or "ID failed and waits ...")
   3  done with measured true: "ID brought a result: RESULT" (a verified result reaches the master)
@@ -156,6 +188,7 @@ import json
 import os
 import re
 import statistics
+import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
@@ -186,16 +219,29 @@ STATES = OPEN + ENDED
 TESTS = ("pass", "fail", "none")
 LAUNCHES = ("allowed", "held", "n/a")
 NEEDS = ("none", "master", "owner")
-TEXT_FIELDS = ("what", "line", "owner", "where", "input", "waits_on", "result", "evidence", "next")
+TEXT_FIELDS = ("what", "line", "owner", "where", "input", "run", "model", "effort", "phase", "waits_on", "result",
+               "evidence", "next")
 # a record's fields, in the order they are written
-FIELDS = ("id", "what", "line", "owner", "where", "input", "state", "waits_on", "ready_at", "started_at",
-          "first_result_at", "ended_at", "updated_at", "deadline", "ran", "test", "launch", "result", "evidence",
-          "next", "needs", "measured", "seen_at")
+FIELDS = ("id", "what", "line", "owner", "where", "input", "run", "model", "effort", "state", "phase", "waits_on",
+          "ready_at", "started_at", "first_result_at", "first_measured_at", "ended_at", "updated_at", "deadline",
+          "ran", "test", "launch", "result", "evidence", "next", "needs", "measured", "once", "seen_at")
 # what a field holds until something sets it; the fields not named here hold null
-DEFAULTS = {**{k: "" for k in TEXT_FIELDS}, "needs": "none", "measured": False}
+DEFAULTS = {**{k: "" for k in TEXT_FIELDS}, "needs": "none", "measured": False, "once": False}
 # what `set` takes besides the text fields, and what it leaves to the commands
-SET_FIELDS = TEXT_FIELDS + ("deadline", "test", "launch", "needs", "measured")
-STAMPED = ("id", "state", "ran", "ready_at", "started_at", "first_result_at", "ended_at", "updated_at", "seen_at")
+SET_FIELDS = TEXT_FIELDS + ("deadline", "test", "launch", "needs", "measured", "once")
+STAMPED = ("id", "state", "ran", "ready_at", "started_at", "first_result_at", "first_measured_at", "ended_at",
+           "updated_at", "seen_at")
+# the times of a record as `show` names them
+TIMES = (("recorded", "ready_at"), ("started", "started_at"), ("first result", "first_result_at"),
+         ("first real measurement", "first_measured_at"), ("ended", "ended_at"))
+# the three clocks of `list`: its name on the line, its key in --json
+CLOCKS = (("ready to start", "ready_to_start"), ("start to first result", "start_to_first_result"),
+          ("start to first real measurement", "start_to_first_measurement"))
+# what a record with once true says after a run that failed or whose check said no
+USED_UP = "; it used up what it ran on: reconcile before any second try"
+# `start` in a job's run asks autocode who runs it: `autocode me --json`, with this time limit. AUTOCODE_ENV names
+# another command to run in its place ("off": none); a job's run is an agent described as "run of job <job>"
+AUTOCODE_ENV, AUTOCODE_SECONDS, RUN_PREFIX = "KAGGLE_RUNS_AUTOCODE", 5, "run of job "
 # a record ready for longer than this many minutes is an exception, unless the pack or --ready-minutes says other
 READY_MINUTES = 30
 READY_KEY = "kaggle.run_ready_minutes"
@@ -534,6 +580,28 @@ def ended(rec, hint):
         raise Stop(EXIT_USAGE, f"{rec['id']} is {rec['state']}: {hint}")
 
 
+def job_agent(root):
+    """Who runs this session when it is an autocode job's run: {"run", "model", "effort"} as `autocode me --json`
+    names the agent (its id, model and effort; those it names), else {}. Best effort, and silent: {} outside an
+    autocode session, for a session that is no job's run, without the command, when it fails or takes too long."""
+    cmd = os.environ.get(AUTOCODE_ENV) or "autocode"
+    if cmd == "off" or not os.environ.get("AUTOCODE_SESSION"):
+        return {}
+    argv = ([sys.executable, cmd] if cmd.endswith(".py") else [cmd]) + ["me", "--json"]
+    try:
+        p = subprocess.run(argv, cwd=str(root), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace", timeout=AUTOCODE_SECONDS)
+        # the report is one JSON object, after any notice
+        doc = json.loads(p.stdout[p.stdout.find("{"):p.stdout.rfind("}") + 1]) if p.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    agent = doc.get("agent") if isinstance(doc, dict) and doc.get("registered") else None
+    if not isinstance(agent, dict) or not str(agent.get("description") or "").startswith(RUN_PREFIX):
+        return {}
+    who = {key: text_of(agent.get(name)) for key, name in (("run", "id"), ("model", "model"), ("effort", "effort"))}
+    return {k: v for k, v in who.items() if v} if who["run"] else {}
+
+
 # ---- exceptions
 
 def acked_at(rec):
@@ -552,12 +620,13 @@ def record_exceptions(rec, now, limit):
     rid, state = rec["id"], rec["state"]
     result = one_line(rec.get("result")) or "no result recorded"
     step = one_line(rec.get("next"), 160) or "none recorded"
+    used = USED_UP if rec.get("once") is True else ""
     out = []
     if seen is None:
         if state == "failed":
-            out.append(f"{rid} failed: {result}; next: {step}")
+            out.append(f"{rid} failed: {result}; next: {step}{used}")
         elif state == "done" and rec.get("test") == "fail":
-            out.append(f"{rid} ran and its check said no: {result}; next: {step}")
+            out.append(f"{rid} ran and its check said no: {result}; next: {step}{used}")
         elif state == "done" and rec.get("launch") == "held":
             out.append(f"{rid} is done and its next step is held: {result}; next: {step}")
         if state in ("done", "failed") and rec.get("needs") in ("master", "owner"):
@@ -626,8 +695,9 @@ def cmd_new(a, folder, now, _root):
         rec[key] = text_of(getattr(a, key))
         if not rec[key]:
             raise Stop(EXIT_USAGE, f"--{key} is empty")
-    for key in ("line", "where", "input"):
+    for key in ("line", "where", "input", "phase"):
         rec[key] = text_of(getattr(a, key))
+    rec["once"] = a.once
     if a.deadline is not None:
         rec["deadline"] = deadline_value(a.deadline, now)
     if a.state == "running":
@@ -641,15 +711,24 @@ def cmd_new(a, folder, now, _root):
     return 0
 
 
-def cmd_start(a, folder, now, _root):
+def cmd_start(a, folder, now, root):
+    rid = run_id(a.id)
+    given = {k: text_of(getattr(a, k)) for k in ("where", "run", "model", "effort", "phase")
+             if getattr(a, k) is not None}
+    # autocode is asked before the lock is taken: its answer can take seconds
+    before = read_record(folder, rid)
+    asks = "run" not in given and before.get("state") not in ENDED and not text_of(before.get("run"))
+    who = job_agent(root) if asks else {}
+
     def edit(rec):
         ended(rec, "a run that ended stays ended; a new run gets a new record")
         rec["state"], rec["waits_on"] = "running", ""
         rec["started_at"] = rec.get("started_at") or iso(now)
-        if a.where is not None:
-            rec["where"] = text_of(a.where)
+        if not text_of(rec.get("run")):
+            rec.update(who)
+        rec.update(given)
 
-    rec, changed = change(folder, run_id(a.id), now, edit)
+    rec, changed = change(folder, rid, now, edit)
     print(f"{rec['id']}: running since {rec['started_at']}" + ("" if changed else " (as it was)"))
     return 0
 
@@ -676,6 +755,7 @@ def take_result(rec, a, now, text):
         rec["evidence"] = text_of(a.evidence)
     if a.measured:
         rec["measured"] = True
+        rec["first_measured_at"] = rec.get("first_measured_at") or iso(now)
     if text and not rec.get("first_result_at"):
         rec["first_result_at"] = iso(now)
 
@@ -701,6 +781,8 @@ def cmd_done(a, folder, now, _root):
             rec["ended_at"] = iso(now)
         rec["state"], rec["ran"] = ("done", True) if a.ran == "yes" else ("failed", False)
         rec["test"], rec["launch"], rec["waits_on"] = a.test, a.launch, ""
+        if rec.get("phase"):
+            rec["phase"] = ""
         take_result(rec, a, now, text_of(a.result))
         if a.next is not None:
             rec["next"] = text_of(a.next)
@@ -723,6 +805,8 @@ def cmd_cancel(a, folder, now, _root):
     def edit(rec):
         ended(rec, "it ended already")
         rec["state"], rec["waits_on"], rec["ended_at"] = "cancelled", "", iso(now)
+        if rec.get("phase"):
+            rec["phase"] = ""
         rec["result"] = "; ".join(x for x in (text_of(rec.get("result")), f"cancelled: {why}") if x)
 
     rec, _changed = change(folder, run_id(a.id), now, edit)
@@ -739,9 +823,9 @@ def set_value(key, value, now):
     v = text_of(value)
     if key == "deadline":
         return deadline_value(v, now) if v else None
-    if key == "measured":
+    if key in ("measured", "once"):
         if v.lower() not in ("yes", "no", "true", "false"):
-            raise Stop(EXIT_USAGE, f"measured is yes or no, not {v!r}")
+            raise Stop(EXIT_USAGE, f"{key} is yes or no, not {v!r}")
         return v.lower() in ("yes", "true")
     choices = {"test": TESTS, "launch": LAUNCHES, "needs": NEEDS}.get(key)
     if choices and v not in choices:
@@ -769,6 +853,37 @@ def cmd_set(a, folder, now, _root):
     return 0
 
 
+def cmd_show(a, folder, _now, root):
+    rid = run_id(a.id)
+    rec = read_record(folder, rid)
+    if a.json:
+        print(json.dumps(rec, indent=1, ensure_ascii=False))
+        return 0
+
+    def text(key, name=""):
+        # a field on one line, after its name when it is given one; a field with no value gives nothing
+        v = text_of(rec.get(key))
+        return f"{name} {v}" if name and v else v
+
+    def joined(*parts):
+        return ", ".join(p for p in parts if p)
+
+    ran = "ran yes" if rec.get("ran") is True else "ran no" if rec.get("ran") is False else ""
+    lines = [(k, text(k)) for k in ("what", "line", "owner", "where", "input")]
+    lines.append(("ran by", joined(text("run"), text("model", "model"), text("effort", "effort"))))
+    lines.append(("state", joined(text("state"), text("phase", "phase"), text("waits_on", "waits on"))))
+    lines += [(name, text(key)) for name, key in TIMES]
+    lines.append(("answers", joined(ran, text("test", "test"), text("launch", "launch"))))
+    lines += [(k, text(k)) for k in ("result", "evidence", "next")]
+    lines.append(("needs", text("needs") if rec.get("needs") in ("master", "owner") else ""))
+    lines.append(("once", "yes: it uses up what it runs on" if rec.get("once") is True else ""))
+    print(record_path(folder, rid).relative_to(root).as_posix())
+    for name, value in lines:
+        if value:
+            print(f"{name}: {value}")
+    return 0
+
+
 def since_time(rec):
     """Since when a record is in its state, as near as its stamps say."""
     key = {"ready": "ready_at", "running": "started_at", "waiting": "updated_at"}.get(rec["state"], "ended_at")
@@ -776,8 +891,8 @@ def since_time(rec):
 
 
 def clocks(records, now):
-    """The two clocks over the last days, each a list of seconds: from ready to the start, from the start to the
-    first result."""
+    """The three clocks over the last days, each a list of seconds: from ready to the start, from the start to the
+    first result, from the start to the first real measurement."""
     first = now - timedelta(days=CLOCK_DAYS)
 
     def spans(begin, end, least):
@@ -789,16 +904,16 @@ def clocks(records, now):
         return out
 
     # a run recorded as running from its first second had no wait as ready to count
-    return spans("ready_at", "started_at", 1), spans("started_at", "first_result_at", 0)
+    return (spans("ready_at", "started_at", 1), spans("started_at", "first_result_at", 0),
+            spans("started_at", "first_measured_at", 0))
 
 
 def clocks_line(records, now):
-    names = ("ready to start", "start to first result")
-    both = clocks(records, now)
-    if not any(both):
+    each = clocks(records, now)
+    if not any(each):
         return "no clocks yet"
     return "; ".join(f"{name}: median {age(statistics.median(v))} ({plural(len(v), 'run')})" if v else
-                     f"{name}: no run yet" for name, v in zip(names, both))
+                     f"{name}: no run yet" for (name, _key), v in zip(CLOCKS, each))
 
 
 def due_cell(rec, now):
@@ -822,7 +937,7 @@ def cmd_list(a, folder, now, _root):
     if a.json:
         doc = {"at": iso(now), "runs": shown, "bad": [{"id": s, "why": w} for s, w in bad],
                "clocks": {k: {"median_minutes": round(statistics.median(v) / 60, 1), "runs": len(v)} if v else None
-                          for k, v in zip(("ready_to_start", "start_to_first_result"), clocks(records, now))}}
+                          for (_name, k), v in zip(CLOCKS, clocks(records, now))}}
         print(json.dumps(doc, indent=1, ensure_ascii=False))
         return 0
     rows = [("id", "line", "owner", "where", "state", "since", "due (UTC)", "waits on or next")]
@@ -896,7 +1011,8 @@ def cmd_ack(a, folder, now, root):
 
 
 COMMANDS = {"new": cmd_new, "start": cmd_start, "wait": cmd_wait, "result": cmd_result, "done": cmd_done,
-            "cancel": cmd_cancel, "set": cmd_set, "list": cmd_list, "check": cmd_check, "ack": cmd_ack}
+            "cancel": cmd_cancel, "set": cmd_set, "show": cmd_show, "list": cmd_list, "check": cmd_check,
+            "ack": cmd_ack}
 
 
 def minutes_arg(text):
@@ -944,8 +1060,16 @@ def parse(argv):
     s.add_argument("--deadline", metavar="TIME", help="when its result is due: an ISO time, an ISO date (through "
                    "that day, UTC) or a span from now (45m, 6h, 2d)")
     s.add_argument("--state", choices=("ready", "running"), default="ready", help="default: ready")
+    s.add_argument("--phase", metavar="TEXT", help="what it is doing now, in one word (building, testing, review)")
+    s.add_argument("--once", action="store_true", help="it uses up something that cannot be used again (a sealed "
+                   "data split, fresh starts, a submission slot)")
     s = command("start", "the run is running")
     s.add_argument("--where", metavar="TEXT", help="the machine it runs on")
+    s.add_argument("--run", metavar="TEXT", help="the autocode run that does it (default in a job's run: asked "
+                   "from autocode, with its model and effort)")
+    s.add_argument("--model", metavar="TEXT", help="the model the run works on")
+    s.add_argument("--effort", metavar="TEXT", help="the effort the run works on")
+    s.add_argument("--phase", metavar="TEXT", help="what it is doing now, in one word (building, running, testing)")
     s = command("wait", "the run waits on something")
     s.add_argument("--on", required=True, metavar="TEXT", help="what it waits on and who owns that")
     s = command("result", "a result while the run goes on")
@@ -963,7 +1087,9 @@ def parse(argv):
     s.add_argument("--why", required=True, metavar="TEXT", help="the reason")
     s = command("set", "change fields of a record")
     s.add_argument("pairs", nargs="+", metavar="KEY=VALUE", help=f"a field and its new value: {', '.join(SET_FIELDS)}")
-    s = command("list", "the open records as a table, and the two clocks")
+    s = command("show", "one record as a short receipt")
+    s.add_argument("--json", action="store_true", help="print the record as the file has it")
+    s = command("list", "the open records as a table, and the three clocks")
     s.add_argument("--all", action="store_true", help=f"the newest {NEWEST} records of runs that ended too")
     s.add_argument("--json", action="store_true", help="print one JSON document")
     command("check", "print the exceptions and exit 0, or exit 1 when there is none", ready)

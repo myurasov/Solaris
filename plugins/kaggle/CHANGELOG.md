@@ -3,6 +3,17 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.17.0: a live dashboard, `kaggle_dash.py`: one screen of text drawn from the research lines and the run
+  records with no model call, redrawn when a file changes, each track with its ID and the time its next real
+  answer is due. Run records say who ran them (`run`, `model`, `effort`, filled in when a job's run calls
+  `start`), what an open run is doing (`phase`), whether it uses up what it runs on (`once`) and when the first
+  real measurement came; `show` prints one as a receipt. With `kaggle.job_models` the hourly pass checks the
+  model of today's job runs (`jobs`). The dispatcher takes the owner's orders inside its part and logs his
+  words; fewer things count as urgent (never a start, an unchanged status or a time that holds); a message's
+  item carries the path of the run's record; a `once` run is never started again by itself; a run's brief is a
+  file with a fixed list. The playbook gains three points: build only what the task needs (YAGNI, switched on
+  for a Kaggle project), machines and devices chosen at launch, a new method started from a published setup
+  that is proven. Steps for a project: `migrations/0.17.0.md`.
 - 0.16.0: in a project with a dispatcher the autocode jobs and most wakes are the dispatcher's. It sets every
   job, starts every run and gets every result; the master sets no job and starts no run, says in plain words what
   to run, and gets the result in the dispatcher's next message. A job keeps the model and the cap of the master's

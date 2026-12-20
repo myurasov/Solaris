@@ -3,7 +3,7 @@ name: how-to-kaggle
 triggers: ["kaggle competition", "compete on kaggle", "new kaggle competition", "kaggle playbook", "how to kaggle"]
 summary: Core of the playbook for competing on Kaggle with an autonomous agent team, read at a session's start and when a phase opens (after a compaction the card and context.md stand for it, and a section is opened when the step in hand needs it) - the first hour and the competition facts sheet, Kaggle access, the kinds of contest and their skills, compute, phases, the research that can close the gap to the goal, honest validation, daily submission discipline, agent organization, research, the base to stack changes on, a pitfalls log, and the settled decisions, each rule with the evidence behind it told as a generic example. The kind skills (kaggle-kind-*), kaggle-kernels (read before building a submission) and the tool skills hold the rest; Kaggle commands go through the kaggle-cli skill's gateway.
 ---
-_Rev. 36_
+_Rev. 37_
 
 # Skill: how-to-kaggle - Competing on Kaggle With an Autonomous Agent Team <!-- omit in toc -->
 
@@ -204,6 +204,10 @@ validation, submission and pitfall material. A contest that mixes kinds reads ea
   laptop; Kaggle's own machines run only submission notebooks, never evaluations (slow and metered). The control
   machine hosting the agent sessions stays light too (`kaggle.rule.md`), since a stall or out-of-memory there takes
   every master session down with it.
+- **Machines and devices are chosen at launch, never in code** (owner direction): a trainer, a launcher or a
+  recorder takes its hosts, its devices and their number from the run's settings, with one path for every count,
+  so the same code runs on whatever is free today. Measure the real speed end to end, waits and saves included,
+  against one machine before a wider setup becomes the default.
 - **One Kaggle account serves every competition project** (owner direction), sharing its concurrent sessions and
   weekly GPU hours by lease (`kaggle.rule.md`, the `kaggle-sharing` skill).
   When this project will not use its GPU hours, tell the other projects on the account so they can. <!-- OD18 -->
@@ -292,6 +296,9 @@ missing from its candidate list), then tuned the order of the answers it had unt
 finish in time. So the owner's rule is no circling: the research that can close the gap to the goal is planned,
 started and checked apart from the day's entries, and a stall has four answers, none of them a note. <!-- OD57 -->
 
+- **Start a new method from a setup that is published and proven to work,** with its essential settings as
+  published and a list of what differs here; vary it only after it gives its known result. The reference is a
+  starting point, not a mandate: which one, and what to vary, is the team's choice.
 - **One objective:** the owner's goal, the same in the card, the daily plan, the worker briefs and the checks (the
   status JSON's `research.target`). Plan two things apart: today's best entry, and the research able to close the
   gap to the goal. A public-board goal chooses what is submitted, not what is researched. Each daily plan compares
@@ -548,6 +555,10 @@ started and checked apart from the day's entries, and a stall has four answers, 
   step launch), and it goes on with the next approved step. Its `check` prints only the exceptions, for a wake's
   check. When ready work waits on a busy job, the agent that owns the jobs raises the job's `max_runs`, its
   runs at a time (autocode 1.6.0); never two reviews of one build to get the better answer (the rule's OD62).
+- **Build only what the task needs** (owner direction; the framework's YAGNI rule, switched on for a Kaggle
+  project with `"yagni.enabled": true` in the pack's settings): prove one real path before widening it, reuse
+  what works, add no infrastructure for a case that is not here, and fix what affects the result before what
+  does not. Every engineering brief says so.
 - **Worker briefs** follow the subagents rule's task contract and ask for a "New ideas" block and a "for
   instructions.md" block. Each launch passes the model (below); a brief keeps each wait to about 270 seconds a
   call, hands longer waits to a background script, and never starts a command with `sleep`.

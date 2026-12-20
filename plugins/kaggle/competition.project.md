@@ -260,6 +260,8 @@ steps go on.
      `uv run -m solaris.tools.plugins check --dir <project>`; on no, add an `owner_actions` item to
      `reports/status.json` (attach `<plugin>` for that compute) and skip its part below. Never call a tool or skill
      of a plugin that is not attached.
+   - In `<pack>/.memory/config.json` (keeping the other keys): `"yagni.enabled": true`, the engineering default
+     of a Kaggle project (the framework's YAGNI rule; the owner may switch it off).
    - In `<pack>/.memory/config.json` (keeping the other keys): `"ai.daily_budget_usd"` and `"brev.daily_limit_usd"`,
      as plain numbers (`50`, not `$50`), when the owner gave them; the hourly pass reads them. Limits per provider
      go into `"ai.provider_budgets_usd"`, an object of provider name to US dollars a day (`{"<provider>": 40}`;

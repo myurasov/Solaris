@@ -1,9 +1,9 @@
 ---
 name: kaggle-checks
-triggers: ["presubmit", "pre-submit check", "pre-submit review", "hourly check", "hourly pass", "gated submit"]
+triggers: ["presubmit", "pre-submit check", "pre-submit review", "hourly check", "hourly pass", "gated submit", "dashboard", "kaggle_dash"]
 summary: The checks around a Kaggle submission - kaggle_presubmit.py shows what is new since the last pre-submit review (the forum with host posts first, the competition pages, the public notebooks, the board; it reuses a young hourly pass's board and notebook reads and passes by a board read marked unreliable) with a TRIGGERS block, and --ack records the review; kaggle_submit.py makes one gated submit from a submission record (refused without a complete record, which names the entry's kind, its question and what its score decides, a fresh acked check, a finished kernel run and a one-line review; an experiment refused after two inconclusive entries of its mechanism unless new evidence is named; a submit Kaggle refuses is recorded with Kaggle's reason; never retried blindly; --landed records an unclear attempt that the submissions list shows); kaggle_watch.py waits for one score as a watched background job; kaggle_hourly.py is the hourly pass of the read-only checks, run as the check of the hourly autocode wake through its guard kaggle_hourly_check.sh (--check, one pass per hour with a receipt, a quiet hour takes no turn, a wake that is not closed wakes again), as the hour-close of the turn it woke (--close, the status page rebuilt offline at most every kaggle.status_min_hours hours, every receipt since the last close marked handled, their reasons and held news printed in full, the status block), as the master's stamp where a dispatcher runs the pass (--stamp) and as a plain pass by hand, with a line per check, flagging what needs a decision (board jumps, errored submissions with Kaggle's error text, unpushed commits, a master off its allowed models or at another effort than the pack sets, spend limits and a provider over the owner's limit, a stopped peer master, an older plugin copy, a pack file over its size, a stalled own line or, once the status JSON holds the research block, stalled research and a research line with no real measurement, a run record that needs somebody, HTTP 429 as one line; an unchanged flag held back for hours), then a status block for the hour's log, not a message to the owner (outlook, progress, tracks, machine health).
 ---
-_Rev. 14_
+_Rev. 15_
 
 # Skill: kaggle-checks - Pre-Submit Check, Gated Submit, Hourly Pass <!-- omit in toc -->
 
@@ -21,6 +21,7 @@ _Rev. 14_
   - [The Research Lines](#the-research-lines)
   - [The Run Records](#the-run-records)
   - [The Dispatcher](#the-dispatcher)
+- [The Live Dashboard](#the-live-dashboard)
 - [The Status Page](#the-status-page)
 
 ## When to Use
@@ -64,6 +65,7 @@ Run from the project root or task folder:
 | `kaggle_hourly.py <slug> --check [--limit SECONDS] [--vs SCORE] [--status FILE] [--jump N%\|N]` | The check itself: one pass per UTC hour, with a receipt. Never give it to the wake directly. | 1 a verified quiet pass, 0 wake; no other code once the tool runs |
 | `kaggle_hourly.py <slug> --close [--rebuild] [--status FILE]` | The hour-close: the status page rebuilt offline when it is due (at most every `"kaggle.status_min_hours"` hours; `--rebuild`: now), every receipt since the last close marked handled, their reasons and held news in full, the status block. | 0 closed, 1 a rebuild failed or no receipt to close |
 | `kaggle_hourly.py <slug> --stamp` | Writes the master's stamp, `hourly/master.json` (its model, effort and spend from `autocode me --json`), for the passes a dispatcher runs: the check of the master's own `stamp` wake. | 1 always, so the wake starts no turn (0 for `--help`) |
+| `kaggle_dash.py <slug> [--details] [--width N] [--height N] [--watch [SECONDS]] [--json]` | The live dashboard: the research lines and the run records as one screen of text, drawn from files alone (The Live Dashboard). | 0 drawn, 2 bad usage or no project folder, 3 the records cannot be read |
 | `kaggle_hourly.py <slug> [--vs SCORE] [--status FILE] [--jump N%\|N] [--json]` | The plain pass: a line per check, FLAG where a decision is needed, then the status block. | 0 nothing new (or only unchanged flags), 10 a flag printed in full, 1 an error, or another pass held the lock |
 | `kaggle_status.py [--keep-rev] [--offline] [--no-render] [--out FILE]` | Builds the status page from `reports/status.json` (see The Status Page). | 0 built, 1 render failed, 2 a status JSON that does not build |
 
@@ -539,6 +541,16 @@ autocode gives it) and the master runs at another. Without that setting no effor
 with no recorded effort is never judged. In a pass the dispatcher runs, the line names the dispatcher and the
 master, and both are judged (The Dispatcher).
 
+**The jobs (`jobs`).** Only with `"kaggle.job_models"` in the pack's settings: an object, job name to model. A
+key is a job's short name (the part after the last colon) or a pattern with `*`; a value is `"provider/model"`
+or `"provider/model#variant"`. The line reads the job runs of today from autocode (`cost.runs_today`) and
+compares each with the first key that matches its job, an exact name before a pattern: the model, and the
+variant when the value names one. It reads `N runs today: K on their set model, D on another model, U of jobs
+not set, M with no model recorded`, a part that is zero left out. FLAG, one per job: `job <name> ran on <model> <variant> where <value>
+is set (kaggle.job_models): set the job right, or tell the owner when a fallback moved it`. The rule's Models
+by job gives the defaults; the owner's word for a job goes into this setting (OD07). Without the setting there
+is no `jobs` line; outside an autocode session, and in a job's own run, the line is `n/a` with no flag.
+
 **Spend.** One `spend` line, each figure against its own limit and never a total:
 
 - **Autocode:** the master's spend today as `autocode me --json` gives it, its subagents and job runs
@@ -797,6 +809,10 @@ the status JSON, the challenger among them:
   comes next and the day it is due.
 - `next.by`, `last.at` and `started` are ISO dates, read as days in this machine's zone, or ISO times.
 - `waits_on` says what a `blocked` or `waiting` line waits on and who owns that.
+- Three more keys are optional, and the live dashboard shows them: `id`, a short experiment ID that leads the
+  line's name on the screen; `about`, what the line is and why, in one or two lines; and `next.depends`, what
+  the next real measurement depends on. `next.by` may be a time: it is when the line expects its next real
+  answer, and the owner reads it as a promise, so move it the moment it moves.
 
 The line reads `N lines: A running, B blocked, C waiting; newest result: <name> <date>`, with the other states
 after the three when a line has one, and `; the challenger was blocked in X of the last Y passes` when it was:
@@ -825,7 +841,10 @@ A run of a job, a worker or a script (a training run, a build, a review, a test)
 `<context>/__data/kaggle/<slug>/runs/<id>.json`, written by `kaggle_runs.py <slug> new|start|wait|result|done|
 cancel|set` (the `kaggle-dispatcher` skill, Run Records, has the commands and the fields). A worker saves its
 result in its record and goes on with the next approved step: it never waits for a chat reply. "Did it run",
-"did its check pass" and "may the next step start" are three fields of the record on purpose.
+"did its check pass" and "may the next step start" are three fields of the record on purpose. A record also
+says who ran it (the autocode run's ID, its model and its effort, filled in when a job's run calls `start`),
+what an open run is doing now (`phase`), whether it uses up what it runs on (`once`), and when its first
+result and its first real measurement came. `kaggle_runs.py <slug> show <id>` prints one record as a receipt.
 
 The `runs` line is that tool's own count, `N open: R running, W waiting, K ready; D done today`, or `no run
 records` for a project that keeps none (no flag). Its FLAG joins the records that need somebody, the ones
@@ -875,6 +894,37 @@ In a pass the dispatcher runs (the session's agent ID is the one `"kaggle.dispat
 
 In any other session of that project (the master's own pass, a pass by hand) both lines are the master's, as
 before, and the stamp is not read.
+
+## The Live Dashboard
+
+`kaggle_dash.py <slug>` draws what is going on as one screen of text, for the owner to keep open in a terminal:
+
+```sh
+python3 <tools>/kaggle_dash.py <slug> --watch
+```
+
+It reads the research lines of the status JSON and the run records, and nothing else: no model call, no
+network, and it writes nothing. So nobody refreshes it: the master keeps `research.lines` current, the runs
+keep their records, and `--watch` draws again when one of those files changes.
+
+- **Top:** when it was checked and when something last changed; the next answer that is due (the earliest
+  `next.by`, what it depends on, `LATE` once it has passed); the newest real measurement.
+- **Tracks at a glance:** one row per research line that is running, blocked or waiting: its ID and name, the
+  runs at work and who does them, a status, what is verified so far, the blocker or the next step, and the
+  target time. A line that is `done` or `dropped` leaves the screen.
+- **Verified results:** the newest records marked as real measurements.
+- **One block per track:** what it is and why (`about`), then its runs: the open ones, and the ended ones that
+  still need somebody or brought a measurement.
+- **Status words:** Running, Building, Testing, Review, Fixing, Fixed (an open run, by its `phase`), Waiting
+  (with what it waits on), Ready, Passed, Decision (done and waiting for the master or the owner), Check
+  failed, Failed, Stopped, and Blocked for a blocked line.
+- **Size:** the terminal's, or `--width` and `--height`, or the pack's `"kaggle.dash_size"` (`"150x100"`). No
+  line is wider and the screen is never longer: older results and ended rows go first, and the last line says
+  how many rows `--details` has. `--details` shows everything, the closed lines too.
+- **Times** are in the owner's zone (`"owner.timezone"`).
+
+The screen is only as good as the files. A track with no ID, a waiting run that does not say on what, or a
+`next.by` nobody moved shows there as it is.
 
 ## The Status Page
 

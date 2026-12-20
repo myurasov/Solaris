@@ -3,7 +3,7 @@ name: kaggle-dispatcher
 triggers: ["dispatcher", "run record", "kaggle_runs", "stamp wake"]
 summary: The dispatcher of a Kaggle project, a second autocode agent beside the master - its whole brief, the run records of kaggle_runs.py, and how the master sets it up and tests it once.
 ---
-_Rev. 4_
+_Rev. 5_
 
 # Skill: kaggle-dispatcher - The Dispatcher and the Run Records <!-- omit in toc -->
 
@@ -45,13 +45,20 @@ autocode, and the master's from the stamp.
 5. **The fleet or host manager.** The dispatcher is the project's voice to it: it asks for machines and
    leases, takes and releases claims and locks, answers a request to yield, and keeps the record of what the
    project holds. To the master goes only what needs its judgement, such as which research line gives way.
+6. **The owner's word to it.** The owner writes to the master, and may write to the dispatcher too. An order
+   inside what this skill gives the dispatcher (the jobs, the wakes, the run records, the dashboard, the
+   machines) it carries out: it logs his words, dated, in `<pack>/.memory/directions.md`, acts, and tells the
+   master in its next message. The agent that got the order logs it; the other does not log it again. Anything
+   else of his (research, an entry, a budget, a model) goes to the master at once, in his words.
 
 At every wake: start what may start, each with its run record, before any message is written; send the master
 at most one message; bring the notes file up to date; end the turn. Never sleep or poll inside a turn.
 
 **Routine, settled without the master:** a lease extended, performance settings applied again, a board or forum
 read recorded, a leftover browser closed, a run that failed for a plain operating reason (a lost connection, a
-host that went away) started again once.
+host that went away) started again once. Never a run whose record says `once`: it used up what it ran on (a
+sealed split, fresh starts, a slot), and a lost reply is no proof that nothing was used. The dispatcher finds
+out what was used and what is still good, and brings that to the master.
 
 **What it may start by itself:** the next approved step that a run record names: a record `done` with `launch:
 allowed` and `needs: none` whose `next` says what to run, or a `ready` record with `owner: dispatcher`. It
@@ -74,6 +81,15 @@ of the master's would wake the master with every result.
 - **The master asks in plain words:** the research line, the step, its input and the test that says pass or
   fail, in a message to the dispatcher or in a `ready` run record with `owner: dispatcher`. The dispatcher
   picks the job and the machine. A brief of more than a few lines is a file, and the message names its path.
+- **A run's brief is a file too.** The dispatcher writes it beside the run's output; the run's text is the
+  record's ID, the brief's path and what pins its input. A brief in a run's text stays in the dispatcher's
+  history, a path does not. The brief says:
+  - what to do, and the test that says pass or fail;
+  - build only what this task needs, and reuse what works (YAGNI);
+  - heavy tests and suites run on the machine the run was given, never on the control machine (the rule's
+    OD06);
+  - which files are this run's own;
+  - the first step, `kaggle_runs.py <slug> start <id>`, and the last, `done`.
 - **What the master gets back** comes in the dispatcher's next message: the result with its number against
   its reference and the path of its evidence, a failure the dispatcher could not settle, a decision needed.
   The full text of a review or of a research job stays in its file.
@@ -129,15 +145,19 @@ Only an exception:
 goes into the list "For the master" of the notes file, and when the dispatcher holds something and has no
 `bundle` wake, it sets one (`autocode_wake action=set name=bundle trigger="in <minutes left>m"`). At that wake,
 or at any wake once the interval has passed, it sends everything held as one message and empties the list.
-Urgent goes at once, whatever the interval: a safety or budget issue, a lease, a lock or a running job about to
-be lost, and what the master or the owner said they wait for.
+Urgent goes at once, whatever the interval: a safety or budget issue; a lease, a lock or a running job about to
+be lost; and, of what the master or the owner said they wait for, a result, a blocker or a time that moved.
+Never urgent, and never a message of its own: that a run started, a status that did not change, a time that
+still holds.
 
 **Compact, in the master's terms.** One message (`autocode_message action=send to=<the master's ID>`), the
 point first, then one or two lines per item: a plain name (the research line and what was done), the decision
 needed or the result with its number against its reference, what waits on it and since when, and the next step
-the dispatcher suggests. The evidence path only where the master acts on a result or a decision. No run IDs,
-job names, host names, hashes or command lines: those stay in the run records, and when the master answers in
-plain words the dispatcher finds the record and the command itself. Never a message to restate progress: that
+the dispatcher suggests. An item that brings a result or asks for a decision carries one path, the run's
+record: `kaggle_runs.py <slug> show <id>` prints it as a receipt (who ran it and on which model, the times, the
+three answers, the evidence), so the master can check before it decides. No run IDs, job names, host names,
+hashes or command lines in the message: those stay in the run records, and when the master answers in plain
+words the dispatcher finds the record and the command itself. Never a message to restate progress: that
 is in the run records and on the status page.
 
 ## What It Never Does
@@ -147,7 +167,7 @@ is in the run records and on the status page.
 - It takes no new spending decision and raises no limit: it works inside the owner's limits and the plan the
   master approved. More runs of a job at a time under OD62 are inside that plan.
 - It takes nothing the rule or the pack reserves for the owner, and asks the owner nothing: that goes to the
-  master.
+  master. An order the owner gives it is another matter (What It Takes Over, 6).
 
 ## Run Records
 
@@ -156,14 +176,15 @@ with `python3 <tools>/kaggle_runs.py <slug> COMMAND`:
 
 ```text
 new ID --what TEXT --owner TEXT [--line TEXT] [--where TEXT] [--input TEXT] [--deadline TIME]
-       [--state ready|running]
-start ID [--where TEXT]
+       [--state ready|running] [--once] [--phase TEXT]
+start ID [--where TEXT] [--run TEXT] [--model TEXT] [--effort TEXT] [--phase TEXT]
 wait ID --on TEXT
 result ID TEXT [--evidence PATH] [--measured]
 done ID --ran yes|no --test pass|fail|none --launch allowed|held|n/a [--result TEXT] [--evidence PATH]
         [--next TEXT] [--needs none|master|owner] [--measured]
 cancel ID --why TEXT
 set ID KEY=VALUE...
+show ID [--json]   the record as a receipt: who ran it, the times, the three answers, the evidence
 list [--all] [--json]
 check          prints the exceptions and exits 0; exits 1 when there is none
 ack ID... | ack --all
@@ -177,6 +198,13 @@ measurement: a number on real data or from a real scorer, not a build, a smoke t
 
 A worker never waits for a chat reply: its brief, and a job's prompt, end with `done`, and it goes on with the
 next approved step.
+
+**The record says who ran it, and when it really started.** The dispatcher makes a job's record `ready` and
+starts the run; the run's own first step is `start`, which stamps the start and, inside a job's run, fills in
+the run's ID, its model and its effort from autocode. So a record is never `running` before the run works.
+`--phase` says what an open run is doing now (`building`, `testing`, `review`, `fixing`, `fixed`), for the
+dashboard. `--once` marks a run that uses up what it runs on. The tool stamps the first result and the first
+real measurement apart: a first check that passed is not yet evidence.
 
 ```sh
 python3 <tools>/kaggle_runs.py <slug> done eval-b7 --ran yes --test pass --launch allowed --measured \
@@ -254,8 +282,9 @@ The master does this once; nothing here needs the owner's hand.
    agent.compact_at <tokens> --match '*:dispatcher'`); the dispatcher sets no limit of its own.
 9. **Two agents in one folder share its files:** autocode keeps their sessions apart, not their work. The
    dispatcher writes only the run records, the job files in `<pack>/jobs/`, its own notes file, the hourly
-   receipts, its messages and the built status page. It never edits the plan, the status JSON, the code, an
-   entry or the pack's instructions; when one of those needs a change it tells the master.
+   receipts, its messages, the built status page and the owner's words to it in `directions.md`. It never
+   edits the plan, the status JSON, the code, an entry or the pack's instructions; when one of those needs a
+   change it tells the master.
 
 ## Without a Dispatcher
 

@@ -1,4 +1,4 @@
-# rev. 12
+# rev. 13
 
 """kaggle_hourly: the hourly pass of the read-only Kaggle checks, as an autocode wake check or by hand.
 
@@ -225,6 +225,28 @@ The plain pass (neither flag) prints every line, then the status block:
              when the pack sets it; the master from its stamp (--stamp),
              judged as above. A stamp over 2 hours old is said. FLAG as well:
              no stamp ("no master stamp: set the master's `stamp` wake")
+  jobs       only with the pack's "kaggle.job_models" (an object, job name to
+             model: a key is a job's short name, the part after the last colon
+             of its full name, or a pattern with * (fnmatch); a value is
+             "provider/model" or "provider/model#variant"; an empty object
+             sets none): the job runs of today, from `autocode me --json`
+             ("cost.runs_today": each run has its job, model and variant),
+             against the model set for their job. A run's key is the one of
+             its job's short name, else the first that matches that name as a
+             pattern; a run that matches no key is counted as not set. The
+             model is compared, and the variant when the value names one (in
+             any case); a run with no model recorded is not judged. The line
+             counts every run once: "N runs today: K on their set model, D on
+             another model, U of jobs not set, M with no model recorded" (a
+             part that is zero is left out), or "no job runs today". In a pass
+             the dispatcher runs the runs are the dispatcher's own: the
+             master's stamp carries none. FLAG, one per job (not per run), at most 5
+             then "and M more": "job <short name> ran on <model> <variant>
+             where <setting value> is set (kaggle.job_models): set the job
+             right, or tell the owner when a fallback moved it"; and a
+             setting that is no such object (the line says "not checked").
+             Where autocode cannot be read (outside a session, a job's run, a
+             report that lists no runs): "n/a (<why>)" and no flag
   spend      the day's spend, each against its own limit, no total: autocode
              (the master's spend today from `autocode me --json`, its runs'
              share named) against "ai.daily_budget_usd", then, when autocode
@@ -401,10 +423,11 @@ The plain pass (neither flag) prints every line, then the status block:
   429 is not one) stops the pass's Kaggle reads: one `rate-limited` FLAG line
   names the read and the checks skipped after it, instead of a FLAG per read.
 
-The git, agents, spend, peers, plugins and pack lines need an ai-pack (a project,
-not a task folder); agents and the autocode part of spend an autocode session:
-outside one (no AUTOCODE_SESSION in the environment, `autocode me` failing, a
-session that is not registered) they print n/a with the reason and no flag.
+The git, agents, jobs, spend, peers, plugins and pack lines need an ai-pack (a
+project, not a task folder); agents, jobs and the autocode part of spend an
+autocode session: outside one (no AUTOCODE_SESSION in the environment,
+`autocode me` failing, a session that is not registered) they print n/a with
+the reason and no flag.
 peers needs a Solaris tree (a projects/ folder above the project). There is no
 line for this project's own session alerts: an autocode session runs no session
 hooks, so nothing writes its <pack>/.memory/alerts.jsonl, and the file is not
@@ -722,6 +745,9 @@ STAMP_FILE, STAMP_OLD_HOURS = "master.json", 2.0
 STAMP_HINT = "no master stamp: set the master's `stamp` wake"
 # the owner's limits per provider, US dollars a day; the spend line names at most this many causes of the turns
 PROVIDERS_KEY, CAUSES_SHOWN = "ai.provider_budgets_usd", 5
+# the model the pack sets for each job (a job's short name, or a pattern, to "provider/model" or
+# "provider/model#variant"); the jobs flag names at most this many jobs whose runs ran on another
+JOBS_KEY, JOBS_SHOWN = "kaggle.job_models", 5
 # the time limit of a --check pass (a Budget) while one runs, else None
 BUDGET = None
 
@@ -2468,6 +2494,79 @@ def run_shares(me):
     return out
 
 
+def job_models(P, pack):
+    """({job name or pattern: (model, variant or None, the value as written)}, None where the pack sets none; a
+    problem with the pack's JOBS_KEY or None). A key is a job's short name or a pattern with * (fnmatch); a value is
+    "provider/model" or "provider/model#variant"."""
+    value, src = pack_setting(P, pack, JOBS_KEY)
+    if value is None:
+        return None, None
+
+    def parts(v):
+        model, mark, variant = (v.strip() if isinstance(v, str) else "").partition("#")
+        model, variant = model.strip(), variant.strip()
+        return (model, variant or None, v.strip()) if model and (variant or not mark) else None
+
+    if isinstance(value, dict) and all(isinstance(k, str) and k.strip() and parts(v) for k, v in value.items()):
+        return {k.strip(): parts(v) for k, v in value.items()} or None, None
+    return None, (f'{JOBS_KEY} in {P._rel(src)} must be an object, job name to "provider/model" or '
+                  '"provider/model#variant": fix it')
+
+
+def jobs_line(P, pack, me, why):
+    """(line, flag or None) of the job runs of today against the model the pack sets for each job (JOBS_KEY); None
+    where the pack sets none. me: autocode_me's report, else why it has none; in a pass the dispatcher runs the runs
+    are the dispatcher's own (the master's stamp carries none). The runs are autocode's "cost.runs_today" (see
+    run_shares). A run's key is the one of its job's short name (the part after the last colon of its full name),
+    else the first that matches that name as a pattern; a run that matches no key is counted as not set. A run is on
+    its set model when its model is the value's and, where the value names a variant, its variant too (in any
+    case); a run with no model recorded is not judged, and counted as such. The line counts every run once; the
+    flag names each job once, at most JOBS_SHOWN."""
+    models, problem = job_models(P, pack)
+    if models is None and not problem:
+        return None
+    if me is None:
+        return f"{NA} ({why})", None
+    if job_run(me["agent"]):
+        return f"{NA} (this session is an autocode job run, not the master)", None
+    if problem:
+        return "not checked", problem
+    runs = cost_field(me, "runs_today")
+    if not isinstance(runs, list):
+        return f"{NA} (`autocode me --json` listed no job runs)", None
+    total = ok = other = unset = unnamed = 0
+    wrong = {}
+    for r in runs:
+        job = r.get("job") if isinstance(r, dict) else None
+        short = job.rsplit(":", 1)[-1].strip() if isinstance(job, str) else ""
+        if not short:
+            continue
+        total += 1
+        key = short if short in models else next((k for k in models if fnmatch.fnmatchcase(short, k)), None)
+        if key is None:
+            unset += 1
+            continue
+        model, variant, written = models[key]
+        ran, level = (x.strip() if isinstance(x, str) else "" for x in (r.get("model"), r.get("variant")))
+        if not ran:
+            unnamed += 1
+        elif ran.lower() == model.lower() and (variant is None or level.lower() == variant.lower()):
+            ok += 1
+        else:
+            other += 1
+            wrong.setdefault(short, f"job {clip(short, 60)} ran on {clip(ran, 80)}"
+                                    + (f" {clip(level, 20)}" if level else "") + f" where {clip(written, 100)} is set")
+    if not total:
+        return "no job runs today", None
+    parts = [f"{n} {what}" for n, what in ((ok, "on their set model"), (other, "on another model"),
+                                           (unset, "of jobs not set"), (unnamed, "with no model recorded")) if n]
+    flags = [f"{text} ({JOBS_KEY}): set the job right, or tell the owner when a fallback moved it"
+             for _job, text in sorted(wrong.items())]
+    if len(flags) > JOBS_SHOWN:
+        flags = flags[:JOBS_SHOWN] + [f"and {len(flags) - JOBS_SHOWN} more"]
+    return plural(total, "run") + " today: " + ", ".join(parts), "; ".join(flags) or None
+
+
 def autocode_spend(P, pack, me, why, stamp=None, start=None):
     """(the autocode part of the spend line, its flags, the shares for the providers' count, what that count lacks):
     the master's spend today, with its runs' share, against the pack's AI_KEY, then what started its turns
@@ -3319,11 +3418,12 @@ def run_pass(P, slug, root, *, gateway=None, vs=None, status=None, now=None, jum
             add("git", *git)
         at = P.parse_time(last.get("at"))
         since = at if at and at <= now else now - timedelta(hours=FIRST_HOURS)
-        # one read of this session's autocode agent, for the agents and the spend lines
+        # one read of this session's autocode agent, for the agents, the jobs and the spend lines
         me, why = autocode_me(P, root)
         # the master's stamp, for a pass the dispatcher runs
         stamp = read_stamp(P, root, slug) if dispatching(P, pack, me) else None
         add("agents", *agents_line(P, pack, me, why, stamp, now))
+        guarded("jobs", lambda: jobs_line(P, pack, me, why))
         spend = spend_line(P, S, pack, now, me, why, stamp)
         add("spend", *spend)
         for check, got in (("peers", peers_line(P, root, pack, since, now, silent)),

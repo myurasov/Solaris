@@ -21,4 +21,6 @@ dispatcher, a second autocode agent that takes the master's routine wakes, set u
 `stamp` wake; run records kept with `kaggle_runs.py`; the status JSON's `research.lines`; the status page built
 at most every `kaggle.status_min_hours` hours; the card's new lines and its size limit; limits per provider);
 `0.16.0.md` (the project's jobs set again under the dispatcher, which starts their runs and gets their results;
-the wakes handed to the dispatcher; several runs of one job at a time with `max_runs`).
+the wakes handed to the dispatcher; several runs of one job at a time with `max_runs`); `0.17.0.md` (the live
+dashboard `kaggle_dash.py`, run records that say who ran them and when they really started, briefs as files,
+YAGNI switched on, models by job).

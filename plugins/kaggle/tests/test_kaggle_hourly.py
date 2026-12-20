@@ -2681,7 +2681,8 @@ class GuardTests(Checked):
             self.assertEqual((code, out), (1, ""), err)
             code, out, err = self.guard()
             self.assertEqual((code, out), (0, self.by_hand(1)), err)
-            self.assertIn("SyntaxError", err)
+            # a cut that ends on a block's first line is Python's IndentationError, a SyntaxError by another name
+            self.assertRegex(err, r"\b(Syntax|Indentation)Error\b")
         self.assertEqual(self.calls(), [])
 
     def test_an_interpreter_that_does_not_start_wakes(self):
@@ -5344,6 +5345,234 @@ class DispatcherTests(Hourly):
         self.assertIn("  - agents: kaggle.dispatcher in aipack/.memory/config.json must be an autocode agent ID: fix "
                       "it; kaggle.dispatcher_effort in aipack/.memory/config.json must be an effort level, as "
                       "autocode names it: fix it\n", out)
+
+
+# what a jobs flag says of each job, after "job <name> ran on <model> where <value> is set"
+JOB_HINT = " (kaggle.job_models): set the job right, or tell the owner when a fallback moved it"
+JOB_MODELS = {"review": "openai/gpt-6.1-sol#high", "build": "anthropic/claude-sonnet-5-5",
+              "re*": "anthropic/claude-haiku-5-5"}
+
+
+def job_runs(*rows):
+    # rows: (job, model, variant), as autocode's "cost.runs_today" lists an agent's job runs of today
+    return {"runs_today": [{"id": f"r{i}", "job": job, "state": "done", "model": model, "variant": variant,
+                            "started": iso(utc(2)), "ended": iso(utc(1)), "today_usd": 1.0, "cost": 1.0}
+                           for i, (job, model, variant) in enumerate(rows, 1)]}
+
+
+class JobsTests(Hourly):
+    """The jobs line: the job runs of today against the model the pack sets for each job (kaggle.job_models)."""
+
+    def setUp(self):
+        super().setUp()
+        self.pack = self.root / "aipack"
+        self.mem = self.pack / ".memory"
+        self.mem.mkdir()
+        self.config({"kaggle.job_models": JOB_MODELS})
+        self.H, self.P = self.module("kaggle_hourly"), self.module("kaggle_presubmit")
+
+    def config(self, settings):
+        (self.mem / "config.json").write_text(json.dumps(settings))
+
+    def said(self, *rows, models=None):
+        """(line, flag) of the check itself for these runs of the master's, with these job models when given."""
+        if models is not None:
+            self.config({"kaggle.job_models": models})
+        me = {"registered": True, "agent": {"id": "demo:master", "description": "Works the demo competition."},
+              "cost": job_runs(*rows)}
+        return self.H.jobs_line(self.P, self.pack, me, None)
+
+    def test_the_runs_of_today_are_counted_against_the_model_set_for_their_job(self):
+        # review has its own key, which stands before the pattern that also matches it; build names no variant, so
+        # any will do; retry has only the pattern; no key matches test
+        self.autocode(more=job_runs(("demo:master:review", "openai/gpt-6.1-sol", "high"),
+                                    ("demo:master:build", "anthropic/claude-sonnet-5-5", "max"),
+                                    ("demo:master:retry", "anthropic/claude-haiku-5-5", None),
+                                    ("demo:master:test", "hub/some/model", None)))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "jobs"), "jobs       4 runs today: 3 on their set model, 1 of jobs not set")
+        # the line stands after the agents line, in the pass as printed and as --json gives it
+        checks = [x.split()[0] for x in out[:out.index("\nFLAGS")].splitlines()[2:]]
+        self.assertEqual(checks[-4:], ["agents", "jobs", "spend", "browsers"])
+        doc = json.loads(self.hourly("--json")[1])
+        names = [c["check"] for c in doc["checks"]]
+        self.assertEqual(names[names.index("agents"):][:3], ["agents", "jobs", "spend"])
+        self.assertIn({"check": "jobs", "line": "4 runs today: 3 on their set model, 1 of jobs not set", "flag": None},
+                      doc["checks"])
+        # no runs today
+        self.autocode(more={"runs_today": []})
+        code, out, _ = self.hourly()
+        self.assertEqual((code, self.line(out, "jobs")), (0, "jobs       no job runs today"))
+
+    def test_a_job_that_ran_on_another_model_is_a_flag_once_per_job(self):
+        # build ran twice on another model; one review ran at another variant than the one set
+        self.autocode(more=job_runs(("demo:master:build", "openai/gpt-6.1-sol", "high"),
+                                    ("demo:master:review", "openai/gpt-6.1-sol", "medium"),
+                                    ("demo:master:build", "openai/gpt-6.1-sol", "high"),
+                                    ("demo:master:review", "openai/gpt-6.1-sol", "high")))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertEqual(self.line(out, "jobs"), "jobs       FLAG 4 runs today: 1 on their set model, 3 on another "
+                                                 "model")
+        flag = ("  - jobs: job build ran on openai/gpt-6.1-sol high where anthropic/claude-sonnet-5-5 is set"
+                f"{JOB_HINT}; job review ran on openai/gpt-6.1-sol medium where openai/gpt-6.1-sol#high is set"
+                f"{JOB_HINT}\n")
+        self.assertIn(flag, out)
+        # more runs of the same kind: the counts are on the line and the flag is the same, held back as unchanged
+        self.autocode(more=job_runs(*[("demo:master:build", "openai/gpt-6.1-sol", "high")] * 3,
+                                    ("demo:master:review", "openai/gpt-6.1-sol", "medium")))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "jobs"), "jobs       (unchanged) 4 runs today: 4 on another model")
+        self.assertIn("\nunchanged: 1 flag (jobs)\n", out)
+
+    def test_a_key_is_the_jobs_short_name_or_the_first_pattern_that_matches_it(self):
+        models = {"re*": "a/first", "*": "a/rest", "review": "a/exact", "r*": "a/never"}
+        # the exact name before any pattern, whatever the order; then the patterns in the order written; the short
+        # name is what stands after the last colon, or the whole name without one
+        self.assertEqual(self.said(("demo:master:review", "a/exact", None), ("demo:master:retry", "a/first", None),
+                                   ("demo:master:run", "a/rest", None), ("build", "a/rest", None), models=models),
+                         ("4 runs today: 4 on their set model", None))
+        self.assertEqual(self.said(("demo:master:review", "a/first", None), ("other:agent:retry", "a/rest", None)),
+                         ("2 runs today: 2 on another model",
+                          f"job retry ran on a/rest where a/first is set{JOB_HINT}; job review ran on a/first where "
+                          f"a/exact is set{JOB_HINT}"))
+        # a pattern matches the short name, never the full one
+        self.assertEqual(self.said(("demo:master:review", "a/b", None), models={"demo:*": "a/b"}),
+                         ("1 run today: 1 of jobs not set", None))
+
+    def test_the_variant_is_compared_only_where_the_value_names_one(self):
+        models = {"build": "anthropic/claude-sonnet-5-5#high", "test": "anthropic/claude-sonnet-5-5"}
+        # the model and the variant in any case; a value without a variant takes every variant, and none
+        self.assertEqual(self.said(("demo:master:build", "Anthropic/Claude-Sonnet-5-5", "High"),
+                                   ("demo:master:test", "anthropic/claude-sonnet-5-5", "max"),
+                                   ("demo:master:test", "anthropic/claude-sonnet-5-5", None), models=models),
+                         ("3 runs today: 3 on their set model", None))
+        # another variant, and none where one is set
+        self.assertEqual(self.said(("demo:master:build", "anthropic/claude-sonnet-5-5", "low")),
+                         ("1 run today: 1 on another model",
+                          "job build ran on anthropic/claude-sonnet-5-5 low where anthropic/claude-sonnet-5-5#high is "
+                          f"set{JOB_HINT}"))
+        self.assertEqual(self.said(("demo:master:build", "anthropic/claude-sonnet-5-5", None))[1],
+                         "job build ran on anthropic/claude-sonnet-5-5 where anthropic/claude-sonnet-5-5#high is set"
+                         + JOB_HINT)
+        # the run's variant is named with a model that differs, also where the value names none
+        self.assertEqual(self.said(("demo:master:test", "openai/gpt-6.1-sol", "high"))[1],
+                         f"job test ran on openai/gpt-6.1-sol high where anthropic/claude-sonnet-5-5 is set{JOB_HINT}")
+
+    def test_what_names_no_job_or_no_model_is_not_judged_and_many_jobs_are_cut(self):
+        # a run autocode recorded no model for is counted as such and not judged (of a job no key matches it is one
+        # not set); what is no run of a job is left out
+        runs = job_runs(("demo:master:build", None, None), ("demo:master:build", "anthropic/claude-sonnet-5-5", None),
+                        ("demo:master:test", None, None), (None, "a/b", None), ("demo:master:", "a/b", None))
+        me = {"registered": True, "agent": {"id": "demo:master"}, "cost": {"runs_today": runs["runs_today"] + ["odd"]}}
+        self.assertEqual(self.H.jobs_line(self.P, self.pack, me, None),
+                         ("3 runs today: 1 on their set model, 1 of jobs not set, 1 with no model recorded", None))
+        self.assertEqual(self.said((None, "a/b", None)), ("no job runs today", None))
+        # every run is counted once, each part in its place
+        self.assertEqual(self.said(("demo:master:build", None, None), ("demo:master:test", "a/b", None),
+                                   ("demo:master:build", "a/other", None), ("demo:master:review", "a/other", "high"),
+                                   ("demo:master:build", "anthropic/claude-sonnet-5-5", None),
+                                   ("demo:master:build", "", "high"))[0],
+                         "6 runs today: 1 on their set model, 2 on another model, 1 of jobs not set, 2 with no model "
+                         "recorded")
+        self.assertEqual(self.said(("demo:master:build", None, None)), ("1 run today: 1 with no model recorded", None))
+        # an autocode that keeps the runs with the agent's cost is read too
+        me = {"registered": True, "agent": {"id": "demo:master", "cost": job_runs(("x:build", "a/b", None))}}
+        self.assertEqual(self.H.jobs_line(self.P, self.pack, me, None)[0], "1 run today: 1 on another model")
+        # seven jobs on another model: five named, by name, and how many more
+        line, flag = self.said(*[(f"demo:master:job{n}", "a/other", None) for n in (3, 1, 7, 5, 2, 6, 4)],
+                               models={"job*": "a/set"})
+        self.assertEqual(line, "7 runs today: 7 on another model")
+        self.assertEqual(flag, "; ".join([f"job job{n} ran on a/other where a/set is set{JOB_HINT}"
+                                          for n in range(1, 6)] + ["and 2 more"]))
+
+    def test_without_the_setting_there_is_no_line_and_no_flag(self):
+        self.config({})
+        self.autocode(more=job_runs(("demo:master:build", "openai/gpt-6.1-sol", "high")))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("\njobs ", out)
+        self.assertNotIn("jobs", [c["check"] for c in json.loads(self.hourly("--json")[1])["checks"]])
+        # an empty object sets none; nor is there a line outside a session, or in a job's run
+        self.assertIsNone(self.said(("demo:master:build", "a/b", None), models={}))
+        self.config({})
+        self.assertIsNone(self.H.jobs_line(self.P, self.pack, None, "not an autocode session (no AUTOCODE_SESSION)"))
+        # <pack>/defaults.json sets it where the private config does not
+        (self.pack / "defaults.json").write_text(json.dumps({"kaggle.job_models": {"build": "a/b"}}))
+        self.assertEqual(self.H.jobs_line(self.P, self.pack, {"agent": {}, "cost": job_runs(("x:build", "a/b", "")),
+                                                               "registered": True}, None),
+                         ("1 run today: 1 on their set model", None))
+
+    def test_a_setting_that_is_no_such_object_is_a_flag(self):
+        self.config({"kaggle.job_models": ["review", "openai/gpt-6.1-sol"]})
+        self.autocode(more=job_runs(("demo:master:build", "openai/gpt-6.1-sol", "high")))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertEqual(self.line(out, "jobs"), "jobs       FLAG not checked")
+        self.assertIn('  - jobs: kaggle.job_models in aipack/.memory/config.json must be an object, job name to '
+                      '"provider/model" or "provider/model#variant": fix it\n', out)
+        # every key a name and every value a model, with a variant after a "#" when there is one
+        flag = (f'kaggle.job_models in {self.mem / "config.json"} must be an object, job name to "provider/model" or '
+                '"provider/model#variant": fix it')
+        for bad in ("openai/gpt-6.1-sol", 5, True, {"build": 5}, {"build": None}, {"build": ""}, {"": "a/b"},
+                    {"build": "#high"}, {"build": "a/b#"}, {"build": "a/b", "test": ["a/b"]}):
+            self.assertEqual(self.said(("demo:master:build", "a/b", None), models=bad), ("not checked", flag), bad)
+
+    def test_where_autocode_cannot_be_read_the_line_is_na_with_no_flag(self):
+        # a job's run, whose own runs are not a master's
+        self.autocode({"id": "demo:master:review:2026-11-22T10:07", "description": "run of job demo:master:review"},
+                      more=job_runs(("demo:master:build", "openai/gpt-6.1-sol", "high")))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "jobs"), "jobs       n/a (this session is an autocode job run, not the master)")
+        # a report that lists no runs is not one that lists none
+        self.autocode()
+        code, out, _ = self.hourly()
+        self.assertEqual((code, self.line(out, "jobs")),
+                         (0, "jobs       n/a (`autocode me --json` listed no job runs)"))
+        # outside an autocode session, also with a setting that is no object: no flag
+        self.config({"kaggle.job_models": "anthropic/claude-sonnet-5-5"})
+        for env in (self.env, os.environ):
+            del env["AUTOCODE_SESSION"]
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "jobs"), "jobs       n/a (not an autocode session (no AUTOCODE_SESSION))")
+        self.assertNotIn("  - jobs:", out)
+
+    def test_in_a_pass_the_dispatcher_runs_the_runs_are_its_own(self):
+        self.config({"kaggle.job_models": JOB_MODELS, "kaggle.dispatcher": "demo:dispatcher"})
+        self.autocode({"id": "demo:dispatcher", "description": "Dispatches the demo competition."},
+                      more=job_runs(("demo:dispatcher:build", "anthropic/claude-sonnet-5-5", None),
+                                    ("demo:dispatcher:review", "anthropic/claude-opus-5-5", "high")))
+        out = self.hourly()[1]
+        self.assertTrue(self.line(out, "agents").startswith("agents     FLAG dispatcher demo:dispatcher: "), out)
+        self.assertEqual(self.line(out, "jobs"), "jobs       FLAG 2 runs today: 1 on their set model, 1 on another "
+                                                 "model")
+        self.assertIn("  - jobs: job review ran on anthropic/claude-opus-5-5 high where openai/gpt-6.1-sol#high is "
+                      f"set{JOB_HINT}\n", out)
+        # the pass writes no stamp: that is the master's
+        self.assertFalse(self.store("hourly", "master.json").exists())
+
+
+class JobsCheck(Checked):
+    def test_the_receipt_has_the_jobs_line_after_the_agents_line_and_its_flag_wakes(self):
+        self.config({"kaggle.job_models": JOB_MODELS})
+        self.autocode(more=job_runs(("demo:master:build", "openai/gpt-6.1-sol", None),
+                                    ("demo:master:review", "openai/gpt-6.1-sol", "high")))
+        code, out, err = self.check()
+        self.assertEqual((code, err), (0, ""), out)
+        slot = self.slot()
+        flag = f"job build ran on openai/gpt-6.1-sol where anthropic/claude-sonnet-5-5 is set{JOB_HINT}"
+        self.assertEqual(out.splitlines()[:3], [
+            f"HOURLY WAKE {SLUG} {slot}: 1 reason; receipt __data/kaggle/{SLUG}/hourly/{slot}.json",
+            f"- jobs: {flag}", NEXT])
+        doc = self.receipt()
+        names = [c["check"] for c in doc["checks"]]
+        self.assertEqual(names[names.index("agents"):][:3], ["agents", "jobs", "spend"])
+        self.assertIn({"check": "jobs", "line": "2 runs today: 1 on their set model, 1 on another model",
+                       "flag": flag}, doc["checks"])
 
 
 if __name__ == "__main__":

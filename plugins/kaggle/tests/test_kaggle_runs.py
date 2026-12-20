@@ -5,17 +5,21 @@
 Most tests call the tool in this process, on a folder named with --root and with a clock the test sets
 (main(argv, now=...)). Records are also written by hand, by their schema, as a worker or another tool may write
 them. A few tests run the tool as a command: for its exit codes, for its project folder and for writers at once.
+No test asks this machine's autocode who runs it: `start` is given a stand-in for the command, or none
+(KAGGLE_RUNS_AUTOCODE).
 """
 
 import contextlib
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -28,6 +32,24 @@ TOOL = TOOLS / "kaggle_runs.py"
 M = load(TOOL, "kaggle_runs_under_test")
 # the clock of the tests: noon, so that a few hours either way stay in one UTC day
 T0 = datetime(2026, 12, 19, 12, 0, 0, tzinfo=timezone.utc)
+# the `autocode` command as the tests stand it in: logs its arguments, then answers `me --json` from me.json beside
+# it (its text and exit code, after the seconds it names)
+FAKE_AUTOCODE = """\
+import json, os, sys, time
+here = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(here, "calls.jsonl"), "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+with open(os.path.join(here, "me.json")) as f:
+    reply = json.load(f)
+time.sleep(reply.get("sleep", 0))
+sys.stdout.write(reply.get("out", ""))
+sys.stderr.write(reply.get("err", ""))
+sys.exit(reply.get("code", 0))
+"""
+# a job's run as autocode names it
+JOB_RUN = {"id": "demo:master:train:2026-12-19T12:04", "description": "run of job demo:master:train",
+           "model": "anthropic/claude-opus-5-5", "model_name": "Opus 5.5", "effort": "high"}
+USED_UP = "; it used up what it ran on: reconcile before any second try"
 
 
 def at(minutes=0.0):
@@ -45,6 +67,16 @@ class Runs(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.folder = self.root / "__data" / "kaggle" / SLUG / "runs"
+        self.environ(**{M.AUTOCODE_ENV: "off"})
+
+    def environ(self, **values):
+        """Set environment variables for the rest of the test; None takes one away."""
+        patcher = mock.patch.dict(os.environ, {k: v for k, v in values.items() if v is not None})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for k, v in values.items():
+            if v is None:
+                os.environ.pop(k, None)
 
     def go(self, *args, minutes=0.0):
         """(exit code, stdout, stderr) of one call, `minutes` after the tests' clock."""
@@ -92,10 +124,11 @@ class CommandTests(Runs):
         self.assertEqual(list(rec), list(M.FIELDS))
         self.assertEqual(rec, {
             "id": "train-v7", "what": "Train v7 on the full set", "line": "wider net", "owner": "worker-2",
-            "where": "gpu-box", "input": "build v7 3f9c2a1", "state": "ready", "waits_on": "", "ready_at": z(),
-            "started_at": None, "first_result_at": None, "ended_at": None, "updated_at": z(), "deadline": None,
-            "ran": None, "test": None, "launch": None, "result": "", "evidence": "", "next": "", "needs": "none",
-            "measured": False, "seen_at": None})
+            "where": "gpu-box", "input": "build v7 3f9c2a1", "run": "", "model": "", "effort": "", "state": "ready",
+            "phase": "", "waits_on": "", "ready_at": z(), "started_at": None, "first_result_at": None,
+            "first_measured_at": None, "ended_at": None, "updated_at": z(), "deadline": None, "ran": None,
+            "test": None, "launch": None, "result": "", "evidence": "", "next": "", "needs": "none",
+            "measured": False, "once": False, "seen_at": None})
         self.assertEqual(self.files(), [".lock", "train-v7.json"])
 
     def test_new_as_running_stamps_started_at(self):
@@ -124,7 +157,8 @@ class CommandTests(Runs):
         for bad in ("Train", ".x", "_x", "a/b", "a b", "ü", "x" * 65, ""):
             for args in (["new", bad, "--what", "x", "--owner", "o"], ["start", bad], ["wait", bad, "--on", "x"],
                          ["result", bad, "0.8"], ["cancel", bad, "--why", "x"], ["set", bad, "next=x"],
-                         ["done", bad, "--ran", "yes", "--test", "pass", "--launch", "allowed"], ["ack", bad]):
+                         ["done", bad, "--ran", "yes", "--test", "pass", "--launch", "allowed"], ["ack", bad],
+                         ["show", bad]):
                 with self.subTest(bad=bad, command=args[0]):
                     code, out, err = self.go(*args)
                     self.assertEqual((code, out), (2, ""))
@@ -335,9 +369,400 @@ class CommandTests(Runs):
     def test_the_manual_names_every_command_and_field(self):
         # the docstring is what other agents read
         for word in (*M.COMMANDS, *M.FIELDS, *M.STATES, "--root", "--ready-minutes", "Exit codes", "runs_line",
-                     "exceptions(folder, now, ready_minutes)", "load(folder)", M.READY_KEY):
+                     "exceptions(folder, now, ready_minutes)", "load(folder)", M.READY_KEY, M.AUTOCODE_ENV, "--once",
+                     "--phase", "--run", "--model", "--effort", *(key for _name, key in M.CLOCKS), M.USED_UP):
             with self.subTest(word=word):
                 self.assertIn(word, M.__doc__)
+
+
+class FieldTests(Runs):
+    """The fields of 0.17.0: phase, once, first_measured_at, and run, model and effort through `set`."""
+
+    def test_new_takes_a_phase_and_once(self):
+        self.assertEqual(self.new("t1", "--phase", " Waiting  for\nthe GPU ", "--once"), "t1: ready\n")
+        rec = self.rec()
+        # any text on one line is kept
+        self.assertEqual((rec["phase"], rec["once"]), ("Waiting for the GPU", True))
+        self.new("t2", "--state", "running", "--phase", "building")
+        rec = self.rec("t2")
+        self.assertEqual((rec["phase"], rec["once"], rec["state"]), ("building", False, "running"))
+
+    def test_done_and_cancel_empty_the_phase(self):
+        self.new("t1", "--state", "running", "--phase", "testing")
+        self.ok("done", "t1", "--ran", "yes", "--test", "pass", "--launch", "allowed", minutes=5)
+        self.assertEqual((self.rec()["phase"], self.rec()["state"]), ("", "done"))
+        self.new("t2", "--phase", "review")
+        self.ok("cancel", "t2", "--why", "not needed", minutes=5)
+        self.assertEqual((self.rec("t2")["phase"], self.rec("t2")["state"]), ("", "cancelled"))
+        # the other commands keep it
+        self.new("t3", "--phase", "fixing")
+        self.ok("start", "t3", minutes=1)
+        self.ok("wait", "t3", "--on", "a GPU", minutes=2)
+        self.ok("result", "t3", "0.8", minutes=3)
+        self.assertEqual(self.rec("t3")["phase"], "fixing")
+
+    def test_a_done_said_again_on_a_record_of_before_is_not_a_change(self):
+        # a record written before these fields were there: the same answers again write nothing
+        self.put("t1", state="done", ran=True, test="pass", launch="allowed", ended_at=z(), waits_on="")
+        before = (self.folder / "t1.json").read_text()
+        self.ok("done", "t1", "--ran", "yes", "--test", "pass", "--launch", "allowed", minutes=9)
+        self.assertEqual((self.folder / "t1.json").read_text(), before)
+
+    def test_set_takes_who_runs_it_the_phase_and_once(self):
+        self.new()
+        out = self.ok("set", "t1", "run=demo:master:train:7", "model=anthropic/claude-opus-5-5", "effort= high ",
+                      "phase=review", "once=yes", minutes=3)
+        self.assertEqual(out, "t1: run, model, effort, phase, once set\n")
+        rec = self.rec()
+        self.assertEqual((rec["run"], rec["model"], rec["effort"], rec["phase"], rec["once"]),
+                         ("demo:master:train:7", "anthropic/claude-opus-5-5", "high", "review", True))
+        self.ok("set", "t1", "run=", "phase=", "once=no", minutes=4)
+        rec = self.rec()
+        self.assertEqual((rec["run"], rec["model"], rec["phase"], rec["once"]),
+                         ("", "anthropic/claude-opus-5-5", "", False))
+        before = (self.folder / "t1.json").read_text()
+        for pair, why in {"once=maybe": "once is yes or no", "first_measured_at=x": "not set by hand"}.items():
+            with self.subTest(pair=pair):
+                code, out, err = self.go("set", "t1", "phase=fixed", pair, minutes=5)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn(why, err)
+        self.assertEqual((self.folder / "t1.json").read_text(), before)
+
+    def test_the_first_real_measurement_is_stamped_once(self):
+        self.new("t1", "--state", "running")
+        # a first result that is a technical check is no measurement
+        self.ok("result", "t1", "the build passed its smoke test", minutes=10)
+        rec = self.rec()
+        self.assertEqual((rec["first_result_at"], rec["first_measured_at"], rec["measured"]), (z(10), None, False))
+        self.ok("result", "t1", "epoch 3: 0.812 on the holdout", "--measured", minutes=38)
+        self.ok("result", "t1", "epoch 6: 0.815 on the holdout", "--measured", minutes=70)
+        self.ok("done", "t1", "--ran", "yes", "--test", "pass", "--launch", "allowed", "--result", "0.816",
+                "--measured", minutes=90)
+        rec = self.rec()
+        self.assertEqual((rec["first_result_at"], rec["first_measured_at"], rec["ended_at"], rec["measured"]),
+                         (z(10), z(38), z(90), True))
+
+    def test_done_stamps_the_first_real_measurement_when_it_brings_it(self):
+        self.new("t1", "--state", "running")
+        self.ok("done", "t1", "--ran", "yes", "--test", "pass", "--launch", "allowed", "--result", "0.81",
+                "--measured", minutes=60)
+        self.assertEqual(self.rec()["first_measured_at"], z(60))
+        # without --measured nothing is stamped, and `set` stamps nothing: the commands that bring a result do
+        self.new("t2", "--state", "running")
+        self.ok("done", "t2", "--ran", "yes", "--test", "pass", "--launch", "allowed", "--result", "built",
+                minutes=60)
+        self.ok("set", "t2", "measured=yes", minutes=61)
+        rec = self.rec("t2")
+        self.assertEqual((rec["first_measured_at"], rec["measured"]), (None, True))
+        # a record of before these fields gets the stamp with its first measured result
+        self.put("t3", state="running", started_at=z())
+        self.ok("result", "t3", "0.8", "--measured", minutes=7)
+        self.assertEqual(self.rec("t3")["first_measured_at"], z(7))
+        self.assertEqual(list(self.rec("t3")), list(M.FIELDS))
+
+    def test_a_once_run_that_failed_says_what_it_used_up(self):
+        said = {"state": "failed", "result": "out of memory at step 3", "next": "run it on gpu-2"}
+        no = {"state": "done", "ran": True, "test": "fail", "launch": "held", "result": "0.795", "next": "drop it"}
+        self.put("a-failed", **said, once=True)
+        self.put("b-check", **no, once=True)
+        # not for a run that may be done again, a next step that is only held, or a once that is not the JSON true
+        self.put("c-failed", **said)
+        self.put("d-held", state="done", ran=True, test="pass", launch="held", result="built", next="review it",
+                 once=True)
+        self.put("e-fine", state="done", ran=True, test="pass", launch="allowed", once=True)
+        self.put("f-text", **said, once="yes")
+        self.put("g-open", state="running", once=True)
+        self.assertEqual(M.exceptions(self.folder, T0, 30), [
+            ("a-failed", "a-failed failed: out of memory at step 3; next: run it on gpu-2" + USED_UP),
+            ("b-check", "b-check ran and its check said no: 0.795; next: drop it" + USED_UP),
+            ("c-failed", "c-failed failed: out of memory at step 3; next: run it on gpu-2"),
+            ("d-held", "d-held is done and its next step is held: built; next: review it"),
+            ("f-text", "f-text failed: out of memory at step 3; next: run it on gpu-2")])
+        self.assertEqual(USED_UP, M.USED_UP)
+
+    def test_the_other_exceptions_of_a_once_run_are_as_before(self):
+        self.put("a", state="failed", needs="owner", next="ask for a new split", once=True, measured=True)
+        self.put("b", state="done", test="pass", launch="allowed", measured=True, result="0.81", once=True)
+        self.assertEqual(self.texts(), [
+            "a failed: no result recorded; next: ask for a new split" + USED_UP,
+            "a failed and waits for a decision of the owner: ask for a new split",
+            "b brought a result: 0.81"])
+
+    def test_once_through_the_commands_reaches_check_and_the_hourly_flag(self):
+        self.new("t1", "--once", "--state", "running")
+        self.ok("done", "t1", "--ran", "no", "--test", "none", "--launch", "n/a", "--result", "the scorer crashed",
+                "--next", "ask for a fresh split", minutes=5)
+        told = "t1 failed: the scorer crashed; next: ask for a fresh split" + USED_UP
+        self.assertEqual(self.go("check", minutes=6), (0, told + "\n", ""))
+        self.assertEqual(M.runs_line(self.folder, at(6), 30)[1], told)
+        # an ack silences it as it does the others
+        self.ok("ack", "t1", minutes=7)
+        self.assertEqual(self.go("check", minutes=8)[0], 1)
+
+
+class StartTests(Runs):
+    """`start` records who runs it: what is given, else what autocode says of a job's run."""
+
+    def autocode(self, agent=JOB_RUN, registered=True, code=0, out=None, sleep=0, session="ses_test"):
+        """This session as an autocode session whose `autocode me --json` answers with this agent."""
+        d = self.root / "autocode"
+        d.mkdir(exist_ok=True)
+        (d / "autocode.py").write_text(FAKE_AUTOCODE)
+        doc = {"registered": registered, "session": "ses_test", **({"agent": agent} if registered else {})}
+        (d / "me.json").write_text(json.dumps({"out": json.dumps(doc, indent=2) if out is None else out,
+                                               "code": code, "sleep": sleep, "err": "a notice on stderr\n"}))
+        self.environ(**{M.AUTOCODE_ENV: str(d / "autocode.py"), "AUTOCODE_SESSION": session})
+
+    def calls(self):
+        log = self.root / "autocode" / "calls.jsonl"
+        return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+
+    def who(self, rid="t1"):
+        rec = self.rec(rid)
+        return rec["run"], rec["model"], rec["effort"]
+
+    def test_start_sets_what_is_given(self):
+        self.new()
+        out = self.ok("start", "t1", "--where", "gpu-2", "--run", " demo:master:train:7 ", "--model",
+                      "anthropic/claude-opus-5-5", "--effort", "high", "--phase", "building", minutes=4)
+        self.assertEqual(out, f"t1: running since {z(4)}\n")
+        rec = self.rec()
+        self.assertEqual((rec["state"], rec["where"], rec["phase"], rec["started_at"], *self.who()),
+                         ("running", "gpu-2", "building", z(4), "demo:master:train:7", "anthropic/claude-opus-5-5",
+                          "high"))
+        # said again with another phase: that changes, the rest and the first start stay
+        self.assertEqual(self.ok("start", "t1", "--phase", "testing", minutes=30), f"t1: running since {z(4)}\n")
+        rec = self.rec()
+        self.assertEqual((rec["phase"], rec["where"], rec["updated_at"], *self.who()),
+                         ("testing", "gpu-2", z(30), "demo:master:train:7", "anthropic/claude-opus-5-5", "high"))
+        # an empty value is given too: it empties the field
+        self.ok("start", "t1", "--phase", "", "--model", "", minutes=31)
+        self.assertEqual((self.rec()["phase"], self.rec()["model"]), ("", ""))
+
+    def test_a_jobs_run_is_recorded_by_itself(self):
+        self.new()
+        self.autocode()
+        # the line printed is as before: nothing is said of the call
+        self.assertEqual(self.go("start", "t1", minutes=4), (0, f"t1: running since {z(4)}\n", ""))
+        self.assertEqual(self.who(), ("demo:master:train:2026-12-19T12:04", "anthropic/claude-opus-5-5", "high"))
+        self.assertEqual(self.calls(), [["me", "--json"]])
+        # the record has its run now: autocode is not asked again, and nothing is written
+        before = (self.folder / "t1.json").read_text()
+        self.assertEqual(self.ok("start", "t1", minutes=9), f"t1: running since {z(4)} (as it was)\n")
+        self.assertEqual((self.folder / "t1.json").read_text(), before)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_a_record_made_as_running_gets_its_run_with_the_runs_own_start(self):
+        self.new("t1", "--state", "running")
+        self.autocode()
+        self.assertEqual(self.ok("start", "t1", minutes=3), f"t1: running since {z()}\n")
+        rec = self.rec()
+        self.assertEqual((rec["run"], rec["started_at"], rec["updated_at"]),
+                         ("demo:master:train:2026-12-19T12:04", z(), z(3)))
+
+    def test_a_run_that_is_given_or_there_is_not_asked_for(self):
+        self.autocode()
+        self.new("t1")
+        self.ok("start", "t1", "--run", "by-hand")
+        self.assertEqual(self.who(), ("by-hand", "", ""))
+        # an empty --run is given too
+        self.new("t2")
+        self.ok("start", "t2", "--run", "")
+        self.assertEqual(self.who("t2"), ("", "", ""))
+        # a run that the record has stays, with its model
+        self.new("t3")
+        self.ok("set", "t3", "run=demo:master:eval:3", "model=m-planned")
+        self.ok("start", "t3", "--effort", "low")
+        self.assertEqual(self.who("t3"), ("demo:master:eval:3", "m-planned", "low"))
+        self.assertEqual(self.calls(), [])
+
+    def test_what_is_given_wins_over_what_autocode_says(self):
+        self.new()
+        self.ok("set", "t1", "model=m-planned", "effort=low")
+        self.autocode()
+        # the run and the effort are the job run's own; the model is the one given
+        self.ok("start", "t1", "--model", "m-given", minutes=1)
+        self.assertEqual(self.who(), ("demo:master:train:2026-12-19T12:04", "m-given", "high"))
+        # what autocode does not name stays as it is
+        self.new("t2")
+        self.ok("set", "t2", "model=m-planned", "effort=low")
+        self.autocode({"id": "demo:master:train:8", "description": "run of job demo:master:train", "model": None})
+        self.ok("start", "t2", minutes=1)
+        self.assertEqual(self.who("t2"), ("demo:master:train:8", "m-planned", "low"))
+
+    def test_a_notice_before_the_report_is_skipped(self):
+        self.new()
+        doc = {"registered": True, "agent": JOB_RUN}
+        self.autocode(out="autocode: a newer version is there\n" + json.dumps(doc) + "\n")
+        self.ok("start", "t1")
+        self.assertEqual(self.who()[0], "demo:master:train:2026-12-19T12:04")
+
+    def test_with_no_answer_the_fields_stay_and_nothing_is_said(self):
+        not_a_run = {"id": "demo:master", "description": "Works the demo competition.", "model": "m", "effort": "high"}
+        cases = {
+            "the master's own session": lambda: self.autocode(not_a_run),
+            "no description": lambda: self.autocode({"id": "x", "model": "m"}),
+            "a run with no ID": lambda: self.autocode({"description": "run of job demo:master:train", "model": "m"}),
+            "an agent that is no object": lambda: self.autocode("run of job demo:master:train"),
+            "not registered": lambda: self.autocode(registered=False),
+            "the command fails": lambda: self.autocode(code=1),
+            "no JSON": lambda: self.autocode(out="autocode: no server\n"),
+            "half a report": lambda: self.autocode(out='{"registered": true, "agent": {"id": "dem'),
+            "a list": lambda: self.autocode(out="[1, 2]"),
+            "no such command": lambda: self.environ(**{M.AUTOCODE_ENV: str(self.root / "none" / "autocode"),
+                                                       "AUTOCODE_SESSION": "ses_test"}),
+        }
+        for i, (name, case) in enumerate(cases.items()):
+            with self.subTest(name):
+                rid = f"t{i}"
+                self.new(rid)
+                self.ok("set", rid, "model=m-planned")
+                case()
+                self.assertEqual(self.go("start", rid, minutes=2), (0, f"{rid}: running since {z(2)}\n", ""))
+                self.assertEqual(self.who(rid), ("", "m-planned", ""))
+
+    def test_autocode_is_not_called_where_it_is_switched_off_or_no_session_is(self):
+        for i, env in enumerate(({M.AUTOCODE_ENV: "off"}, {"AUTOCODE_SESSION": None}, {"AUTOCODE_SESSION": ""})):
+            with self.subTest(env=env):
+                self.new(f"t{i}")
+                self.autocode()
+                self.environ(**env)
+                self.assertEqual(self.go("start", f"t{i}")[0], 0)
+                self.assertEqual(self.who(f"t{i}"), ("", "", ""))
+        self.assertEqual(self.calls(), [])
+
+    def test_the_default_command_is_autocode_and_never_run_outside_a_session(self):
+        self.new()
+        self.environ(**{M.AUTOCODE_ENV: None, "AUTOCODE_SESSION": None})
+        with mock.patch.object(M.subprocess, "run", side_effect=AssertionError("called")) as run:
+            self.ok("start", "t1")
+            self.assertEqual(run.call_count, 0)
+        # in a session it is `autocode me --json`, with the time limit
+        self.new("t2")
+        self.environ(AUTOCODE_SESSION="ses_test")
+        with mock.patch.object(M.subprocess, "run", side_effect=FileNotFoundError(2, "No such file")) as run:
+            self.assertEqual(self.go("start", "t2"), (0, f"t2: running since {z()}\n", ""))
+        self.assertEqual(run.call_args[0][0], ["autocode", "me", "--json"])
+        self.assertEqual(run.call_args[1]["timeout"], 5)
+
+    def test_an_answer_that_takes_too_long_is_given_up(self):
+        self.new()
+        self.autocode(sleep=30)
+        began = time.monotonic()
+        with mock.patch.object(M, "AUTOCODE_SECONDS", 0.5):
+            self.assertEqual(self.go("start", "t1", minutes=2), (0, f"t1: running since {z(2)}\n", ""))
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual((self.rec()["state"], *self.who()), ("running", "", "", ""))
+        self.assertEqual(M.AUTOCODE_SECONDS, 5)
+
+    def test_a_record_that_ended_or_is_not_there_is_refused_without_asking(self):
+        self.autocode()
+        self.new()
+        self.ok("cancel", "t1", "--why", "not needed")
+        for rid, why in (("t1", "t1 is cancelled"), ("nope", "no run record nope")):
+            with self.subTest(rid):
+                code, out, err = self.go("start", rid, minutes=3)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn(why, err)
+        self.assertEqual((self.calls(), self.who()), ([], ("", "", "")))
+
+
+class ShowTests(Runs):
+    PATH = f"__data/kaggle/{SLUG}/runs/"
+
+    def test_show_is_the_record_as_a_receipt(self):
+        self.new("train-v7", "--line", "wider net", "--where", "gpu-box", "--input", "build v7 3f9c2a1", "--once",
+                 "--deadline", "6h")
+        self.ok("start", "train-v7", "--run", "demo:master:train:7", "--model", "anthropic/claude-opus-5-5",
+                "--effort", "high", "--phase", "testing", minutes=4)
+        self.ok("result", "train-v7", "the build passed its smoke test", minutes=20)
+        self.ok("result", "train-v7", "epoch 3: 0.812 on the holdout", "--measured", minutes=42)
+        self.assertEqual(self.ok("show", "train-v7", minutes=50).splitlines(), [
+            self.PATH + "train-v7.json",
+            "what: Train v7 on the full set",
+            "line: wider net",
+            "owner: worker-2",
+            "where: gpu-box",
+            "input: build v7 3f9c2a1",
+            "ran by: demo:master:train:7, model anthropic/claude-opus-5-5, effort high",
+            "state: running, phase testing",
+            f"recorded: {z()}",
+            f"started: {z(4)}",
+            f"first result: {z(20)}",
+            f"first real measurement: {z(42)}",
+            "result: epoch 3: 0.812 on the holdout",
+            "once: yes: it uses up what it runs on"])
+        self.ok("done", "train-v7", "--ran", "yes", "--test", "fail", "--launch", "held", "--result",
+                "0.795 on the holdout, base 0.800: no gain", "--evidence", "runs/v7/eval.json", "--next",
+                "drop the wider net", "--needs", "master", "--measured", minutes=60)
+        self.assertEqual(self.ok("show", "train-v7", minutes=61).splitlines()[7:], [
+            "state: done",
+            f"recorded: {z()}",
+            f"started: {z(4)}",
+            f"first result: {z(20)}",
+            f"first real measurement: {z(42)}",
+            f"ended: {z(60)}",
+            "answers: ran yes, test fail, launch held",
+            "result: 0.795 on the holdout, base 0.800: no gain",
+            "evidence: runs/v7/eval.json",
+            "next: drop the wider net",
+            "needs: master",
+            "once: yes: it uses up what it runs on"])
+
+    def test_show_has_only_the_lines_that_have_a_value(self):
+        self.new()
+        self.assertEqual(self.ok("show", "t1").splitlines(),
+                         [self.PATH + "t1.json", "what: Train v7 on the full set", "owner: worker-2", "state: ready",
+                          f"recorded: {z()}"])
+        # what a waiting run waits on is on its state's line
+        self.ok("wait", "t1", "--on", "the GPU that eval-v6 holds (worker-1)", minutes=3)
+        self.assertEqual(self.ok("show", "t1").splitlines()[3],
+                         "state: waiting, waits on the GPU that eval-v6 holds (worker-1)")
+        # a run that did not run: the answers it has
+        self.ok("done", "t1", "--ran", "no", "--test", "none", "--launch", "n/a", minutes=5)
+        self.assertEqual(self.ok("show", "t1").splitlines()[3:],
+                         ["state: failed", f"recorded: {z()}", f"ended: {z(5)}", "answers: ran no, test none, "
+                          "launch n/a"])
+        # a model with no run, as a plan may set it
+        self.new("t2")
+        self.ok("set", "t2", "model=m-planned")
+        self.assertEqual(self.ok("show", "t2").splitlines()[3], "ran by: model m-planned")
+
+    def test_show_reads_a_record_written_by_hand_and_cuts_nothing(self):
+        long = "0.81 on the holdout. " * 40
+        self.put("t1", state="Running ", result=long + "\nSecond line.", note="kept", ran=None, once="yes",
+                 needs="none", evidence=["a", "b"])
+        self.assertEqual(self.ok("show", "t1").splitlines(),
+                         [self.PATH + "t1.json", "what: A run.", "owner: worker-1", "state: running",
+                          f"recorded: {z()}", "result: " + long + "Second line.", "evidence: ['a', 'b']"])
+
+    def test_show_json_is_the_record_as_the_file_has_it(self):
+        self.put("t1", state="running", started_at=z(), note="kept", pid=4242)
+        on_disk = json.loads((self.folder / "t1.json").read_text())
+        doc = json.loads(self.ok("show", "t1", "--json"))
+        # nothing is added for the fields the file does not have
+        self.assertEqual(doc, on_disk)
+        self.assertNotIn("phase", doc)
+        # the id is the file's name, whatever the file says, and the state is read as the tool reads it
+        (self.folder / "t2.json").write_text(json.dumps({"id": "other", "state": " Ready"}))
+        self.assertEqual(json.loads(self.ok("show", "t2", "--json")), {"id": "t2", "state": "ready"})
+        self.new("t3", "--once")
+        self.assertEqual(json.loads(self.ok("show", "t3", "--json")), self.rec("t3"))
+
+    def test_show_writes_nothing(self):
+        self.put("t1", state="failed", result="out of memory")
+        before = (self.folder / "t1.json").read_bytes()
+        self.ok("show", "t1", minutes=5)
+        self.ok("show", "t1", "--json", minutes=5)
+        self.assertEqual(((self.folder / "t1.json").read_bytes(), self.files()), (before, ["t1.json"]))
+        # an exception that was told is told still
+        self.assertEqual(len(self.texts(minutes=6)), 1)
+
+    def test_show_of_a_record_that_is_not_there(self):
+        code, out, err = self.go("show", "nope")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("no run record nope", err)
+        self.assertFalse(self.folder.exists())
 
 
 def cells(out):
@@ -397,37 +822,57 @@ class ListTests(Runs):
         self.assertEqual(sorted(doc), ["at", "bad", "clocks", "runs"])
         self.assertEqual((doc["at"], [r["id"] for r in doc["runs"]]), (z(), ["run-a", "wait-b", "ready-c"]))
         self.assertEqual(doc["bad"], [{"id": "broken", "why": "is not a JSON object"}])
-        self.assertEqual(doc["clocks"], {"ready_to_start": None, "start_to_first_result": None})
+        self.assertEqual(doc["clocks"], {"ready_to_start": None, "start_to_first_result": None,
+                                         "start_to_first_measurement": None})
         self.assertEqual(len(json.loads(self.ok("list", "--all", "--json"))["runs"]), 5)
 
     def test_the_clocks_are_medians_over_the_last_seven_days(self):
-        self.put("a", state="done", ready_at=z(-100), started_at=z(-96), first_result_at=z(-58))
+        # a first result that is a technical check, and the real measurement after it
+        self.put("a", state="done", ready_at=z(-100), started_at=z(-96), first_result_at=z(-58),
+                 first_measured_at=z(-40))
         self.put("b", state="running", ready_at=z(-50), started_at=z(-40))
-        self.put("c", state="running", ready_at=z(-30), started_at=z(-28), first_result_at=z(-8))
+        self.put("c", state="running", ready_at=z(-30), started_at=z(-28), first_result_at=z(-8),
+                 first_measured_at=z(-4))
         # recorded as running from its first second: no wait as ready to count
         self.put("d", state="running", ready_at=z(-20), started_at=z(-20), first_result_at=z(-10))
         # older than seven days
         week = 7 * 1440
-        self.put("e", state="done", ready_at=z(-week - 500), started_at=z(-week - 100), first_result_at=z(-week - 1))
+        self.put("e", state="done", ready_at=z(-week - 500), started_at=z(-week - 100), first_result_at=z(-week - 1),
+                 first_measured_at=z(-week - 1))
         # a stamp that is no time counts nowhere
-        self.put("f", state="done", ready_at="soon", started_at=z(-5), first_result_at="later")
+        self.put("f", state="done", ready_at="soon", started_at=z(-5), first_result_at="later",
+                 first_measured_at="later")
         self.assertEqual(self.ok("list").splitlines()[-1],
-                         "ready to start: median 4 min (3 runs); start to first result: median 20 min (3 runs)")
+                         "ready to start: median 4 min (3 runs); start to first result: median 20 min (3 runs); "
+                         "start to first real measurement: median 40 min (2 runs)")
         self.assertEqual(json.loads(self.ok("list", "--json"))["clocks"],
                          {"ready_to_start": {"median_minutes": 4.0, "runs": 3},
-                          "start_to_first_result": {"median_minutes": 20.0, "runs": 3}})
+                          "start_to_first_result": {"median_minutes": 20.0, "runs": 3},
+                          "start_to_first_measurement": {"median_minutes": 40.0, "runs": 2}})
 
     def test_one_clock_without_the_other(self):
         self.put("a", state="running", ready_at=z(-100), started_at=z(-96))
         self.assertEqual(self.ok("list").splitlines()[-1],
-                         "ready to start: median 4 min (1 run); start to first result: no run yet")
+                         "ready to start: median 4 min (1 run); start to first result: no run yet; start to first "
+                         "real measurement: no run yet")
+        # the third alone: a real measurement of a run that was recorded as running
+        self.put("a", state="running", ready_at=z(-96), started_at=z(-96), first_measured_at=z(-6))
+        self.assertEqual(self.ok("list").splitlines()[-1],
+                         "ready to start: no run yet; start to first result: no run yet; start to first real "
+                         "measurement: median 90 min (1 run)")
 
     def test_the_clocks_come_from_the_commands_stamps(self):
         self.new("a")
         self.ok("start", "a", minutes=4)
-        self.ok("result", "a", "0.81", minutes=42)
+        self.ok("result", "a", "the build passed its smoke test", minutes=42)
         self.assertEqual(self.ok("list", minutes=50).splitlines()[-1],
-                         "ready to start: median 4 min (1 run); start to first result: median 38 min (1 run)")
+                         "ready to start: median 4 min (1 run); start to first result: median 38 min (1 run); "
+                         "start to first real measurement: no run yet")
+        # the first real measurement is a clock of its own
+        self.ok("result", "a", "0.81 on the holdout", "--measured", minutes=60)
+        self.assertEqual(self.ok("list", minutes=70).splitlines()[-1],
+                         "ready to start: median 4 min (1 run); start to first result: median 38 min (1 run); "
+                         "start to first real measurement: median 56 min (1 run)")
 
 
 class ExceptionTests(Runs):
@@ -756,7 +1201,8 @@ class CheckTests(Runs):
         cases = {"no command": [], "an unknown command": ["remove", "t1"], "check with an ID": ["check", "t1"],
                  "no minutes": ["check", "--ready-minutes", "0"], "minutes that are no number":
                  ["check", "--ready-minutes", "soon"], "list with an ID": ["list", "t1"], "start with no ID":
-                 ["start"], "an unknown option": ["start", "t1", "--force"], "result with no text": ["result", "t1"]}
+                 ["start"], "an unknown option": ["start", "t1", "--force"], "result with no text": ["result", "t1"],
+                 "show with no ID": ["show"], "show with two": ["show", "t1", "t2"]}
         for name, args in cases.items():
             with self.subTest(name):
                 code, out, _err = self.go(*args)
@@ -945,7 +1391,7 @@ class BadFileTests(Runs):
         for args in (["start", "broken"], ["wait", "broken", "--on", "x"], ["result", "broken", "0.8"],
                      ["done", "broken", "--ran", "yes", "--test", "pass", "--launch", "allowed"],
                      ["cancel", "broken", "--why", "x"], ["set", "broken", "next=x"], ["ack", "broken"],
-                     ["new", "broken", "--what", "x", "--owner", "o"]):
+                     ["new", "broken", "--what", "x", "--owner", "o"], ["show", "broken"]):
             with self.subTest(args[0]):
                 code, out, _err = self.go(*args)
                 self.assertEqual((code, out), (2, ""))
@@ -1053,6 +1499,10 @@ def real(minutes_ago=0.0):
 class ProjectTests(Project):
     """The tool as a command in a project: its folder, and the pack's setting."""
 
+    def setUp(self):
+        super().setUp()
+        self.env[M.AUTOCODE_ENV] = "off"
+
     def run_original(self, *args, cwd=None):
         p = subprocess.run([sys.executable, str(TOOL), *args], cwd=cwd or self.root, capture_output=True, text=True,
                            env=self.env, timeout=60)
@@ -1078,6 +1528,25 @@ class ProjectTests(Project):
         rec = json.loads(self.store("runs", "t1.json").read_text())
         self.assertEqual((rec["state"], rec["result"]), ("running", "0.81"))
         self.assertEqual(self.calls(), [])
+        # the receipt names the record from the project root, wherever it is asked from
+        for cwd, more in ((self.root, []), (self.root / "src" / "deep", []), (self.tmp, ["--root", str(self.root)])):
+            code, out, err = self.run_original(SLUG, "show", "t1", *more, cwd=cwd)
+            self.assertEqual((code, out.splitlines()[0]), (0, f"__data/kaggle/{SLUG}/runs/t1.json"), err)
+
+    def test_a_jobs_run_is_recorded_from_the_command(self):
+        d = self.tmp / "autocode"
+        d.mkdir()
+        (d / "autocode.py").write_text(FAKE_AUTOCODE)
+        (d / "me.json").write_text(json.dumps({"out": json.dumps({"registered": True, "agent": JOB_RUN})}))
+        self.env.update({M.AUTOCODE_ENV: str(d / "autocode.py"), "AUTOCODE_SESSION": "ses_test"})
+        self.assertEqual(self.tool("kaggle_runs.py", SLUG, "new", "t1", "--what", "Train v7", "--owner", "train")[0], 0)
+        code, out, err = self.tool("kaggle_runs.py", SLUG, "start", "t1")
+        self.assertEqual((code, err), (0, ""))
+        self.assertRegex(out, r"^t1: running since \S+\n$")
+        code, out, _err = self.tool("kaggle_runs.py", SLUG, "show", "t1")
+        self.assertEqual((code, out.splitlines()[3]),
+                         (0, "ran by: demo:master:train:2026-12-19T12:04, model anthropic/claude-opus-5-5, effort "
+                             "high"))
 
     def test_outside_a_project_or_task_it_stops(self):
         code, out, err = self.run_original(SLUG, "check", cwd=self.tmp)
