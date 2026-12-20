@@ -3,6 +3,10 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.18.1: `kaggle_resume.py pin` takes evidence under a top-level link the pack declares (`"linked_roots"` in
+  `<pack>/housekeeping.json`: a `__data` or `__out` kept on another drive), which it refused as outside the
+  project. A pin remembers where such a link pointed, and no longer holds when the link points elsewhere or a
+  folder on the way to a pinned file was swapped for a link.
 - 0.18.0: a small start after a compaction (the rule's OD63). The notes, `context.md`, hold the current state in
   about 50 lines, with older detail in an archive, and the hourly check `pack` flags them over 60 lines (it was
   200). The first turn after a compaction reads the card, the notes, the messages that wait and one resume

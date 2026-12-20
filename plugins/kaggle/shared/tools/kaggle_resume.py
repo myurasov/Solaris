@@ -1,4 +1,4 @@
-# rev. 1
+# rev. 2
 
 """kaggle_resume: where the work stands after a compaction, in about twenty short lines.
 
@@ -21,6 +21,8 @@ What it reads
   <root>/__data/kaggle/<slug>/resume.json   the checkpoint file, which this tool alone writes
   <pack>/.memory/config.json, else <pack>/defaults.json
                                             "owner.timezone"
+  <pack>/housekeeping.json                  "linked_roots": the top-level entries of the root that are links to
+                                            folders elsewhere, on another drive, say
 
 <root> is the project root or task folder around the working directory, found as kaggle_runs.py finds it; --root
 DIR names it instead, before or after the command. Times are shown in the owner's zone as the dashboard shows them
@@ -45,10 +47,15 @@ Commands (checkpoint, pin and unpin print one line)
       The master checked this run's result itself, by a fresh check, and wants to rely on that after a compaction
       for as long as nothing under it changes. The tool checks nothing about the result: it records what the
       master checked and notices later whether that is unchanged. The record must be done or failed. The files
-      pinned are the record's evidence, when that text names a regular file inside the root (a path from the
+      pinned are the record's evidence, when that text names a regular file inside the project (a path from the
       root, or an absolute path), and each PATH: a regular file, or a folder, which stands for every regular
-      file under it. A relative PATH is taken from the working directory. Refused, with nothing written: a path
-      outside the root, a symlink, a file that is not there, a folder with more than 200 files (name the
+      file under it. A relative PATH is taken from the working directory. A file is inside the project when its
+      real path is under the root, or under a linked root that the pack declares: a name in "linked_roots" of
+      <pack>/housekeeping.json that is one top-level entry of the root, a symlink to a folder that is not the
+      root or a folder above it. Such a file is named from the link (__out/jobs/x/stdout), also when PATH names
+      it where the link points, and the pin remembers where each link it went through pointed. Refused, with
+      nothing written: a path outside the root and its declared linked roots, a symlink (a declared linked root
+      itself is taken as its folder), a file that is not there, a folder with more than 200 files (name the
       files), a file over 100 MB (pin its manifest or its hash file instead), a file that changes while it is
       read (its size and its time are compared before and after), and a pin with no file at all. A pin replaces
       an older pin of that ID. With no checkpoint file yet it writes one that holds pins only.
@@ -59,9 +66,11 @@ Commands (checkpoint, pin and unpin print one line)
           kaggle_resume.py <slug> unpin train-v7
       prints "Unpinned train-v7", or "train-v7 was not pinned".
 
-A pin holds while its record is there with the same fingerprint and every pinned file is a regular file with the
-same sha256. Else it is stale, with the first reason found: "its record is gone", "its record changed", "PATH is
-gone", "PATH changed", "PATH cannot be read".
+A pin holds while its record is there with the same fingerprint, each linked root it went through is declared and
+points where it pointed, and every pinned file is where it was pinned, a regular file with the same sha256. Else
+it is stale, with the first reason found: "its record is gone", "its record changed", "NAME points elsewhere now"
+(a linked root that is no longer declared, or has another target), "PATH is not where it was pinned" (a folder
+on the way to it was swapped for a link), "PATH is gone", "PATH changed", "PATH cannot be read".
 
 The summary
 
@@ -138,7 +147,11 @@ rename), one writer at a time (a lock file in that folder):
    "pins": {"<id>": {"at": "2026-12-20T12:00:00Z", "record": "<fingerprint>",
                      "answers": "ran yes, test pass, launch allowed",
                      "result": "<the record's result on one line, 160 characters at most>",
-                     "files": {"<path from the root, with />": "<sha256>"}}}}
+                     "files": {"<path from the root, with />": "<sha256>"},
+                     "roots": {"<linked root>": "<where it pointed>"}}}}
+
+A pin has "roots" only when a file of it is under a linked root: those it went through, each with its target at
+the time of the pin.
 
 A record's fingerprint is the sha256 of its JSON (sorted keys) without updated_at and seen_at, and without a field
 that holds what kaggle_runs.py writes where nothing was set (an empty text, null, needs none, measured or once
@@ -154,6 +167,8 @@ Edges
   a status JSON that is not JSON, or cannot be   `show` says so under DECIDE; `checkpoint` keeps the lines of the
   read                                           old checkpoint and says so
   no status JSON, or no research lines in it     there are no lines: those of the checkpoint are no longer listed
+  no <pack>/housekeeping.json, one that is not   there is no linked root: only what is under the root is inside
+  JSON, or a "linked_roots" that is no list      the project
   a page that does not exist                     exit 2: "page must be 1 to Q"
 
 Exit codes: 0 done; 2 bad usage: no project or task folder, a page that does not exist, an ID that is no run ID, a
@@ -181,6 +196,9 @@ RUNS_TOOL, DASH_TOOL = "kaggle_runs", "kaggle_dash"
 R = D = None
 FILE = "resume.json"
 VERSION = 1
+# the pack's file that declares the linked roots, and its key: top-level entries of the root that are links to
+# folders elsewhere
+HOUSEKEEPING, LINKED_KEY = "housekeeping.json", "linked_roots"
 EXIT_USAGE, EXIT_FAILED = 2, 3
 SLUG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # no printed line has more display cells than this; a page has this many items, and the least --lines takes
@@ -328,7 +346,7 @@ def is_checkpoint(doc):
     if not texts(doc.get("runs")) or not texts(doc.get("lines")) or not isinstance(doc.get("pins"), dict):
         return False
     return all(isinstance(p, dict) and isinstance(p.get("record"), str) and texts(p.get("files"))
-               for p in doc["pins"].values())
+               and ("roots" not in p or texts(p["roots"])) for p in doc["pins"].values())
 
 
 def read_checkpoint(path):
@@ -352,15 +370,27 @@ def write_checkpoint(path, doc):
     R.write_atomic(path, json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 
 
-def stale(root, rid, pin, prints):
-    """Why a pin no longer holds, the first reason found; None while it holds. prints: {id: fingerprint} of the
-    records of now."""
+def stale(root, links, rid, pin, prints):
+    """Why a pin no longer holds, the first reason found; None while it holds. links: the linked roots of now;
+    prints: {id: fingerprint} of the records of now."""
     if rid not in prints:
         return "its record is gone"
     if prints[rid] != pin["record"]:
         return "its record changed"
+    roots = pin.get("roots") or {}
+    for name, target in sorted(roots.items()):
+        # no longer declared, or no longer the link it was: one reason for both
+        if links.get(name) != target:
+            return f"{D.text(name)} points elsewhere now"
     for name, value in sorted(pin["files"].items()):
+        first, _slash, rest = name.partition("/")
+        # where it was pinned: under the root, or under the target its linked root had
+        was = os.path.join(roots[first], rest) if first in roots else os.path.join(root, name)
         try:
+            # the real path of its folder: a folder on the way that was swapped for a link leads elsewhere. A file
+            # that is a link itself is no regular file, and reads as changed below
+            if os.path.join(os.path.realpath(Path(root, name).parent), Path(name).name) != was:
+                return f"{D.text(name)} is not where it was pinned"
             st = os.lstat(Path(root, name))
             # a file over the limit was not pinned as it is now: it is not read
             if not stat.S_ISREG(st.st_mode) or st.st_size > FILE_MAX or digest(Path(root, name)) != value:
@@ -374,21 +404,59 @@ def stale(root, rid, pin, prints):
 
 # ---- the files of a pin
 
-def inside(root, path):
-    """A path's place under the root, with /, links followed; None for a path outside it."""
+def linked_roots(root):
+    """{name: target} of the linked roots the pack declares: the names in "linked_roots" of its housekeeping.json
+    that are one top-level entry of the root, a symlink to a folder that is not the root or a folder above it (a
+    link to / or to a parent would put everything inside). The target is the link's real path. No pack, no file,
+    bad JSON or another shape: none, with no word."""
+    pack = R.pack_of(root)
+    doc = R.read_json(pack / HOUSEKEEPING) if pack else None
+    names = doc.get(LINKED_KEY) if isinstance(doc, dict) else None
+    out = {}
+    for name in names if isinstance(names, list) else ():
+        if not isinstance(name, str) or not name or "/" in name or os.sep in name or name in (".", ".."):
+            continue
+        try:
+            target = Path(os.path.realpath(Path(root, name)))
+            if os.path.islink(Path(root, name)) and target.is_dir() and target != root and target not in root.parents:
+                out[name] = str(target)
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def place(root, links, path):
+    """(a file's place in the project, with /, the linked root it is under or None), by its real path: its path
+    from the root, else the linked root's name and its path from that link's target. (None, None) for a path
+    outside the root and the linked roots: also one that leaves a linked root through a link inside it."""
+    real = Path(os.path.realpath(path))
     try:
-        return Path(os.path.realpath(path)).relative_to(root).as_posix()
+        return real.relative_to(root).as_posix(), None
     except ValueError:
-        return None
+        pass
+    # of two linked roots, one inside the other, the inner one names the file
+    for name, target in sorted(links.items(), key=lambda x: (-len(Path(x[1]).parts), x[0])):
+        try:
+            return (Path(name) / real.relative_to(target)).as_posix(), name
+        except ValueError:
+            continue
+    return None, None
 
 
-def evidence_file(root, rec):
-    """A record's evidence as a file to pin: its real path when the text names a regular file inside the root, from
-    the root or by an absolute path; else None."""
+def outside(root, text):
+    """The refusal of a path that has no place in the project."""
+    pack = R.pack_of(root)
+    return Stop(EXIT_USAGE, f"{text} is outside the project root {root} and its declared linked roots "
+                f'("{LINKED_KEY}" in {R.rel(pack) if pack else "<pack>"}/{HOUSEKEEPING})')
+
+
+def evidence_file(root, links, rec):
+    """A record's evidence as a file to pin: its real path when the text names a regular file inside the project,
+    from the root or by an absolute path; else None."""
     text = D.text(rec.get("evidence"))
     try:
         path = Path(root, text)
-        if not text or os.path.islink(path) or inside(root, path) is None:
+        if not text or os.path.islink(path) or place(root, links, path)[0] is None:
             return None
         real = Path(os.path.realpath(path))
         return real if stat.S_ISREG(os.lstat(real).st_mode) else None
@@ -396,16 +464,18 @@ def evidence_file(root, rec):
         return None
 
 
-def named(root, text):
+def named(root, links, text):
     """The files a PATH of `pin` stands for, as real paths: a regular file itself, a folder every regular file
     under it. A relative path is taken from the working directory."""
     path = os.path.abspath(text)
     if not os.path.lexists(path):
         raise Stop(EXIT_USAGE, f"{text} is not there")
-    if os.path.islink(path):
+    # a link is refused, but a declared linked root itself: that is its folder
+    if os.path.islink(path) and not (os.path.basename(path) in links
+                                     and os.path.realpath(os.path.dirname(path)) == str(root)):
         raise Stop(EXIT_USAGE, f"{text} is a symlink: name the file itself")
-    if inside(root, path) is None:
-        raise Stop(EXIT_USAGE, f"{text} is outside the project root {root}")
+    if place(root, links, path)[0] is None:
+        raise outside(root, text)
     real = Path(os.path.realpath(path))
     mode = os.lstat(real).st_mode
     if stat.S_ISREG(mode):
@@ -427,12 +497,17 @@ def named(root, text):
     return found
 
 
-def hashed(root, paths):
-    """{path from the root: sha256} of the files of a pin. A file too large, or one that changes while it is read,
-    is refused: its size and its time are compared before and after."""
-    out = {}
+def hashed(root, links, paths):
+    """({a file's place: sha256} of the files of a pin, the linked roots they are under). A file with no place in
+    the project, one too large and one that changes while it is read are refused: its size and its time are
+    compared before and after."""
+    out, used = {}, set()
     for path in sorted(set(paths)):
-        name, before = inside(root, path), os.lstat(path)
+        name, link = place(root, links, path)
+        if name is None:
+            raise outside(root, path)
+        used.update([link] if link else [])
+        before = os.lstat(path)
         if before.st_size > FILE_MAX:
             raise Stop(EXIT_USAGE, f"{name} is over {FILE_MAX // 2 ** 20} MB: pin its manifest or its hash file "
                        "instead")
@@ -440,7 +515,7 @@ def hashed(root, paths):
         after = os.lstat(path)
         if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
             raise Stop(EXIT_USAGE, f"{name} changed while it was read: pin it once it is whole")
-    return out
+    return dict(sorted(out.items())), used
 
 
 # ---- the summary
@@ -543,7 +618,8 @@ def cmd_show(a, root, now, tz):
     lines, note = lines_of(root)
     pins = cp["pins"] if cp else {}
     prints = {r["id"]: fingerprint(r) for r in records}
-    why = {rid: stale(root, rid, pin, prints) for rid, pin in pins.items()}
+    links = linked_roots(root) if pins else {}
+    why = {rid: stale(root, links, rid, pin, prints) for rid, pin in pins.items()}
     parts = parts_of(records, bad, lines, note, cp, prints, why, now, tz, a.pins)
     items = [(heading, line) for heading, part in parts for line in part]
     pages = max(1, -(-len(items) // a.lines))
@@ -589,9 +665,10 @@ def cmd_checkpoint(a, root, now, tz):
             raise Stop(EXIT_FAILED, f"no run record in {R.rel(folder)}, and the checkpoint has {len(old['runs'])}: "
                        f"is this the right machine and folder? Remove {R.rel(path)} to start anew")
         prints = {r["id"]: fingerprint(r) for r in records}
+        links = linked_roots(root)
         kept, dropped = {}, []
         for rid, pin in sorted(old["pins"].items() if old else ()):
-            reason = stale(root, rid, pin, prints)
+            reason = stale(root, links, rid, pin, prints)
             if reason:
                 dropped.append(f"{rid}: {reason}")
             else:
@@ -627,17 +704,21 @@ def cmd_pin(a, root, now, _tz):
     if rec["state"] not in ANSWERED:
         raise Stop(EXIT_USAGE, f"{rid} is {rec['state']}: only a run that is done or failed has a result to pin")
     # every refusal comes before the lock: a pin that is refused writes nothing
+    links = linked_roots(root)
     try:
-        evidence = evidence_file(root, rec)
-        paths = ([evidence] if evidence else []) + [f for text in a.paths for f in named(root, text)]
+        evidence = evidence_file(root, links, rec)
+        paths = ([evidence] if evidence else []) + [f for text in a.paths for f in named(root, links, text)]
         if not paths:
             raise Stop(EXIT_USAGE, "a result with no file to pin cannot be reused: name its evidence")
-        files = hashed(root, paths)
+        files, used = hashed(root, links, paths)
     except OSError as e:
         raise Stop(EXIT_FAILED, f"cannot read {R.rel(e.filename) if e.filename else 'a file to pin'}: "
                    f"{e.strerror or type(e).__name__}") from None
     pin = {"at": R.iso(now), "record": fingerprint(rec), "answers": answers(rec),
            "result": R.one_line(D.text(rec.get("result")), RESULT_MAX), "files": files}
+    if used:
+        # where each link it went through points now: a pin does not hold once one points elsewhere
+        pin["roots"] = {name: links[name] for name in sorted(used)}
     with R.locked(path.parent):
         cp = read_checkpoint(path) or {"at": None, "runs": {}, "lines": {}, "pins": {}}
         cp["pins"][rid] = pin

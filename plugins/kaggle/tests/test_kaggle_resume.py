@@ -84,6 +84,17 @@ def lines_print(*lines):
     return sha(json.dumps(list(lines), sort_keys=True))
 
 
+@contextlib.contextmanager
+def working_in(folder):
+    """The working directory for a while."""
+    was = os.getcwd()
+    os.chdir(folder)
+    try:
+        yield
+    finally:
+        os.chdir(was)
+
+
 def parts(lines):
     """A summary by its parts: {"head": [the lines above the first heading], "DECIDE": [its items without their
     indent], ..., "tail": [the lines under the items]}. A part that is not printed has no key."""
@@ -519,7 +530,10 @@ class CheckpointTests(Resume):
                     json.dumps({**good, "lines": "none"}).encode(), json.dumps({**good, "pins": ["e1"]}).encode(),
                     json.dumps({**good, "pins": {"e1": "x"}}).encode(),
                     json.dumps({**good, "pins": {"e1": {**pin, "record": None}}}).encode(),
-                    json.dumps({**good, "pins": {"e1": {**pin, "files": ["eval.json"]}}}).encode()):
+                    json.dumps({**good, "pins": {"e1": {**pin, "files": ["eval.json"]}}}).encode(),
+                    json.dumps({**good, "pins": {"e1": {**pin, "roots": ["__out"]}}}).encode(),
+                    json.dumps({**good, "pins": {"e1": {**pin, "roots": {"__out": 1}}}}).encode(),
+                    json.dumps({**good, "pins": {"e1": {**pin, "roots": None}}}).encode()):
             self.file.write_bytes(raw)
             before = self.tree()
             for args in ((), ("--pins",), ("checkpoint",), ("pin", "e1"), ("unpin", "e1")):
@@ -528,9 +542,10 @@ class CheckpointTests(Resume):
                     self.assertIn("resume.json is no checkpoint of this tool", err)
                     # the file stays, and nothing is made beside it
                     self.assertEqual(self.tree(), before)
-        # the shape itself is taken
-        self.file.write_text(json.dumps(good))
-        self.assertEqual(self.show()[0], NO_CHECKPOINT)
+        # the shape itself is taken, a pin with or without its roots
+        for pins in ({}, {"e1": pin}, {"e1": {**pin, "roots": {}}}, {"e1": {**pin, "roots": {"__out": "/elsewhere"}}}):
+            self.file.write_text(json.dumps({**good, "pins": pins}))
+            self.assertEqual(self.show()[0], NO_CHECKPOINT)
 
 
 class PinTests(Resume):
@@ -554,6 +569,8 @@ class PinTests(Resume):
             "answers": "ran yes, test pass, launch allowed", "result": "0.812 on the holdout, base 0.800",
             "files": {"runs/v7/eval.json": sha('{"score": 0.812}'), "runs/v7/games/a.json": sha("a"),
                       "runs/v7/games/sub/b.json": sha("b")}}}})
+        # no linked root is declared: the pin names none
+        self.assertNotIn("roots", self.doc()["pins"]["train-v7"])
         # the head counts it, and it is still no checkpoint
         self.assertEqual(self.show(), [NO_CHECKPOINT, "0 items, page 1 of 1. 1 of 1 pinned result holds.",
                                        "Nothing is open."])
@@ -758,6 +775,273 @@ class PinTests(Resume):
         self.assertNotIn("many/link.txt", self.doc()["pins"]["no-file"]["files"])
 
 
+class LinkedRootTests(Resume):
+    """A project whose top-level __out is a link to a folder on another drive, as its pack may declare."""
+
+    def setUp(self):
+        super().setUp()
+        self.drive = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.drive, ignore_errors=True)
+        self.out = self.drive / "out"
+        (self.out / "x").mkdir(parents=True)
+        (self.out / "x" / "result.json").write_text('{"score": 0.812}')
+        (self.out / "x" / "stdout").write_text("done")
+        (self.root / "__out").symlink_to(self.out)
+        self.link = self.root / "__out"
+        self.files = {"__out/x/result.json": sha('{"score": 0.812}'), "__out/x/stdout": sha("done")}
+        self.roots = {"__out": str(self.out)}
+        self.ended("train-v7", -60, result="0.812 on the holdout", **WELL)
+
+    def declare(self, *names):
+        (self.pack / "housekeeping.json").write_text(json.dumps({"keep": ["reports"], "linked_roots": list(names)}))
+
+    def pin(self, rid="train-v7"):
+        return self.doc()["pins"][rid]
+
+    def outside(self, text, pack=None):
+        """The refusal of a path that has no place in the project."""
+        return (f"kaggle_resume: {text} is outside the project root {self.root} and its declared linked roots "
+                f'("linked_roots" in {pack or self.pack}/housekeeping.json)\n')
+
+    def stale(self, reason, rid="train-v7"):
+        return [NO_CHECKPOINT, "1 item, page 1 of 1. 0 of 1 pinned result holds.", "DECIDE",
+                f"  pin {rid} no longer holds ({reason}): check it again before you rely on it"]
+
+    def test_a_declared_linked_root_is_inside_the_project(self):
+        # a name that is declared and is no link, as __data is here, counts for nothing
+        self.assertFalse((self.root / "__data").is_symlink())
+        self.declare("__data", "__out")
+        said = "Pinned train-v7: its record and {} (ran yes, test pass, launch allowed)\n"
+        # a relative PATH, from inside the project
+        with working_in(self.root):
+            self.assertEqual(self.ok("pin", "train-v7", "__out/x"), said.format("2 files"))
+        self.assertEqual(self.pin(), {
+            "at": "2026-12-19T12:00:00Z", "record": record_print(self.folder / "train-v7.json"),
+            "answers": "ran yes, test pass, launch allowed", "result": "0.812 on the holdout", "files": self.files,
+            # the link it went through, and where that pointed
+            "roots": self.roots})
+        # the same file by its path on the other side has the same name
+        self.assertEqual(self.ok("pin", "train-v7", str(self.out / "x" / "stdout")), said.format("1 file"))
+        self.assertEqual((self.pin()["files"], self.pin()["roots"]), ({"__out/x/stdout": sha("done")}, self.roots))
+        # the linked root itself is its folder, however it is named
+        (self.out / "top.txt").write_text("top")
+        for text in ("__out", "./__out/", str(self.link), str(self.out)):
+            with self.subTest(text=text), working_in(self.root):
+                self.ok("unpin", "train-v7")
+                self.assertEqual(self.ok("pin", "train-v7", text), said.format("3 files"))
+                self.assertEqual((self.pin()["files"], self.pin()["roots"]),
+                                 ({**self.files, "__out/top.txt": sha("top")}, self.roots))
+        # the summary counts it as holding, lists it, and writes nothing
+        before = self.tree()
+        self.assertEqual(self.show("--pins"), [
+            NO_CHECKPOINT, "1 item, page 1 of 1. 1 of 1 pinned result holds.", "PINNED",
+            "  train-v7 holds since 12:00 pm (3 files): ran yes, test pass, launch allowed: 0.812 on the holdout"])
+        self.assertEqual(self.tree(), before)
+        # with a file under the root too: the roots are the links it went through, and a pin with none has no key
+        (self.root / "eval.json").write_text("0.81")
+        self.ok("pin", "train-v7", str(self.root / "eval.json"), str(self.link / "x"))
+        self.assertEqual((self.pin()["files"], self.pin()["roots"]),
+                         ({"eval.json": sha("0.81"), **self.files}, self.roots))
+        self.assertEqual(list(self.pin()["files"]), sorted(self.pin()["files"]))
+        self.assertEqual(self.show()[1], "0 items, page 1 of 1. 1 of 1 pinned result holds.")
+        self.ok("pin", "train-v7", str(self.root / "eval.json"))
+        self.assertNotIn("roots", self.pin())
+
+    def test_of_two_linked_roots_the_inner_one_names_the_file(self):
+        (self.root / "__jobs").symlink_to(self.out / "x")
+        self.declare("__out", "__jobs")
+        self.ok("pin", "train-v7", str(self.out / "x" / "stdout"), str(self.out))
+        self.assertEqual((self.pin()["files"], self.pin()["roots"]), (
+            {"__jobs/result.json": sha('{"score": 0.812}'), "__jobs/stdout": sha("done")},
+            {"__jobs": str(self.out / "x")}))
+        self.assertEqual(self.show()[1], "0 items, page 1 of 1. 1 of 1 pinned result holds.")
+
+    def test_a_link_that_is_not_declared_is_outside(self):
+        (self.root / "real").mkdir()
+        (self.root / "file-link").symlink_to(self.out / "x" / "stdout")
+        (self.root / "dangling").symlink_to(self.drive / "nowhere")
+        self.ended("with-evidence", -50, evidence="__out/x/result.json", **WELL)
+        # no file, a file that is not JSON, other shapes, and names that are no linked root
+        for raw in (None, "{not json", "", json.dumps(["__out"]), json.dumps({"linked_roots": "__out"}),
+                    json.dumps({"linked_roots": {"__out": True}}), json.dumps({"linked_roots": None}),
+                    json.dumps({"roots": ["__out"]}),
+                    json.dumps({"linked_roots": [["__out"], 7, None, "", ".", "..", "__out/x", "./__out", "__out/",
+                                                 "nope", "real", "file-link", "dangling"]})):
+            with self.subTest(raw=raw):
+                if raw is None:
+                    (self.pack / "housekeeping.json").unlink(missing_ok=True)
+                else:
+                    (self.pack / "housekeeping.json").write_text(raw)
+                before = self.tree()
+                for text in (str(self.link / "x"), str(self.link / "x" / "stdout"), str(self.out / "x")):
+                    self.assertEqual(self.refused("pin", "train-v7", text), self.outside(text))
+                with working_in(self.root):
+                    self.assertEqual(self.refused("pin", "train-v7", "__out/x"), self.outside("__out/x", "aipack"))
+                # the link itself is a symlink like any other
+                self.assertIn("__out is a symlink: name the file itself",
+                              self.refused("pin", "train-v7", str(self.link)))
+                # and evidence under it does not count, without a word
+                self.assertIn("a result with no file to pin cannot be reused: name its evidence",
+                              self.refused("pin", "with-evidence"))
+                self.assertEqual(self.tree(), before)
+        self.assertFalse(self.file.exists())
+        # a project with no pack: the text names the file plainly
+        shutil.rmtree(self.pack)
+        self.assertEqual(self.refused("pin", "train-v7", str(self.out / "x")),
+                         self.outside(str(self.out / "x"), "<pack>"))
+
+    def test_a_link_to_the_root_or_above_it_is_no_linked_root(self):
+        # the other drive stands beside the project here: both are reached through a link to the folder above
+        self.assertEqual(self.drive.parent, self.root.parent)
+        (self.root / "up").symlink_to(self.root.parent)
+        (self.root / "top").symlink_to("/")
+        (self.root / "self").symlink_to(self.root)
+        self.declare("up", "top", "self")
+        before = self.tree()
+        for text in (str(self.root / "up" / self.drive.name / "out" / "x" / "stdout"),
+                     str(self.root / "top") + str(self.out / "x" / "stdout"), str(self.out / "x" / "stdout")):
+            with self.subTest(text=text):
+                self.assertEqual(self.refused("pin", "train-v7", text), self.outside(text))
+        for name in ("up", "top", "self"):
+            self.assertIn(f"{name} is a symlink: name the file itself",
+                          self.refused("pin", "train-v7", str(self.root / name)))
+        self.assertEqual(self.tree(), before)
+        # a file under the root that is reached through such a link has its place under the root, as it had
+        (self.root / "eval.json").write_text("0.81")
+        self.ok("pin", "train-v7", str(self.root / "up" / self.root.name / "eval.json"))
+        self.assertEqual(self.pin()["files"], {"eval.json": sha("0.81")})
+        self.assertNotIn("roots", self.pin())
+
+    def test_a_link_inside_a_linked_root_does_not_lead_out_of_it(self):
+        self.declare("__out")
+        away = self.drive / "away"
+        away.mkdir()
+        (away / "file").write_text("away")
+        (self.out / "esc").symlink_to(away)
+        (self.out / "x" / "esc").symlink_to(away)
+        (self.out / "x" / "link.txt").symlink_to(away / "file")
+        before = self.tree()
+        for text in (str(self.link / "esc" / "file"), str(self.link / "x" / "esc" / "file"), str(away / "file")):
+            self.assertEqual(self.refused("pin", "train-v7", text), self.outside(text))
+        for text in (str(self.link / "esc"), str(self.link / "x" / "esc"), str(self.link / "x" / "link.txt")):
+            self.assertIn(" is a symlink: name the file itself", self.refused("pin", "train-v7", text))
+        self.assertEqual(self.tree(), before)
+        # a folder that holds such links is pinned without them
+        for text in (str(self.link), str(self.link / "x")):
+            self.assertEqual(self.ok("pin", "train-v7", text),
+                             "Pinned train-v7: its record and 2 files (ran yes, test pass, launch allowed)\n")
+            self.assertEqual(self.pin()["files"], self.files)
+
+    def test_evidence_under_a_linked_root_is_pinned(self):
+        self.declare("__out")
+        for evidence in ("__out/x/result.json", str(self.link / "x" / "result.json"),
+                         str(self.out / "x" / "result.json")):
+            with self.subTest(evidence=evidence):
+                self.ended("train-v7", -60, evidence=evidence, **WELL)
+                self.ok("unpin", "train-v7")
+                self.assertEqual(self.ok("pin", "train-v7"),
+                                 "Pinned train-v7: its record and 1 file (ran yes, test pass, launch allowed)\n")
+                self.assertEqual((self.pin()["files"], self.pin()["roots"]),
+                                 ({"__out/x/result.json": sha('{"score": 0.812}')}, self.roots))
+        self.assertEqual(self.show()[1], "0 items, page 1 of 1. 1 of 1 pinned result holds.")
+        # evidence that is a link itself, the linked root itself, or beside it on the other drive: it does not count
+        (self.out / "x" / "link.json").symlink_to(self.out / "x" / "result.json")
+        (self.drive / "beside.json").write_text("0.81")
+        for evidence in ("__out/x/link.json", "__out", "__out/x", str(self.drive / "beside.json")):
+            with self.subTest(evidence=evidence):
+                self.ended("no-file", -60, evidence=evidence, **WELL)
+                self.assertIn("a result with no file to pin cannot be reused: name its evidence",
+                              self.refused("pin", "no-file"))
+
+    def test_a_linked_root_that_points_elsewhere_makes_the_pin_stale(self):
+        self.declare("__out")
+        self.ok("pin", "train-v7", str(self.link / "x"))
+        held = [NO_CHECKPOINT, "0 items, page 1 of 1. 1 of 1 pinned result holds.", "Nothing is open."]
+        gone = self.stale("__out points elsewhere now")
+        self.assertEqual(self.show(), held)
+        # the same files, byte for byte, in another folder
+        shutil.copytree(self.out, self.drive / "copy")
+        self.link.unlink()
+        self.link.symlink_to(self.drive / "copy")
+        self.assertEqual(self.show(), gone)
+        self.link.unlink()
+        self.link.symlink_to(self.out)
+        self.assertEqual(self.show(), held)
+        # no longer declared, in whatever way
+        for raw in (json.dumps({"linked_roots": []}), json.dumps({"linked_roots": ["__data"]}), "{not json", None):
+            with self.subTest(raw=raw):
+                if raw is None:
+                    (self.pack / "housekeeping.json").unlink()
+                else:
+                    (self.pack / "housekeeping.json").write_text(raw)
+                self.assertEqual(self.show(), gone)
+        self.declare("__out")
+        self.assertEqual(self.show(), held)
+        # the link gone, and a folder of that name with the same files in its place
+        self.link.unlink()
+        self.assertEqual(self.show(), gone)
+        shutil.copytree(self.out, self.link)
+        self.assertEqual(self.show(), gone)
+        shutil.rmtree(self.link)
+        self.link.symlink_to(self.out)
+        self.assertEqual(self.show(), held)
+        # a checkpoint keeps the pin while it holds, with its roots, then drops it and names the reason
+        self.assertEqual(self.ok("checkpoint"),
+                         "Checkpoint saved 12:00 pm: 1 run, 0 research lines; 1 pinned result kept\n")
+        self.assertEqual(self.pin()["roots"], self.roots)
+        self.declare()
+        self.assertEqual(self.ok("checkpoint"), "Checkpoint saved 12:00 pm: 1 run, 0 research lines; dropped 1 that "
+                                                "no longer holds (train-v7: __out points elsewhere now)\n")
+        self.assertEqual(self.doc()["pins"], {})
+
+    def test_a_folder_swapped_for_a_link_makes_the_pin_stale(self):
+        self.declare("__out")
+        inner = self.root / "reports" / "x"
+        inner.mkdir(parents=True)
+        (inner / "eval.json").write_text("0.81")
+        self.ended("eval-v6", -50, **WELL)
+        self.ok("pin", "train-v7", str(self.link / "x"))
+        self.ok("pin", "eval-v6", str(inner))
+        held = [NO_CHECKPOINT, "0 items, page 1 of 1. 2 of 2 pinned results hold.", "Nothing is open."]
+        self.assertEqual(self.show(), held)
+        # a folder on the way is now a link to a copy, byte for byte: under the linked root, and under the root
+        for folder in (self.out / "x", inner):
+            shutil.copytree(folder, folder.parent / "copy")
+            shutil.rmtree(folder)
+            folder.symlink_to(folder.parent / "copy")
+        self.assertEqual(self.show(), [
+            NO_CHECKPOINT, "2 items, page 1 of 1. 0 of 2 pinned results hold.", "DECIDE",
+            "  pin eval-v6 no longer holds (reports/x/eval.json is not where it was pinned): check it again before "
+            "you rely on it",
+            "  pin train-v7 no longer holds (__out/x/result.json is not where it was pinned): check it again before "
+            "you rely on it"])
+        self.assertEqual(self.ok("checkpoint"),
+                         "Checkpoint saved 12:00 pm: 2 runs, 0 research lines; dropped 2 that no longer hold (eval-v6: "
+                         "reports/x/eval.json is not where it was pinned; train-v7: __out/x/result.json is not where "
+                         "it was pinned)\n")
+        # a folder that is real again holds what was pinned
+        for folder in (self.out / "x", inner):
+            folder.unlink()
+            (folder.parent / "copy").rename(folder)
+        self.ok("pin", "train-v7", str(self.link / "x"))
+        self.ok("pin", "eval-v6", str(inner))
+        want = "Since the checkpoint of 12:00 pm (0 min ago): 0 items, page 1 of 1. 2 of 2 pinned results hold."
+        self.assertEqual(self.show()[0], want)
+        # the reasons there were stay as they were: a file that is a link itself changed, one that is not there is gone
+        (self.out / "x" / "stdout").unlink()
+        self.assertEqual(parts(self.show())["DECIDE"], ["pin train-v7 no longer holds (__out/x/stdout is gone): check "
+                                                        "it again before you rely on it"])
+        (self.out / "x" / "stdout").symlink_to(self.out / "x" / "result.json")
+        self.assertEqual(parts(self.show())["DECIDE"], ["pin train-v7 no longer holds (__out/x/stdout changed): check "
+                                                        "it again before you rely on it"])
+        (self.out / "x" / "stdout").unlink()
+        (self.out / "x" / "stdout").write_text("other")
+        self.assertEqual(parts(self.show())["DECIDE"], ["pin train-v7 no longer holds (__out/x/stdout changed): check "
+                                                        "it again before you rely on it"])
+        (self.out / "x" / "stdout").write_text("done")
+        self.assertEqual(self.show()[0], want)
+
+
 class PagingTests(Resume):
     def test_45_items_are_three_pages(self):
         for i in range(45):
@@ -959,6 +1243,33 @@ class CommandTests(Project):
         code, out, err = self.run_tool(SLUG)
         self.assertEqual((code, out, err.count("\n")), (3, "", 1))
         self.assertIn("resume.json is no checkpoint of this tool", err)
+
+    def test_a_linked_root_from_inside_the_project(self):
+        out = self.tmp / "drive" / "out"
+        (out / "x").mkdir(parents=True)
+        (out / "x" / "stdout").write_text("done")
+        (self.root / "__out").symlink_to(out)
+        # not declared: one line, exit 2, and nothing is written
+        before = self.files()
+        self.assertEqual(self.run_tool(SLUG, "pin", "r4", "__out/x"), (
+            2, "", f"kaggle_resume: __out/x is outside the project root {self.root} and its declared linked roots "
+                   '("linked_roots" in aipack/housekeeping.json)\n'))
+        self.assertEqual(self.files(), before)
+        (self.root / "aipack" / "housekeeping.json").write_text(json.dumps({"linked_roots": ["__data", "__out"]}))
+        self.assertEqual(self.run_tool(SLUG, "pin", "r4", "__out/x"), (0, "Pinned r4: its record and 1 file\n", ""))
+        want = {"files": {"__out/x/stdout": sha("done")}, "roots": {"__out": str(out)}}
+        pin = json.loads(self.store("resume.json").read_text())["pins"]["r4"]
+        self.assertEqual({k: pin[k] for k in want}, want)
+        # from the folder itself, where the working directory is on the other side of the link
+        self.assertEqual(self.run_tool(SLUG, "unpin", "r4"), (0, "Unpinned r4\n", ""))
+        self.assertEqual(self.run_tool(SLUG, "pin", "r4", "stdout", cwd=self.root / "__out" / "x"),
+                         (0, "Pinned r4: its record and 1 file\n", ""))
+        pin = json.loads(self.store("resume.json").read_text())["pins"]["r4"]
+        self.assertEqual({k: pin[k] for k in want}, want)
+        code, shown, err = self.run_tool(SLUG, "--pins")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(shown.splitlines()[1], "5 items, page 1 of 1. 1 of 1 pinned result holds.")
+        self.assertRegex(shown.splitlines()[-1], r"^  r4 holds since \d+:\d\d [ap]m \(1 file\): 0\.81$")
 
     @unittest.skipUnless(shutil.which("sh") and shutil.which("head"), "needs sh and head")
     def test_a_closed_pipe_is_no_error(self):
