@@ -3,7 +3,7 @@ name: kaggle-dispatcher
 triggers: ["dispatcher", "run record", "kaggle_runs", "stamp wake"]
 summary: The dispatcher of a Kaggle project, a second autocode agent beside the master - its whole brief, the run records of kaggle_runs.py, and how the master sets it up and tests it once.
 ---
-_Rev. 2_
+_Rev. 3_
 
 # Skill: kaggle-dispatcher - The Dispatcher and the Run Records <!-- omit in toc -->
 
@@ -39,6 +39,9 @@ autocode, and the master's from the stamp.
    exception, then `ack` it.
 3. **A routine job's result, or another agent's message** about hosts, leases and schedules: read `check`, go
    on as in 2, and answer the agent.
+4. **The fleet or host manager.** The dispatcher is the project's voice to it: it asks for machines and
+   leases, takes and releases claims and locks, answers a request to yield, and keeps the record of what the
+   project holds. To the master goes only what needs its judgement, such as which research line gives way.
 
 At every wake: start what may start, each with its run record, before any message is written; send the master
 at most one message; bring the notes file up to date; end the turn. Never sleep or poll inside a turn.
@@ -67,9 +70,21 @@ Only an exception:
   `lines` flags;
 - what it cannot settle: a second failure, a passed deadline, a record that waits and does not say on what.
 
-One merged message per wake (`autocode_message action=send to=<the master's ID>`), the point first. For each
-item: the decision needed, its effect (what waits on it, and since when), the next step, and the evidence
-path. Never a message to restate progress: that is in the run records and on the status page.
+**Bundled.** A message to the master costs a turn of the master, so the dispatcher sends it at most one every
+`"kaggle.dispatcher_bundle_minutes"` minutes (default 5; the pack's settings). What is not urgent is held: it
+goes into the list "For the master" of the notes file, and when the dispatcher holds something and has no
+`bundle` wake, it sets one (`autocode_wake action=set name=bundle trigger="in <minutes left>m"`). At that wake,
+or at any wake once the interval has passed, it sends everything held as one message and empties the list.
+Urgent goes at once, whatever the interval: a safety or budget issue, a lease, a lock or a running job about to
+be lost, and what the master or the owner said they wait for.
+
+**Compact, in the master's terms.** One message (`autocode_message action=send to=<the master's ID>`), the
+point first, then one or two lines per item: a plain name (the research line and what was done), the decision
+needed or the result with its number against its reference, what waits on it and since when, and the next step
+the dispatcher suggests. The evidence path only where the master acts on a result or a decision. No run IDs,
+job names, host names, hashes or command lines: those stay in the run records, and when the master answers in
+plain words the dispatcher finds the record and the command itself. Never a message to restate progress: that
+is in the run records and on the status page.
 
 ## What It Never Does
 
@@ -122,7 +137,8 @@ waiting on nothing named, a broken file.
 ## Keeping Its History Short
 
 - Its state is in the run records and in `<pack>/.memory/dispatcher.md`, at most 60 lines: the master's ID, its
-  wakes, what it watches, what waits and on what. A settled item leaves the file.
+  wakes, what it watches, what waits and on what, the list "For the master" and the time of its last
+  message to the master. A settled item leaves the file.
 - At a session start and after a compaction it reads this skill, the card and that file, and nothing else.
 - Its compaction follows autocode's own settings (`agent.compact_at`, the owner's): this skill sets no size of
   its own.
@@ -173,8 +189,8 @@ The master does this once; nothing here needs the owner's hand.
    <pack>/plugins/kaggle/tools/kaggle_hourly.py <slug> --stamp`: it always exits 1, so it never starts a turn,
    and it leaves the master's model, effort and spend where the dispatcher's hourly pass reads them.
 7. **The other agents.** The dispatcher tells the other agents the project deals with (a fleet or host
-   manager, sharing peers), one message each: routine matters about hosts, leases and schedules go to it;
-   anything for the owner or about a decision goes to the master as before.
+   manager, sharing peers), one message each: it speaks for the project on hosts, leases, claims, locks and
+   schedules, so those go to it; anything for the owner goes to the master as before.
 8. **History.** The dispatcher's compaction follows autocode's settings, like every agent's. The threshold
    (`agent.compact_at`) is the owner's, for one agent or for every dispatcher at once (`autocode settings set
    agent.compact_at <tokens> --match '*:dispatcher'`); the dispatcher sets no limit of its own.

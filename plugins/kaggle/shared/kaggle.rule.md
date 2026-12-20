@@ -1,4 +1,4 @@
-_Rev. 18_
+_Rev. 19_
 
 # Rule: Kaggle (Always-On) <!-- omit in toc -->
 
@@ -150,7 +150,10 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   dispatcher, on Opus 5.5 at high effort with a short history; its agent ID is the pack's `"kaggle.dispatcher"`.
   It takes the scheduled checks, the results of routine jobs and other agents' messages, settles the routine
   and builds the status page. It wakes the master only for an exception: a safety or budget issue, a decision
-  that blocks the next experiment, a verified result (a negative one too), or what it cannot settle. The owner
+  that blocks the next experiment, a verified result (a negative one too), or what it cannot settle. Its messages to the master are bundled and
+  compact: at most one every `kaggle.dispatcher_bundle_minutes` minutes (default 5), an urgent one at once, in
+  the master's terms, with run IDs, hosts and commands left in the run records. It speaks for the project to
+  the fleet or host manager. The owner
   writes to the master directly. A worker never waits for a chat reply: it saves its result in its run record
   and goes on with the next approved step. The dispatcher decides no research question, sends no entry and
   takes nothing this rule reserves for the owner. It takes no new spending decision and raises no limit: it

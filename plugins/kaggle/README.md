@@ -33,7 +33,7 @@ decisions.
 
 ## How the Team Works
 
-![Who does what: the owner, the master and the dispatcher, with workers, reviewers, scheduled checks, the status page and Kaggle around them; the dispatcher passes on to the master only what needs a decision.](docs/team.png)
+<p align="center"><img src="docs/team.png" alt="Who does what: the owner, the master and the dispatcher, with workers, reviewers, scheduled checks, the status page and Kaggle around them; the dispatcher passes on to the master only what needs a decision." width="50%"></p>
 
 The master and the dispatcher are agents of the `autocode` plugin, which starts them on a schedule or when a
 message arrives. The dispatcher is optional: without one the master does both jobs. The dispatcher passes on to
@@ -56,7 +56,7 @@ anything: the leaderboard, the public notebooks, the forum, our submissions, the
 agents' models, the spending against each limit, the research lines and the run records. It marks with `FLAG`
 what needs a decision.
 
-![The hourly check in five steps: a script checks every hour, a quiet hour starts no agent, and otherwise the dispatcher handles routine items and sends the master only what needs a decision.](docs/hourly-check.png)
+<p align="center"><img src="docs/hourly-check.png" alt="The hourly check in five steps: a script checks every hour, a quiet hour starts no agent, and otherwise the dispatcher handles routine items and sends the master only what needs a decision." width="50%"></p>
 
 A flag that has not changed, and news that can wait, are held back. If the check itself cannot run, the agent
 is started anyway, so a broken tool never looks like a quiet hour.
@@ -67,7 +67,7 @@ Every entry answers a question whose answer changes a decision: the daily allowa
 A submission cannot be taken back, so it goes through a few checks first, and the wrapper refuses a submission
 made any other way.
 
-![Submitting an entry in seven steps, with who acts at each, and what the submit tool refuses.](docs/submit.png)
+<p align="center"><img src="docs/submit.png" alt="Submitting an entry in seven steps, with who acts at each, and what the submit tool refuses." width="50%"></p>
 
 The submit tool refuses an entry whose record does not say what it is for, a news check that is old or not
 confirmed, and a third try of the same idea after two that decided nothing. It never retries by itself.
@@ -94,7 +94,7 @@ progress, a named obstacle with its fix and date, or a recorded decision to stop
 Every run of a job, a worker or a script has a **run record**, a small file kept with `kaggle_runs.py`. A
 worker never waits for a reply: it writes its result into the record and goes on with the next approved step.
 
-![A run record: the life of a run from ready to done, failed or cancelled, and the three questions a finished record answers.](docs/run-record.png)
+<p align="center"><img src="docs/run-record.png" alt="A run record: the life of a run from ready to done, failed or cancelled, and the three questions a finished record answers." width="50%"></p>
 
 A finished record answers three questions, kept separate on purpose:
 
@@ -110,7 +110,7 @@ deadline or has sat ready too long: the dispatcher acts on it.
 
 ## The Phases of a Competition
 
-![The six phases of a competition, from the first hour to the final picks, with the owner's steps marked.](docs/phases.png)
+<p align="center"><img src="docs/phases.png" alt="The six phases of a competition, from the first hour to the final picks, with the owner's steps marked." width="50%"></p>
 
 ## Tools
 
@@ -159,6 +159,7 @@ A project's settings, all optional: `<pack>/.memory/config.json`, with `<pack>/d
 | Key | Default | Meaning |
 |---|---|---|
 | `kaggle.dispatcher` | none | The dispatcher's agent ID, such as `team:dispatcher`. |
+| `kaggle.dispatcher_bundle_minutes` | 5 | The least minutes between two messages from the dispatcher to the master. |
 | `kaggle.master_effort`, `kaggle.dispatcher_effort` | none | The effort each agent is expected to run at. |
 | `kaggle.allowed_models` | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-*` | The models an agent may run on without a flag. |
 | `kaggle.review.pool` | none | The outside reviewers and their models. |

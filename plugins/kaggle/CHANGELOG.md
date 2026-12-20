@@ -3,6 +3,14 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.15.0: the dispatcher bundles what it sends to the master: at most one message every
+  `kaggle.dispatcher_bundle_minutes` minutes (default 5), with what is not urgent held in its notes and sent at a
+  one-time `bundle` wake; a safety or budget issue, a lease, a lock or a running job about to be lost, and what
+  the master or the owner waits for go at once. Its messages are compact and in the master's terms: a plain name,
+  the decision or the result with its number, what waits on it and the suggested next step, with run IDs, job
+  names, hosts and commands left in the run records. The dispatcher also speaks for the project to the fleet or
+  host manager (machines, leases, claims, locks, a request to yield). OD60 says both. The README shows its
+  pictures at half the page's width. A project's dispatcher reads its skill again; no other steps.
 - 0.14.2: the dispatcher's compaction follows autocode's own settings (`agent.compact_at`, the owner's). The
   `kaggle-dispatcher` skill no longer names a size at which the dispatcher compacts itself. No project steps.
 - 0.14.1: the README is rewritten for a first reader: what the plugin is, how the team works, a day in a
