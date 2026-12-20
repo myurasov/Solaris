@@ -1,13 +1,14 @@
 ---
 name: kaggle-reviews
-triggers: ["outside review", "plan review", "daily review", "review package", "reviewer pool", "cross-family review", "review job", "strategy review", "question our rules", "kaggle_jobs"]
-summary: Outside reviews for a Kaggle team - the daily plan review (a package written for an outsider, with the research block and three fixed questions on it, a pool of reviewers from other model families, the master weighing the union of findings), each reviewer an autocode job set directly on its own model so that autocode counts and caps its cost, review jobs kept as pack files with kaggle_jobs.py, what guards a reviewer that works inside the project, and the strategy review that questions the team's own rules and ends in one table for the owner.
+triggers: ["outside review", "plan review", "daily review", "review package", "reviewer pool", "cross-family review", "review job", "strategy review", "bounded review", "question our rules", "kaggle_jobs"]
+summary: Outside reviews for a Kaggle team - the daily plan review (a package written for an outsider, with the research block and three fixed questions on it, a pool of reviewers from other model families, the master weighing the union of findings), each reviewer an autocode job set directly on its own model so that autocode counts and caps its cost, review jobs kept as pack files with kaggle_jobs.py, what bounds a review (its checks and its end fixed before it starts, one review of the frozen candidate, a review before each entry only on the owner's word), what guards a reviewer that works inside the project, and the strategy review that questions the team's own rules and ends in one table for the owner.
 ---
-_Rev. 4_
+_Rev. 5_
 
 # Skill: kaggle-reviews - Outside Reviews and the Strategy Review <!-- omit in toc -->
 
 - [When to Use](#when-to-use)
+- [Bounded](#bounded)
 - [The Daily Plan Review](#the-daily-plan-review)
 - [The Review Job](#the-review-job)
 - [Review Jobs as Pack Files: kaggle_jobs.py](#review-jobs-as-pack-files-kaggle_jobspy)
@@ -15,11 +16,29 @@ _Rev. 4_
 
 ## When to Use
 
-Whenever a model from outside the team is to attack the team's work: the plan of the day, a pick before it is
-sent, a research note before it drives a decision. Also when the owner asks for a strategy review, or the master
-calls one. The playbook says why outside reviews exist (`how-to-kaggle.skill.md`, Agent Organization); this skill
-is how to run them. The team's own `reviewer` persona is a different thing: it is a worker of the master's
-family and a part of the team.
+Whenever a model from outside the team is to attack the team's work: the plan of the day, each morning; a
+research note before it drives a decision; a pick before it is sent, only when the owner asks for that review
+(the rule's OD61). Also when the owner asks for a strategy review, or the master calls one. The playbook says
+why outside reviews exist (`how-to-kaggle.skill.md`, Agent Organization); this skill is how to run them. The
+team's own `reviewer` persona is a different thing: it is a worker of the master's family and a part of the
+team. What follows under Bounded holds for its reviews too.
+
+## Bounded
+
+A review that keeps widening holds the work it reviews. So every review has its end fixed before it starts (the
+rule's OD61; owner, 2026-12-19 and 2026-12-01):
+
+- **Fixed first.** Before the review starts, `prompt.md` names the checks the result must pass and the rule
+  that ends the review: it ends when each check has its answer, with the evidence.
+- **One review of the frozen candidate.** The package names the version under review (the plan of the day, a
+  build's name and hash) and nothing in it changes while the review runs. The pool's reviews of one package
+  are one review. A fix is checked by the check it failed, not by a second round, and a build is never
+  reviewed twice to get the better answer (the rule's OD62).
+- **A further finding** (outside the fixed checks, or after the review ended) is acted on only when it names a
+  credible failure in this run and the decision it changes. Any other is one line in `actions.md`, and the
+  work goes on.
+- **The morning plan review stays. A review before each entry is run only when the owner asks for it.** The
+  one line the gated submit takes with `--review` is the master's own, and no run of the pool.
 
 ## The Daily Plan Review
 
@@ -50,7 +69,9 @@ plan review asks:
 
 1. Is the challenger materially different from the current best: a model, data or method of its own, not a
    setting of it?
-2. Can the plan close the gap to the goal: do the realistic gains of its steps add up to the gap?
+2. Can the plan close the gap to the goal: does one step, or a chain of steps each measured on top of the one
+   before, have a realistic gain that reaches it? Gains from separate tests against different references do not
+   add.
 3. Do the entries that vary one mechanism carry one `mechanism` key: are nearby settings of the same thing split
    over several keys, which the gate's stop then does not count together?
 
@@ -58,8 +79,9 @@ plan review asks:
 target, the error, the challenger and what differs, its milestone and evidence, the last decision, a freeze), with
 the gains of the last steps beside the gap, and the day's planned entries with their `kind` and `mechanism`
 beside the mechanism's earlier entries and verdicts. The status JSON itself stays out of the package: it carries
-machines and spend. A no to the first two, or a yes to the third, is a finding like any other, and the master answers it in `actions.md`. The
-questions need no job of their own, and the review jobs and their template stay as they are.
+machines and spend. A no to the first two, or a yes to the third, is a finding like any other, and the master
+answers it in `actions.md`. The questions need no job of their own, and the review jobs and their template stay
+as they are.
 
 There is no `READY` file any more: the master starts the runs itself once the package is written, so a
 half-written package is never reviewed. Give each package a folder of its own: the reviews land in it, and a
@@ -84,7 +106,8 @@ session's key it guarded.
 
 **The master weighs the union of the findings.** A finding one reviewer alone made is not weaker for that. For
 each finding write what changed, or why not, in `actions.md` beside the reviews, in the package folder;
-register what was taken in the plan; then act. A verdict is advice: the master decides, and says why.
+register what was taken in the plan; then act. A finding outside the fixed checks is taken only as Bounded
+says. A verdict is advice: the master decides, and says why.
 
 **Cost.** Autocode counts each review as a run of the master's job: the result notice says what the run cost,
 and `autocode_me action=status` lists the day's runs with their costs. That figure is the spend of record for
@@ -114,11 +137,12 @@ autocode_me action=run job=review-<name> text="package: __out/review/<MMDD>-plan
 
 The result comes to the master as a notice, with the run's cost: no turn waits for it. The reviewers of a pool
 run at the same time, each as a run of its own job. A job has one run at a time, so a second package for the
-same reviewer waits until its run has ended.
+same reviewer waits until its run has ended, or goes to a second job of the same kind under another name (the
+rule's OD62: for another package, never for a second review of the same build).
 
-**A one-off review** (a pick before it is sent, a research note before it drives a decision) uses the same
-jobs: write a package folder for that question, then start a run of each reviewer wanted. It needs no job of
-its own, and not every reviewer of the pool has to run.
+**A one-off review** (a research note before it drives a decision; a pick before it is sent, when the owner
+asks for it) uses the same jobs: write a package folder for that question, then start a run of each reviewer
+wanted. It needs no job of its own, and not every reviewer of the pool has to run.
 
 **What guards a review.** There is no sandbox: the reviewer's session runs in the project folder, with the
 project's files and tools in reach. Three things guard a review:
@@ -213,7 +237,7 @@ the team's own rules held its entries back.
    and no slot is left unused because the review ran.
 5. **Write it** to `research/<MMDD>-strategy-review.md`. The pool may attack the draft before it is acted on.
 6. **Register the decisions in the plan and act** in the same turn: start the top levers, change the rules in
-   the pack's own files, rebuild the status page.
+   the pack's own files, update the status JSON.
 7. **Record the result** in about 400 words, at the top of the review file and on the status page. Most of it
    is one table with the columns finding, change, expected public gain, status, cost. At most two lines above
    it: where the board and the team's best stand. At most two below: what goes into the next rows, and what

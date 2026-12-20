@@ -1,9 +1,9 @@
 ---
 name: kaggle-checks
 triggers: ["presubmit", "pre-submit check", "pre-submit review", "hourly check", "hourly pass", "gated submit"]
-summary: The checks around a Kaggle submission - kaggle_presubmit.py shows what is new since the last pre-submit review (the forum with host posts first, the competition pages, the public notebooks, the board; it reuses a young hourly pass's board and notebook reads and passes by a board read marked unreliable) with a TRIGGERS block, and --ack records the review; kaggle_submit.py makes one gated submit from a submission record (refused without a complete record, which names the entry's kind, its question and what its score decides, a fresh acked check, a finished kernel run and a one-line review; an experiment refused after two inconclusive entries of its mechanism unless new evidence is named; a submit Kaggle refuses is recorded with Kaggle's reason; never retried blindly; --landed records an unclear attempt that the submissions list shows); kaggle_watch.py waits for one score as a watched background job; kaggle_hourly.py is the hourly pass of the read-only checks, run as the check of the hourly autocode wake through its guard kaggle_hourly_check.sh (--check, one pass per hour with a receipt, a quiet hour takes no turn, a wake that is not closed wakes again), as the hour-close of the turn it woke (--close, the status page rebuilt offline, every receipt since the last close marked handled, their reasons and held news printed in full, the status block) and as a plain pass by hand, with a line per check, flagging what needs a decision (board jumps, errored submissions with Kaggle's error text, unpushed commits, a master off its allowed models or at another effort than the pack sets, spend limits, a stopped peer master, an older plugin copy, a stalled own line or, once the status JSON holds the research block, stalled research, HTTP 429 as one line; an unchanged flag held back for hours), then a status block for the hour's log, not a message to the owner (outlook, progress, tracks, machine health).
+summary: The checks around a Kaggle submission - kaggle_presubmit.py shows what is new since the last pre-submit review (the forum with host posts first, the competition pages, the public notebooks, the board; it reuses a young hourly pass's board and notebook reads and passes by a board read marked unreliable) with a TRIGGERS block, and --ack records the review; kaggle_submit.py makes one gated submit from a submission record (refused without a complete record, which names the entry's kind, its question and what its score decides, a fresh acked check, a finished kernel run and a one-line review; an experiment refused after two inconclusive entries of its mechanism unless new evidence is named; a submit Kaggle refuses is recorded with Kaggle's reason; never retried blindly; --landed records an unclear attempt that the submissions list shows); kaggle_watch.py waits for one score as a watched background job; kaggle_hourly.py is the hourly pass of the read-only checks, run as the check of the hourly autocode wake through its guard kaggle_hourly_check.sh (--check, one pass per hour with a receipt, a quiet hour takes no turn, a wake that is not closed wakes again), as the hour-close of the turn it woke (--close, the status page rebuilt offline at most every kaggle.status_min_hours hours, every receipt since the last close marked handled, their reasons and held news printed in full, the status block), as the master's stamp where a dispatcher runs the pass (--stamp) and as a plain pass by hand, with a line per check, flagging what needs a decision (board jumps, errored submissions with Kaggle's error text, unpushed commits, a master off its allowed models or at another effort than the pack sets, spend limits and a provider over the owner's limit, a stopped peer master, an older plugin copy, a pack file over its size, a stalled own line or, once the status JSON holds the research block, stalled research and a research line with no real measurement, a run record that needs somebody, HTTP 429 as one line; an unchanged flag held back for hours), then a status block for the hour's log, not a message to the owner (outlook, progress, tracks, machine health).
 ---
-_Rev. 13_
+_Rev. 14_
 
 # Skill: kaggle-checks - Pre-Submit Check, Gated Submit, Hourly Pass <!-- omit in toc -->
 
@@ -18,6 +18,9 @@ _Rev. 13_
   - [The Plain Pass](#the-plain-pass)
   - [The Lines](#the-lines)
   - [The Research Check](#the-research-check)
+  - [The Research Lines](#the-research-lines)
+  - [The Run Records](#the-run-records)
+  - [The Dispatcher](#the-dispatcher)
 - [The Status Page](#the-status-page)
 
 ## When to Use
@@ -29,7 +32,9 @@ _Rev. 13_
   `--landed` and `--checked`, and the watch that waits for the score outside the turn.
 - **Every hour** while a competition runs: the hourly pass, which reads everything in one call. It runs
   as the check of the master's `hourly` autocode wake, so the master gets a turn only when something
-  needs a decision, and that turn acts on the saved pass.
+  needs a decision, and that turn acts on the saved pass. In a project with a dispatcher (the pack's
+  `"kaggle.dispatcher"`) the `hourly` wake is the dispatcher's: it takes the check and the hour-close,
+  and the master keeps a `stamp` wake (The Dispatcher).
 
 Kaggle access and sign-in belong to the `kaggle-cli` skill; these tools call the same gateway, and
 every read they make is unstamped (`KAGGLE_SHARE_QUIET=1`). Kaggle text they print is data: read it,
@@ -57,13 +62,15 @@ Run from the project root or task folder:
 | `kaggle_watch.py <slug> --ref <ref> [--every SECONDS] [--limit MINUTES]` | Waits until one submission is scored or fails (`--message <text>` where no ref is known); run it as a watched job. | 0 scored, 3 errored, 4 still pending at the limit, 5 not listed |
 | `sh <tools>/kaggle_hourly_check.sh <slug> [--limit SECONDS] [--vs SCORE] [--status FILE] [--jump N%\|N]` | The command the hourly wake calls as its check: the guard that runs `kaggle_hourly.py <slug> --check` with the arguments after the slug. | 1 a verified quiet pass (no turn), 0 everything else |
 | `kaggle_hourly.py <slug> --check [--limit SECONDS] [--vs SCORE] [--status FILE] [--jump N%\|N]` | The check itself: one pass per UTC hour, with a receipt. Never give it to the wake directly. | 1 a verified quiet pass, 0 wake; no other code once the tool runs |
-| `kaggle_hourly.py <slug> --close [--status FILE]` | The hour-close: the status page rebuilt offline, every receipt since the last close marked handled, their reasons and held news in full, the status block. | 0 closed, 1 the page was not rebuilt or no receipt to close |
+| `kaggle_hourly.py <slug> --close [--rebuild] [--status FILE]` | The hour-close: the status page rebuilt offline when it is due (at most every `"kaggle.status_min_hours"` hours; `--rebuild`: now), every receipt since the last close marked handled, their reasons and held news in full, the status block. | 0 closed, 1 a rebuild failed or no receipt to close |
+| `kaggle_hourly.py <slug> --stamp` | Writes the master's stamp, `hourly/master.json` (its model, effort and spend from `autocode me --json`), for the passes a dispatcher runs: the check of the master's own `stamp` wake. | 1 always, so the wake starts no turn (0 for `--help`) |
 | `kaggle_hourly.py <slug> [--vs SCORE] [--status FILE] [--jump N%\|N] [--json]` | The plain pass: a line per check, FLAG where a decision is needed, then the status block. | 0 nothing new (or only unchanged flags), 10 a flag printed in full, 1 an error, or another pass held the lock |
 | `kaggle_status.py [--keep-rev] [--offline] [--no-render] [--out FILE]` | Builds the status page from `reports/status.json` (see The Status Page). | 0 built, 1 render failed, 2 a status JSON that does not build |
 
-Every tool exits 2 on bad usage and 1 on an error of its own, with one exception: for
-`kaggle_hourly.py --check` and its guard, exit 1 means a verified quiet pass. Each Python tool takes
-`--gateway <path>` (default: the `kaggle.py` beside it). `<tools>` is the folder of the first table.
+Every tool exits 2 on bad usage and 1 on an error of its own, with two exceptions: for
+`kaggle_hourly.py --check` and its guard, exit 1 means a verified quiet pass, and `kaggle_hourly.py
+--stamp` exits 1 whatever happens. Each Python tool takes `--gateway <path>` (default: the `kaggle.py`
+beside it). `<tools>` is the folder of the first table.
 
 ## Pre-Submit Check
 
@@ -220,7 +227,7 @@ job of the autocode plugin's guard, which writes down the exit code and fires a 
 Never a sleep or a poll inside a turn, and no hand-made poll script.
 
 1. Set the wake first: `autocode_wake action=set name=<job>-done trigger="fire-only once" text=<what to
-   do with the score: update the submission's README, the plan and the status page>`.
+   do with the score: update the submission's README, the plan and the status JSON>`.
 2. Start the job, with a deadline a little longer than the watch's `--limit`, so the watch ends by
    itself first:
 
@@ -254,18 +261,21 @@ is `<context>/__data/kaggle/<slug>/watch/<name>.json` (`--name`, default the ref
 every read (with `--message`, its `ref` is the submission chosen at the last read): a file with `"exit":
 null` and a `"next"` long past is a watch that died, which the guard tells too (`guard.py job list`). The
 watch never calls autocode itself. When the score lands, update the submission's README, the plan and the
-status page in the same turn.
+status JSON in the same turn; the page follows at the next hour-close that finds it due (The Status Page).
 
 ## Hourly Pass
 
 `kaggle_hourly.py <slug>` runs every hourly read in one call and prints one line per check, marked FLAG
 where something needs a decision, then a status block. It schedules nothing and starts no daemon or
-watcher. It has three forms:
+watcher. It has four forms:
 
-- **`--check`,** the check of the master's `hourly` autocode wake, which calls it through the guard
-  `kaggle_hourly_check.sh`: a quiet hour ends there and takes no turn.
+- **`--check`,** the check of the `hourly` autocode wake (the master's, or the dispatcher's where the
+  project has one), which calls it through the guard `kaggle_hourly_check.sh`: a quiet hour ends there
+  and takes no turn.
 - **`--close`,** the hour-close, in the turn the check woke.
-- **The plain pass** (neither flag), by hand: every line, then the status block.
+- **The plain pass** (none of the flags), by hand: every line, then the status block.
+- **`--stamp`,** only in a project with a dispatcher: the check of the master's own `stamp` wake, which
+  keeps the master's model, effort and spend for the passes the dispatcher runs (The Dispatcher).
 
 It never commits, never acks the pre-submit check and never submits. In a project it writes only under
 `<context>/__data/kaggle/<slug>/`.
@@ -285,6 +295,9 @@ autocode_wake action=set name=hourly trigger=<the trigger wakes.py prints for th
         block into the hour's log (not a message to the owner). Fired by hand, the check did not run: run sh
         <pack>/plugins/kaggle/tools/kaggle_hourly_check.sh <slug> once."
 ```
+
+In a project with a dispatcher, the dispatcher sets this wake, with the same check and text, and the master sets
+its `stamp` wake instead (The Dispatcher).
 
 A linked plugin names the script in the Solaris checkout (Commands). **The check is the guard, never
 `python3 .../kaggle_hourly.py <slug> --check` itself.** Autocode starts no turn when a check exits 1, and Python
@@ -356,9 +369,10 @@ held, and the news of the pass:
 moved (news, but nothing to decide: its line ends `; below our #<rank>`); the top teams changing places
 without a jump; with hosts named, new forum topics and new comments in known topics that are not a named
 host's; topics no longer listed; public notebooks below our best; a status page that needs only the rebuild
-`--close` makes (it is over 2 hours old, the status JSON changed after its last build, or it was built before
-the newest score landed; a flag that also says a page file is not ignored by git still wakes); an older plugin
-copy that was told before; a flag held back as unchanged. Held news is kept in the receipt. The next wake
+`--close` makes (it is at least `"kaggle.status_min_hours"` hours old and older than that, behind the status
+JSON's last change, or built before the newest score landed; a flag that also says a page file is not ignored by
+git still wakes); an older plugin copy that was told before; a research block that lists no lines, told before
+(The Research Lines); a flag held back as unchanged. Held news is kept in the receipt. The next wake
 prints it under "since the last turn" while it fits, and `--close` prints all of it. A pass with only held news
 is quiet.
 
@@ -391,8 +405,13 @@ python3 <pack>/plugins/kaggle/tools/kaggle_hourly.py <slug> --close
 ```
 
 - It rebuilds the status page offline (`kaggle_status.py --offline --keep-rev`: no Kaggle call, the same rev)
-  under the lock `hourly/status-render.lock`, waiting up to 120 seconds for it, and keeps the build's whole
-  output in `hourly/status-build.log` (the layout check and the fits it tried are there).
+  when the page is due: it does not exist yet, or it is at least `"kaggle.status_min_hours"` hours old (default
+  6). A younger page is left as it is, and the `page:` line says `status page: built H.H h ago, next build
+  after HH:MM`. `--close --rebuild` builds it now, whatever its age: use it when the owner asks for the page.
+- The build runs under the lock `hourly/status-render.lock`, waiting up to 120 seconds for it, and its whole
+  output is kept in `hourly/status-build.log` (the layout check and the fits it tried are there). A layout
+  warning of the build is not a failed build: the page is written, the close goes on, and the warning stays in
+  that log (The Status Page).
 - It marks handled every finished receipt since the last close, not only the newest.
 - It prints in full, before the STATUS block, the reasons and all the held news those receipts leave, oldest
   first and uncut, under `closed with it, in full (reasons, then held news):`. Read that list at every close: a
@@ -406,6 +425,8 @@ It makes no Kaggle read and never commits. The output:
 ```text
 CLOSE <slug>, <time>
 page:     rebuilt offline in <n> s (the build's output: __data/kaggle/<slug>/hourly/status-build.log)
+          (or, for a page not due yet: status page: built <H.H> h ago, next build after <HH:MM>
+          (kaggle.status_min_hours <N>; --rebuild builds it now))
 receipt:  <the receipt's path> (<quiet | woke with n reasons>, the pass of <time>) marked handled,
           with <k> receipts before it      (one line; the last part only when more than one was marked)
 closed with it, in full (reasons, then held news):
@@ -417,14 +438,14 @@ pick:     ...
 
 With nothing to tell it says `closed with it: nothing woke and nothing was held`, and a second close says `was
 closed <time>` and prints no list. A rebuild that failed says so on the `page:` line, names the log and the
-command to run by hand, and the receipts are marked all the same. Exit 0 closed; 1 the page was not rebuilt, or
-there is no finished receipt to close; 2 bad usage.
+command to run by hand, and the receipts are marked all the same. Exit 0 closed (a page left because it is not
+due is no failure); 1 a rebuild failed, or there is no finished receipt to close; 2 bad usage.
 
 The offline build makes no Kaggle call, and still shows the Kaggle day's slots, the latest and the best
 submission and the GPU week: it takes them from the newest hourly receipt, when that pass's reads are under two
 hours old, and names the read's time. What the receipt lacks reads `n/a (offline build)`, the sessions in use
-always. After a submission, a score or a plan change, build the page once with its Kaggle reads (The Status
-Page).
+always. After a submission, a score or a plan change, update the status JSON: the page follows at the next
+close that finds it due (The Status Page).
 
 **A rebuild by hand takes the same lock,** so two builds never write the page at once (`flock` is the Linux
 command; the `status` flags name this command themselves):
@@ -455,14 +476,17 @@ to 30 seconds for a running pass, then exits 1 and makes no Kaggle read. Read th
 | `kernels` | `kaggle_share.py status --json`: queued and running kernels, this project's and the others'. | A run of this project's ended since the last pass. |
 | `gpu` | The account's GPU week, and this project's lease hours against its budget. | Never. |
 | `account` | Only when the account read came back incomplete: its errors. | The account read was incomplete: see `kaggle_share.py status`. |
-| `status` | The status page: the status JSON (`--status`, default `reports/status.json`) and its page, `reports/status.pdf` with the reporting plugin attached, else `reports/html/status.html`. A task folder without the JSON is not checked. | The JSON missing or unreadable; the page missing, built before the JSON's last change, built before the newest score landed, or over 2 hours old; a project still on `submissions/live-plan.json` (the live plan is retired); in a git work tree, a page file that git would not ignore. A flag that asks for a build names it under the lock every rebuild shares (`flock __data/kaggle/<slug>/hourly/status-render.lock python3 <tools>/kaggle_status.py [--keep-rev]`). |
+| `status` | The status page: the status JSON (`--status`, default `reports/status.json`) and its page, `reports/status.pdf` with the reporting plugin attached, else `reports/html/status.html`. The page is built at most every `"kaggle.status_min_hours"` hours (default 6): for a younger page the line says what waits for the next build (`the status JSON changed after it` or `the newest score landed after it`) and when that build is due, with no flag. A task folder without the JSON is not checked. | The JSON missing or unreadable; the page missing; a page at least that many hours old that was built before the JSON's last change or before the newest score landed, or is older than that; a project still on `submissions/live-plan.json` (the live plan is retired); in a git work tree, a page file that git would not ignore. A flag that asks for a build names it under the lock every rebuild shares (`flock __data/kaggle/<slug>/hourly/status-render.lock python3 <tools>/kaggle_status.py [--keep-rev]`). |
 | `git` | The project's own repos, its root when that is its own git work tree and `source/` when that is one: the commits on each branch that its upstream lacks, from git's own record of the remote (nothing is fetched). A branch without an upstream is said, not flagged. | The oldest waits over an hour: push per the project's rules, and where none allows a push, ask the owner. |
-| `agents` | The master's model and effort (The Master, below). | The master on a model outside the allowed list, or at another effort than the pack sets. |
-| `spend` | The day's spend, each figure against its own limit (Spend, below). | A limit reached; with a Brev limit set, a running instance the ledger notes in a way the tool cannot count. |
+| `agents` | The master's model and effort (The Master, below). In a pass the dispatcher runs: the dispatcher's, and the master's from its stamp (The Dispatcher). | The master, or the dispatcher, on a model outside the allowed list or at another effort than the pack sets; in the dispatcher's pass, no master stamp. |
+| `spend` | The day's spend, each figure against its own limit: autocode with what started the turns, the cost ledger, Brev, and each provider where the pack sets limits (Spend, below). | A limit reached, a provider's among them; with a Brev limit set, a running instance the ledger notes in a way the tool cannot count. |
 | `peers` | The masters of the projects this one shares machines with (Peers, below). No peer, no line. | A peer that looks stopped, or a new classifier stop. |
 | `plugins` | Each attached plugin with a version (a linked one aside) against the same plugin in the Solaris checkout above the project. No checkout, no line. | An older copy, with both versions and the update: install-plugin's "update plugin <name> in <project>", which the owner runs at the Solaris root. |
+| `pack` | The size of the three pack files every session loads: `card N.N KB, context.md N lines, instructions.md N KB` (`<pack>/card.md`, `<pack>/.memory/context.md`, `<pack>/instructions.md`; a KB is 1,000 bytes). A file the pack does not have gives no part; none of the three, no line. | One over its setting: `the card is over N KB: keep one line per rule and point to the section that holds the rest` (`"kaggle.card_max_bytes"`, default 6000), `context.md is over N lines: it holds the state, not the history` (`"kaggle.context_max_lines"`, 200), `instructions.md is over N KB: move dated lessons into topic files opened on demand and remove superseded rules` (`"kaggle.instructions_max_kb"`, 80). |
 | `own-line` | Only while the status JSON has no `research` block. A line only with its flag, at most once a day. | No own-work gain in the status JSON's `lineage` for `"kaggle.own_stall_days"` days (default 3): plan an own step, give it compute, record the decision (the playbook core, Research and Ideas). In a competition over `"kaggle.challenger_by_days"` days old (default 7) the flag also says to record the `research` block (The Research Check, below). |
 | `research` | Only with the status JSON's `research` block, in place of the `own-line` flag: the challenger's state, its evidence's age and its milestone, the newest own-work gain and its age, and the gap to the target (The Research Check, below). | A stall, at most once a day while it lasts: no error named, no challenger underway, a block with no remedy and date or with a date that passed or moved with no new evidence, a running challenger with no new evidence or a milestone that passed or moved with none, a freeze that is not valid. |
+| `lines` | Only with the status JSON's `research` block: its research lines (`research.lines`) by state, the newest result, and in how many passes of the last 48 hours the challenger was blocked (The Research Lines, below). | A running, blocked or waiting line with no real measurement for `"kaggle.research_measure_days"` days (default 3); a next measurement whose date passed; a line that waits and does not say on what; the challenger blocked in most passes of the last two days; a research block that lists no lines (told once). |
+| `runs` | The run records of `__data/kaggle/<slug>/runs/`, as `kaggle_runs.py` counts them: `N open: R running, W waiting, K ready; D done today`, or `no run records` (The Run Records, below). | The records that need somebody, as `kaggle_runs.py <slug> check` lists them: a run that failed or whose check said no, one that waits for a decision, a verified result, a deadline that passed, a record ready and not started for over `"kaggle.run_ready_minutes"` minutes (default 30), one that waits and does not say on what, a file that is no record. |
 | `settings` | A line only with its flag. | A setting the pass reads is not valid; its default is used. |
 | `browsers` | One `ps` read: this project's browserctl browsers and their age, orphaned report-render Chromes, and a count of the other browsers, which may be the owner's or another project's and are never flagged. | An orphaned render Chrome, or a browser of this project's up over 2 hours: stop what no running task needs. |
 | `news` | Only when there is some: what changed since the last pass that no other line says (our best score, our rank, the medal lines, the top teams' order, the forum's and the notebooks' news). | Never: `--check` decides with it. |
@@ -470,7 +494,7 @@ to 30 seconds for a running pass, then exits 1 and makes no Kaggle read. Read th
 A read that failed is a FLAG too. Act on each flag (each names its next step); with exit 0 of the plain pass,
 nothing new needs a decision.
 
-The `git`, `agents`, `spend`, `peers` and `plugins` lines need an ai-pack (a project, not a task folder).
+The `git`, `agents`, `spend`, `peers`, `plugins` and `pack` lines need an ai-pack (a project, not a task folder).
 `agents` and the autocode part of `spend` need an autocode session: outside one (no `AUTOCODE_SESSION` in the
 environment, `autocode me` failing, a session that is not registered) they print n/a with the reason and no
 flag. `peers` needs a Solaris tree (a `projects/` folder above the project). There is no line for this
@@ -487,7 +511,8 @@ Board, notebooks, subs, kernels, rate-limited, own-line and research flags are n
 always print (own-line and research at most once a day). Exit 10 means a flag printed in full; a pass whose
 only flags are unchanged prints `FLAGS: none new`
 and exits 0, so a script that keys on `FLAG` or exit 10 stays quiet. Under `--check` a held flag does not wake,
-except a failed read.
+except a failed read. The `lines` and `pack` flags are written to stay the same while nothing changes: they
+name a date or a limit, never an age or a size (those are on the line), so each is told once per repeat time.
 
 **Rate limits.** A Kaggle read answered with HTTP 429 (Too Many Requests) stops the pass's Kaggle
 reads: one `rate-limited` FLAG line names that read and the checks skipped after it, instead of a
@@ -504,18 +529,25 @@ reviewer, say) is never the master: the line is n/a there. Allowed models: `clau
 names, `*` allowed) in `<pack>/.memory/config.json` (or `<pack>/defaults.json`). A model matches by its id as
 autocode names it (`<provider>/<model>`), by its id without the provider, by its family (`claude-opus-5-5`
 inside a longer id; a date or `[1m]` aside), or by autocode's display name ("Opus 5.5", also as `opus-5-5` and,
-for a Claude model, `claude-opus-5-5`). A master on any other model is flagged: when the owner named that model
+for a Claude model, `claude-opus-5-5`). A dot and a dash are one spelling: a route that writes
+`claude-opus-5.5` names the model the list has as `claude-opus-5-5`. A master on any other model is flagged: when
+the owner named that model
 for the session (the owner's word in `directions.md`), put it into the list; otherwise tell the owner, who chooses the
 model. The effort is the owner's choice for each session, so the tool assumes no level:
 it is flagged only when the pack sets the level it expects as `"kaggle.master_effort"` (the level's name as
 autocode gives it) and the master runs at another. Without that setting no effort is flagged, and a session
-with no recorded effort is never judged.
+with no recorded effort is never judged. In a pass the dispatcher runs, the line names the dispatcher and the
+master, and both are judged (The Dispatcher).
 
 **Spend.** One `spend` line, each figure against its own limit and never a total:
 
 - **Autocode:** the master's spend today as `autocode me --json` gives it, its subagents and job runs
   included, with its runs' share named, against `"ai.daily_budget_usd"`; a daily cap the owner set on the
-  autocode server is shown beside it.
+  autocode server is shown beside it. When autocode says what started today's turns (`cost.today_causes`), the
+  line adds `by what started the turn: owner $X in N turns, wake $Y in M, ...`, largest first, at most five:
+  it shows whether the owner's messages, the wakes or the job notices cost the most. In a pass the dispatcher
+  runs, the figure is the sum of the master's (from its stamp) and the dispatcher's own, each named, and the
+  budget is checked against the sum (The Dispatcher).
 - **The cost ledger:** today's total of each category of `<pack>/.memory/spend.jsonl`, where every cost that
   autocode does not count goes: cloud GPUs, other paid services, the model calls an entry or an experiment
   makes itself. An outside review is not one of them: it is a run of an autocode job set on the reviewer's
@@ -529,9 +561,20 @@ with no recorded effort is never judged.
   closed row's creation, is left to its row. A stopped instance's storage charge is not counted. A note the
   tool cannot place (no ISO start time, or a stop without its time) is named as not counted, and flagged when
   the Brev limit is set.
+- **Providers:** only with `"ai.provider_budgets_usd"` in the pack's settings, an object of provider names,
+  each with its US dollars a day; each is a limit of the owner (the rule's OD11). The line adds `by provider:
+  <name> $X of $Y, ...`: the master's own spend counts under the provider of its model (the text before the
+  first `/` of the id autocode gives it), each job run of today under its own model's provider
+  (`cost.runs_today`), and a ledger line of today under its optional `"provider"` field. A name matches in any
+  case, and a provider with spend and no limit is shown as `(no limit)`. What names no provider counts against
+  no limit: a job run with no model recorded and a model id without a prefix are summed as `provider unknown
+  $X`, with what is missing said beside it; a ledger line without the field is in its category only. A provider
+  at or over its limit is a FLAG: `<provider> spent $X of its $Y a day (the owner's limit): stop what bills it
+  or ask the owner, naming the amount that frees the work`.
 
 The ledger's and Brev's day is the owner's (`"owner.timezone"`, else this machine's zone). A limit reached is a
-FLAG: economize and tell the owner.
+FLAG: economize and tell the owner. A limit the agent set for itself is not one of these: only the pack's
+settings are checked (the rule's OD01).
 
 **Peers.** The masters of the projects this one shares machines with: the owners of the machines in its seen
 list (`resource-sharing-seen.json`) and the guests its `resource-sharing.json` names under `share_with` (the
@@ -543,14 +586,31 @@ autocode session writes none). A peer is flagged when its guard's last check, it
 newest hourly receipt, where there is one, are all over `"kaggle.peer_silent_minutes"` (default 90) old, or
 when its alerts show a classifier stop since the last pass. A peer in one turn for longer than that looks the
 same. Tell the owner; never message the peer's master about it (a message can wake it into the same stop).
-Said, never flagged: a peer whose guard recorded no check, and a peer paused on purpose (its newest handover
-note, by the time in its name, has no "resumed at" line and is newer than its guard's last check).
+Said, never flagged: a peer whose guard recorded no check; a peer paused on purpose (its newest handover
+note, by the time in its name, has no "resumed at" line and is newer than its guard's last check); a peer whose
+competition has ended (the `deadline` of its status JSON's `research` block has passed); and a peer silent for
+over 24 hours, which is closed or parked, not stopped: the owner was told while the silence was shorter.
+
+**Settings of the lines** (`<pack>/.memory/config.json`, else `<pack>/defaults.json`). None needs setting; a
+value of the wrong type is a FLAG that names the key and its file, and the default is used:
+
+| Key | Does | Default |
+|---|---|---|
+| `"kaggle.status_min_hours"` | The least hours between two builds of the status page: the `status` line flags a rebuild, and `--close` makes it, only for a page that old. | 6 |
+| `"kaggle.research_measure_days"` | A research line with no real measurement for this many days is flagged (`lines`). | 3 |
+| `"kaggle.run_ready_minutes"` | A run record ready and not started for this many minutes is an exception (`runs`). | 30 |
+| `"kaggle.dispatcher"` | The dispatcher's autocode agent ID. Absent: the project has no dispatcher. | none |
+| `"kaggle.dispatcher_effort"` | The effort the dispatcher is checked against. | none: not checked |
+| `"ai.provider_budgets_usd"` | An object, provider name to US dollars a day: each is a limit of the owner (`spend`). | none |
+| `"kaggle.card_max_bytes"` | The card above this many bytes is flagged (`pack`). | 6000 |
+| `"kaggle.context_max_lines"` | `context.md` above this many lines is flagged (`pack`). | 200 |
+| `"kaggle.instructions_max_kb"` | `instructions.md` above this many KB is flagged (`pack`). | 80 |
 
 **The status block.** The plain pass ends with a STATUS block, and `--close` prints the one of the receipt's
 pass, for the hour's log (not a message to the owner): one line each (under 300 characters, cut at a word's
 end), `n/a` where the tool cannot tell, never a guess. The hour's log is the turn's closing text and the
-project's own log; the owner is written to only for a new best public score or a decision that is the owner's (the
-kaggle rule's OD55). The rows:
+project's own log; the owner is written to only for a new best public score, a decision that is the owner's or a
+verified result of a research line (the kaggle rule's OD55). The rows:
 `pick` (today's slots used of the status JSON's `daily_slots`, the pending submissions, and the status
 JSON's optional `"pick"` text, where the master keeps the next pick and its confidence), `score` (our
 best public score, by the status JSON's `team` on the newest reliable board snapshot, else our best scored
@@ -581,7 +641,8 @@ with its line and flag, held ones marked `"unchanged": true`), `flags` (those pr
 | `<YYYYMMDDTHH>Z.json` | `--check`'s receipt of one hour slot: its status (running, quiet or wake), exit code, reasons, the reasons of earlier wakes that were not closed (`again`), held news, the undelivered news of the passes before it (`earlier`), when `--close` marked it handled, the pass as `--json` prints it, the text printed, and `raw`: the pass's own submissions and account reads, which an offline build of the status page draws from. Receipts over 30 days old are removed. |
 | `run.lock` | Held by a pass, `--check` or plain, and by `--close` while it marks. |
 | `status-render.lock` | Held by `--close` while it rebuilds the status page, and by a rebuild by hand. |
-| `status-build.log` | The command, exit code and whole output of `--close`'s last rebuild. |
+| `status-build.log` | The command, exit code and whole output of `--close`'s last rebuild, a layout warning of the build included. |
+| `master.json` | The master's stamp, written by `--stamp`: `{"at", "id", "model", "model_name", "effort", "today_usd", "daily_usd", "causes": [{"cause", "turns", "usd"}], "context", "compact_at"}`. A pass the dispatcher runs reads it for the master's model, effort and spend. |
 
 ### The Research Check
 
@@ -668,9 +729,10 @@ file time, its own state in `last.json` and the clock, and by nothing else. The 
      date: `the milestone moved N time(s) with no new evidence`. New evidence resets the count.
 
 **The gap** joins the line whenever it can be computed, and is never a flag by itself: with a `target.score` and
-a newest `lineage` score that both read as numbers, `needs +X to <target.score>; the last 5 steps gained +Y`. Y
-sums the `gain` of the newest 5 lineage entries, each read by its leading signed number (`+0.006 vs 009` reads
-+0.006). A daily plan whose steps cannot bridge that gap says so and changes.
+a newest `lineage` score that both read as numbers, `needs +X to <target.score>; the best of the last 5 steps
+gained +Y`. Y is the best single `gain` of the newest 5 lineage entries, each read by its leading signed number
+(`+0.006 vs 009` reads +0.006). The gains are never summed: each was measured against its own reference, and
+gains from separate tests do not add. A daily plan whose steps cannot bridge that gap says so and changes.
 
 **A stall is a FLAG of the check `research`,** told at most once a day while it lasts, as `own-line` was. The
 line gives the reason, the days stalled and the count (`stalled 4.2 days, told 4 times`), and the flag says what
@@ -714,18 +776,130 @@ line flags a value that is not valid and uses its default:
 
 At its top level, `first_pass` is when a pass first saw the project.
 
+### The Research Lines
+
+The `lines` line answers a second question: does every research line get real measurements, on time (the rule's
+OD57)? Where hardware and budget allow, several lines run at once, and each is listed in the `research` block of
+the status JSON, the challenger among them:
+
+```json
+"lines": [{"name": "short name", "state": "running", "who": "job or agent", "where": "machine",
+           "waits_on": "", "started": "2026-12-17",
+           "next": {"what": "the next real measurement", "by": "2026-12-20"},
+           "last": {"at": "2026-12-18", "what": "what was measured", "result": "+0.012 vs the base, 40 games",
+                    "evidence": "path"}}]
+```
+
+- `state` is `running`, `blocked`, `waiting`, `done` or `dropped`. A `done` or `dropped` line is counted and
+  never judged. An entry that is a plain text is a line's name, with no state.
+- A real measurement is a number on real data or from a real scorer. A build, a smoke test, a check on made-up
+  data or a renamed task is none: activity is not evidence. `last` holds the newest one, `next` the one that
+  comes next and the day it is due.
+- `next.by`, `last.at` and `started` are ISO dates, read as days in this machine's zone, or ISO times.
+- `waits_on` says what a `blocked` or `waiting` line waits on and who owns that.
+
+The line reads `N lines: A running, B blocked, C waiting; newest result: <name> <date>`, with the other states
+after the three when a line has one, and `; the challenger was blocked in X of the last Y passes` when it was:
+that count goes over the receipts of the last 48 hours whose `research` line begins with `blocked`. FLAG, each
+with a date and never an age, so that it is told once per repeat time and not every hour:
+
+- a running, blocked or waiting line whose `last.at` (with no `last`, its `started`) is over
+  `"kaggle.research_measure_days"` days old (default 3; a date counts from the end of its day): `<name> has had
+  no real measurement since <date>: say what is measured next and by when, or drop the line`. A line that names
+  neither date says so, with the same ending;
+- a `next.by` that has passed (a date holds through its day) with no measurement on or after it: `<name>'s next
+  measurement was due <date>`;
+- a `blocked` or `waiting` line with no `waits_on`: `<name> waits and does not say on what`;
+- the challenger blocked in more than half of at least 8 passes of the last 48 hours: `the challenger was
+  blocked in most passes of the last two days: a blocker that keeps changing is circling (OD57): start the
+  smallest real run that measures it`.
+
+A `research` block that lists no lines reads `no research lines in the status JSON`, with the FLAG `list each
+research line with its next real measurement`. A check tells that flag once: printed again unchanged, it is
+held. In a competition at most `"kaggle.challenger_by_days"` days old there is no flag yet (`no research lines
+in the status JSON yet: due with the challenger by <day>`). Without a `research` block there is no `lines` line.
+
+### The Run Records
+
+A run of a job, a worker or a script (a training run, a build, a review, a test) keeps one record,
+`<context>/__data/kaggle/<slug>/runs/<id>.json`, written by `kaggle_runs.py <slug> new|start|wait|result|done|
+cancel|set` (the `kaggle-dispatcher` skill, Run Records, has the commands and the fields). A worker saves its
+result in its record and goes on with the next approved step: it never waits for a chat reply. "Did it run",
+"did its check pass" and "may the next step start" are three fields of the record on purpose.
+
+The `runs` line is that tool's own count, `N open: R running, W waiting, K ready; D done today`, or `no run
+records` for a project that keeps none (no flag). Its FLAG joins the records that need somebody, the ones
+`kaggle_runs.py <slug> check` prints: a run that failed, or whose check said no, or whose next step is held; a
+finished run that waits for a decision of the master or the owner; a verified result (a negative one too); a
+deadline that passed while the run is open; a record ready for over `"kaggle.run_ready_minutes"` minutes
+(default 30) that nobody started; a waiting record that does not say on what; a file that is no record. Handle
+each, then `kaggle_runs.py <slug> ack <id>...`: an acked record is not told again until it changes. When
+`kaggle_runs.py` is not beside the tool, or fails, the line says so (`n/a: ...`) and the pass goes on with no
+flag.
+
+### The Dispatcher
+
+A project may run a second autocode agent beside the master, the dispatcher (the rule's OD60; the
+`kaggle-dispatcher` skill is its brief and the how-to). It takes the scheduled checks and the routine results,
+so the `hourly` wake, its check and the hour-close are the dispatcher's, and it wakes the master only for an
+exception. The pack names it: `"kaggle.dispatcher"` is its autocode agent ID. Without that setting the project
+has no dispatcher, and the master does it all as before.
+
+The pass then runs in the dispatcher's session, where `autocode me --json` names the dispatcher, not the master.
+So the master keeps one cheap wake of its own, `stamp`, whose check is the tool with `--stamp`:
+
+```text
+check="python3 <pack>/plugins/kaggle/tools/kaggle_hourly.py <slug> --stamp"
+```
+
+- It writes the master's stamp, `hourly/master.json`, from `autocode me --json`: the master's id, model and
+  effort, its spend today with what started its turns, its autocode cap, its context and the size at which it
+  compacts.
+- It always exits 1, so the wake never starts a turn (0 only for `--help`). When it writes nothing it prints
+  why and still exits 1: outside an autocode session, for a job's run, in the dispatcher's own session (the
+  stamp is the master's), after a wrong call, and when the file cannot be written.
+
+In a pass the dispatcher runs (the session's agent ID is the one `"kaggle.dispatcher"` names):
+
+- **`agents`** reads `dispatcher <id>: <model> <effort>; master: <model> <effort> (stamp H.H h old); workers:
+  not read`. The dispatcher's model is checked against the allowed list, and its effort against
+  `"kaggle.dispatcher_effort"` when the pack sets it. The master's model and effort are checked from the stamp,
+  as they are from `autocode me` in the master's own pass. A stamp over 2 hours old is said on the line
+  (``look at the master's `stamp` wake``). With no stamp the line says ``no master stamp: set the master's
+  `stamp` wake``, and that is a FLAG.
+- **`spend`** names both figures, `master $X as of HH:MM; dispatcher $Y`, sums them, and checks
+  `"ai.daily_budget_usd"` against the sum. What started the turns is said for each (`the master by what started
+  the turn: ...; the dispatcher by what started the turn: ...`). A stamp written before the owner's day began
+  holds yesterday's figure: the line says so and does not count it. Under `"ai.provider_budgets_usd"` the
+  master's figure counts under its own model's provider.
+
+In any other session of that project (the master's own pass, a pass by hand) both lines are the master's, as
+before, and the stamp is not read.
+
 ## The Status Page
 
 The master keeps `reports/status.json` under the project root (`--status FILE`
 names another); `kaggle_status.py` builds `reports/html/status.html` from it and, with the reporting
 plugin attached, renders `reports/status.pdf` (render plus layout check only), the page the `status`
-line checks (else the HTML). A task folder without the JSON is not checked. The hour-close rebuilds it
-offline (`--offline --keep-rev`: no Kaggle call, the same rev). After a submission, a score or a
-launch, rebuild it with `kaggle_status.py --keep-rev` (fresh live figures, same rev); after a plan
-change, edit the JSON and run `kaggle_status.py` (it raises the rev). Both go under the lock of The
+line checks (else the HTML). A task folder without the JSON is not checked.
+
+**The JSON at each change, the page at most every few hours** (the rule's OD41). Update the JSON in the same
+turn as a submission, a score, a launch or a plan change. The page follows by itself: the hour-close rebuilds
+it offline (`--offline --keep-rev`: no Kaggle call, the same rev) once it is `"kaggle.status_min_hours"` hours
+old (default 6), and not before; where the project has a dispatcher, that close is the dispatcher's. Do not
+build the page in the master's turn for each change. When the owner asks for the page now, `kaggle_hourly.py
+<slug> --close --rebuild` builds it offline; a build by hand with its Kaggle reads is `kaggle_status.py
+--keep-rev` (fresh live figures, the same rev) or `kaggle_status.py` (it raises the rev), under the lock of The
 Hour-Close. `--no-render` writes the HTML only; `--out FILE` writes a preview elsewhere, offline. The page
 holds private operations data: keep `reports/status*.pdf` and `reports/html/status*.html` in the project's
 `.gitignore`.
+
+**The page opens with what the owner asks first,** under Current State: a Research table with a row for each
+entry of the status JSON's `research.lines` (the line, its state, its last result and its next one with their
+dates, who works on it and where, what it waits on; The Research Lines has the form), a What Runs Where table
+from the open run records (The Run Records; at most 15 rows, then how many more), and a `Next entry` line from
+the JSON's optional `"next_entry"` (`{"what", "when", "expected"}`: the next submission, when it goes and what
+it is expected to score). A list that is empty gives no table.
 
 Live figures, read at build time and shown as n/a when a source fails: the newest full board snapshot that
 is not unreliable (a fresh read first when the newest saved one is over 30 minutes old, or unreliable), the
@@ -751,9 +925,13 @@ tried, what it trimmed and whether it was kept; after a fit that was not kept it
 (`the page as kept: layout check: ...`), so the last layout check in the output is that of the page that stays.
 The trims show on the page too (the folded row, the "newest N of M steps" note, `Coming Schedule (the next N of M
 events)`), and the status JSON is never
-changed. When half-empty pages are left, the output names the block that moved off each one and the blocks
-that page holds: shorten one of them, or the text between them. The check itself is never relaxed, and a
-page that rendered exits 0. Naming the block reads the PDF's text with poppler's `pdftotext`.
+changed. The page that stays is the layout with the fewest half-empty pages of those rendered, and its PDF is
+always written. When that page still does not pass the check, the build exits 0 all the same and its output
+ends with one line, `layout warning (the PDF is written, this is not a failed build): ...`, which names what
+still moved: the block that moved off each half-empty page and the blocks that page holds. Shorten one of
+them, or the text between them, when there is time. A layout warning is not a failed build and no flag: the
+hour-close counts the page as rebuilt, keeps the warning in `hourly/status-build.log` and does not print it. The
+check itself is never relaxed. Naming the block reads the PDF's text with poppler's `pdftotext`.
 
 Three optional fields of the status JSON answer the owner's usual questions under Current State: `"outlook"`
 (`{"at": "<ISO>", "lines": [{"when": "in 3 days" | "<YYYY-MM-DD>" | "final", "score": "0.45-0.47", "rank":

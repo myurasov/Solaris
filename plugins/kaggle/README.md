@@ -188,6 +188,38 @@ kernel versions sent as `v<N>` by `kernels pull` and `kernels status`. Weigh tho
 
 ## Changelog
 
+- 0.14.0: a dispatcher beside the master, and research that keeps moving. The rule gains OD60: a
+  project runs a second autocode agent, the dispatcher, with a short history. It takes the `hourly` wake with its
+  check and the hour-close, the results of routine jobs and other agents' messages, settles the routine, builds
+  the status page, and wakes the master only for an exception: a safety or budget issue, a decision that blocks
+  the next experiment, a verified result, or what it cannot settle. The new `kaggle-dispatcher.skill.md` is its
+  brief and the master's how-to; `kaggle.dispatcher` names the agent, and a pack without that key works as
+  before. The master keeps a `stamp` wake, `kaggle_hourly.py <slug> --stamp`, which writes its model, effort and
+  spend to `hourly/master.json` for the dispatcher's pass and never wakes it. Run records: the new
+  `tools/kaggle_runs.py` keeps one JSON file per run of a job, a worker or a script under
+  `__data/kaggle/<slug>/runs/` (`new`, `start`, `wait`, `result`, `done`, `cancel`, `set`, `list`, `check`,
+  `ack`), with three fields kept apart: did it run (`ran`), did its own check pass (`test`), may the next step
+  launch (`launch`). Its `check` prints the exceptions and is fit to be a wake's check; a worker saves its result
+  in its record and never waits for a reply. Research lines: the status JSON's `research` block gains `lines`,
+  each line with its last real measurement and its next one with a date. The hourly pass gains three lines:
+  `lines` (a line with no real measurement for `kaggle.research_measure_days` days, a next measurement that is
+  overdue, a line that waits and does not say on what, a challenger blocked in most passes of the last two days),
+  `runs` (the open run records and their exceptions, with `kaggle.run_ready_minutes`) and `pack` (the card,
+  `context.md` and `instructions.md` against `kaggle.card_max_bytes`, `kaggle.context_max_lines` and
+  `kaggle.instructions_max_kb`). The status page is built at most every `kaggle.status_min_hours` hours (default
+  6): the `status` check and `--close` hold a rebuild until then, and `--close --rebuild` forces one. The page
+  opens with a Research table, a "What runs where" table from the open run records and a "Next entry" line (the
+  JSON's `next_entry`), and a layout check that no variant passes is a warning with the PDF written, not a failed
+  build. The `spend` line adds the spend by what started the turn and, with `ai.provider_budgets_usd`, each
+  provider against its limit; with a dispatcher the `agents` and `spend` lines show both agents, and
+  `kaggle.dispatcher_effort` checks the dispatcher's effort. Smaller: a peer that is closed or parked (silent for
+  over 24 hours, or past its deadline) is said, not flagged; a model ID written with a dot matches the allowed
+  list's dash; the gap line shows the best single step, not a sum. The rule gains OD58 (every granted machine
+  carries useful work), OD59 (a blocker holds only the work that depends on it), OD61 (bounded reviews) and OD62
+  (a second job of the same kind on the agent's own initiative), and amends OD01, OD06, OD11, OD41, OD54, OD55 (a
+  verified research result is the third thing told to the owner; `kaggle.inbox_research` turns it off) and OD57
+  (at least one challenger, and several research lines where hardware and budget allow). Steps:
+  `migrations/0.14.0.md`.
 - 0.13.1: the research check counts a remedy date as moved only with no new evidence since the pass that first
   saw the earlier date, as it does for a milestone. In 0.13.0 two passes that each found a blocked challenger
   counted a later date as pushed, though another challenger had run and blocked between them: a false stall on

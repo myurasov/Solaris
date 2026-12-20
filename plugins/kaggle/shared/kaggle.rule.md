@@ -1,4 +1,4 @@
-_Rev. 17_
+_Rev. 18_
 
 # Rule: Kaggle (Always-On) <!-- omit in toc -->
 
@@ -9,14 +9,16 @@ In a competition, read the playbook core (`how-to-kaggle.skill.md`) at every ses
 kind skill (`kaggle-kind-*.skill.md`) once the facts sheet records the kind, and
 `kaggle-kernels.skill.md` before building a submission. After a compaction read the card
 (`<pack>/card.md`) and `<pack>/.memory/context.md`, and open the playbook or the kind skill when
-the step in hand needs it.
+the step in hand needs it. A dispatcher (OD60) reads its skill (`kaggle-dispatcher.skill.md`), the
+card and its own notes file instead.
 
 A Kaggle project's master runs only as an autocode agent (the `autocode` plugin, which this plugin requires). Its
 rule `autocode.rule.md` and its Start skill `autocode-start.skill.md` hold the wakes and their checks, the guard,
 watched background jobs, workers, compaction and reports to the owner: this rule does not repeat them. No
 session clock runs, and no turn is owed by the hour: the hourly reads below run as the check of the `hourly` wake
 (`sh tools/kaggle_hourly_check.sh <slug>`, which runs `tools/kaggle_hourly.py <slug> --check`), so a quiet hour
-takes no turn. A woken hour ends with `tools/kaggle_hourly.py <slug> --close`.
+takes no turn. A woken hour ends with `tools/kaggle_hourly.py <slug> --close`. With a dispatcher (OD60) the
+`hourly` wake and its close are the dispatcher's, and the master keeps a `stamp` wake that never starts a turn.
 
 - **Gateway only.** Every Kaggle command runs through this plugin's `tools/kaggle.py`, started from
   the project root or task folder - never a bare `kaggle`, `pip install kaggle`, or
@@ -93,23 +95,40 @@ number is never used twice, and a project never mints an `ODnn`. A project numbe
 prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot give its number to something else.
 
 - Decide on your best judgement and record the decision in the project's records; ask the owner only about
-  what this rule or the pack reserves for the owner. <!-- OD01 -->
+  what this rule or the pack reserves for the owner. Inside the owner's limits (the budgets and grants the pack
+  holds) every action that progress needs is authorized, and nothing is asked. A limit, estimate or cap you set
+  for yourself is a checkpoint you raise yourself: never a stop, and never a decision put to the owner. When a
+  limit of the owner holds work back, say which one and the amount that frees the work. <!-- OD01 -->
 - When unsure, take the option that moves the public board faster, act, then record it; the hard rules, gates
   and confirm list still apply. <!-- OD52 -->
-- Answer the owner first, in about 100 words unless the owner asks for more, in plain words; details only on
-  request. This applies to the master's messages to the owner. <!-- OD54 -->
-- Write to the owner for two things only. One: what you cannot decide yourself (a decision this rule or the
+- Not blocked (owner, 2026-12-18 and 19: "lets try not to be blocked, pursue research in parallel", "time
+  matters", "always prioritize practical impact and try to get it asap"). A blocker holds only the work that
+  depends on it; the rest goes on in parallel. The next job is prepared before the current one ends, and
+  started before any report is written. The smallest connected real run comes first, hardening after. A
+  threshold you set for yourself never blocks the real test. <!-- OD59 -->
+- Answer the owner first, in about 100 words unless the owner asks for more, in plain words and with no coined
+  terms; details only on request. What runs where goes as a table. An answer to the owner ends with a status
+  list of about 30 words: what runs, what waits and on what, what comes next. This applies to the master's
+  messages to the owner. <!-- OD54 -->
+- Write to the owner for three things only. One: what you cannot decide yourself (a decision this rule or the
   pack reserves for the owner, a choice the rules do not settle, a step only the owner can take), as one ask
   with the point first, the options and your recommendation. Two: a new best public score, one short message
-  each time (the score, the rank, the entry). Everything routine stays in the project's records, where the
-  owner looks at will (the status page, the plan, the logs): entries sent or scored that are no new best,
-  slots and resets, plans, digests, the hour's status block, review results, housekeeping, hosts, alerts
-  raised or cleared, progress. For a Kaggle master this narrows the autocode rule's "digests and news".
-  <!-- OD55 -->
+  each time (the score, the rank, the entry). Three: a verified result of a research line, the first one and
+  every significant one, good or bad, a null result too: at most 100 words, formatted (what was tested, the
+  number against its reference, what it decides, what comes next); `"kaggle.inbox_research": false` in the
+  pack's settings turns this one off. Everything routine stays in the project's records, where the owner looks
+  at will (the status page, the plan, the logs): entries sent or scored that are no new best, slots and
+  resets, plans, digests, the hour's status block, review results, housekeeping, hosts, alerts raised or
+  cleared, progress. For a Kaggle master this narrows the autocode rule's "digests and news". <!-- OD55 -->
 - Never probe hidden scorers or hidden test data. <!-- OD04 -->
 - Never hide our real score with 1-p (inverted) submissions. <!-- OD05 -->
 - The control machine stays light: agents, git, light scripts and small reads only; no heavy compute and no
-  bulk data. <!-- OD06 -->
+  bulk data. This binds jobs and workers too: a heavy test never runs on the control machine as a job.
+  <!-- OD06 -->
+- Use the hardware (owner, 2026-12-17 and 18: "always try to maximize use of available hw", "make it a rule").
+  Every machine and GPU granted to the project carries useful, independent work: research lines first, then
+  repeats that answer a reliability question. An idle machine has a recorded reason, the next action and the
+  time to look again. When ready work waits for hardware, ask for more. <!-- OD58 -->
 - Models by job: the master and every decision, research, analysis or review job on Opus 5.5; technical-only
   jobs (builds, bring-up, cleanup, file edits) on Sonnet 5.5; read-only mechanical sweeps may use Haiku.
   Newest and strongest variant first, cost only breaks ties. The owner may name another model for a session or
@@ -127,26 +146,54 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   overrides the tier defaults of `info/model-tiers.md` and the subagents rule. <!-- C1 -->
 - Workers run at the master's effort, never above it; the owner chooses that effort per session, and no file
   fixes the level. <!-- C6 -->
+- The dispatcher (owner, 2026-12-19). Each project runs a second autocode agent beside the master, the
+  dispatcher, on Opus 5.5 at high effort with a short history; its agent ID is the pack's `"kaggle.dispatcher"`.
+  It takes the scheduled checks, the results of routine jobs and other agents' messages, settles the routine
+  and builds the status page. It wakes the master only for an exception: a safety or budget issue, a decision
+  that blocks the next experiment, a verified result (a negative one too), or what it cannot settle. The owner
+  writes to the master directly. A worker never waits for a chat reply: it saves its result in its run record
+  and goes on with the next approved step. The dispatcher decides no research question, sends no entry and
+  takes nothing this rule reserves for the owner. It takes no new spending decision and raises no limit: it
+  works inside the owner's limits and the plan the master approved, and a second job of the same kind for ready
+  work that waits on a busy job (OD62) is inside that plan. The how-to is the `kaggle-dispatcher` skill.
+  <!-- OD60 -->
+- A second job of the same kind (owner, 2026-12-19: "allow competing agents to do that on their own initiative
+  if needed"). When ready work waits on a job that is busy, the master or the dispatcher sets a second job of
+  the same kind (the same prompt and model under another name) on its own initiative. Never two reviews of one
+  build to get the better answer. <!-- OD62 -->
 - Run browsers headless by default, and close every browser you start. <!-- OD09 -->
 - Track spend (AI, cloud GPUs, other paid services) and show it with each status (the status page, the hour's
-  block): autocode counts the session's
-  own AI spend, its subagents and jobs included, and each cost it does not count is one line in
-  `<pack>/.memory/spend.jsonl`. Check the daily AI budget when the pack sets `ai.daily_budget_usd`. <!-- OD11 -->
+  block): autocode counts the session's own AI spend, its subagents and jobs included, and each cost it does
+  not count is one line in `<pack>/.memory/spend.jsonl`. Check the daily AI budget when the pack sets
+  `ai.daily_budget_usd`, and the limits per provider when it sets `ai.provider_budgets_usd` (provider name to
+  US dollars a day; each is a limit of the owner). The hourly `spend` line shows each provider against its
+  limit, and the master's own spend by what started the turn. <!-- OD11 -->
 - One status page per project, `reports/status.pdf`, built by this plugin's `tools/kaggle_status.py` from
-  `reports/status.json`, replaces every live PDF (live plan, phase progress reports): current state, our and
-  the top teams' leaderboard progress, plan and timeline, spending, resources and their use, open questions and
-  suggestions. The hour-close (`tools/kaggle_hourly.py <slug> --close`) rebuilds it at each woken hour; rebuild
-  it on every plan change too (render plus layout check only). A quiet hour brings no turn and no rebuild, and a
-  page that needs only that rebuild does not wake the master. Keep it out of git. <!-- OD41 -->
+  `reports/status.json`, replaces every live PDF (live plan, phase progress reports). Its current state opens
+  with the research lines (each one's last result, its next result and when), what runs where and what each
+  waiting item waits on; then our and the top teams' leaderboard progress, plan and timeline, spending,
+  resources and their use, open questions and suggestions. Update the JSON at each change. The page is built at
+  most every `kaggle.status_min_hours` hours (default 6), by the hour-close (`tools/kaggle_hourly.py <slug>
+  --close`), which the dispatcher runs (OD60): never in the master's turn for each change. A quiet hour brings
+  no turn and no build, and a page that needs only a build wakes nobody. Keep it out of git. <!-- OD41 -->
 - No circling (owner, 2026-12-15). A stall in the research has four answers: a materially different experiment
   underway with new evidence, a healthy longer run whose evidence keeps changing, a named blocker with its
-  remedy and date, or a recorded freeze. Never another setting, threshold, fork, note or renamed task. One
-  independent challenger, aimed at the largest measured error the current best cannot fix, is protected from
-  the first week and starts in the planning cycle that names it. Today's best entry and the research that can
+  remedy and date, or a recorded freeze. Never another setting, threshold, fork, note or renamed task. At least
+  one independent challenger, aimed at the largest measured error the current best cannot fix, is protected
+  from the first week and starts in the planning cycle that names it; where hardware and budget allow, several
+  research lines run at once, ordered by expected gain and time to evidence. Each line is listed in the status
+  JSON (`research.lines`) with its next real measurement and date and its last one; the hourly check `lines`
+  flags a line with no real measurement for `kaggle.research_measure_days` days (default 3). Activity is not
+  evidence: a build, a check or a renamed task is no measurement. Today's best entry and the research that can
   close the gap to the goal are planned apart: a public-board goal chooses what is submitted, not what is
-  researched. No slot is filled and no GPU kept busy for its own sake. The how-to is the playbook's Research
-  That Can Close the Gap; the hourly check `research` and the gated submit hold it (the `kaggle-checks`
-  skill). <!-- OD57 -->
+  researched. No slot is filled for its own sake. The how-to is the playbook's Research That Can Close the Gap;
+  the hourly checks `research` and `lines` and the gated submit hold it (the `kaggle-checks` skill).
+  <!-- OD57 -->
+- Bounded reviews (owner, 2026-12-19 and 2026-12-01). The checks a result must pass and the rule that ends the
+  review are fixed before it starts. One review of the frozen candidate. A further finding is acted on only
+  when it names a credible failure in this run and the decision it changes. The morning plan review stays; a
+  review before each entry is run only when the owner asks for it (the gate's one-line review is the master's
+  own line, and stays). The how-to is the `kaggle-reviews` skill. <!-- OD61 -->
 
 Retired directions, their numbers never used again:
 

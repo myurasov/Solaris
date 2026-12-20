@@ -3,7 +3,7 @@ name: how-to-kaggle
 triggers: ["kaggle competition", "compete on kaggle", "new kaggle competition", "kaggle playbook", "how to kaggle"]
 summary: Core of the playbook for competing on Kaggle with an autonomous agent team, read at a session's start and when a phase opens (after a compaction the card and context.md stand for it, and a section is opened when the step in hand needs it) - the first hour and the competition facts sheet, Kaggle access, the kinds of contest and their skills, compute, phases, the research that can close the gap to the goal, honest validation, daily submission discipline, agent organization, research, the base to stack changes on, a pitfalls log, and the settled decisions, each rule with the evidence behind it told as a generic example. The kind skills (kaggle-kind-*), kaggle-kernels (read before building a submission) and the tool skills hold the rest; Kaggle commands go through the kaggle-cli skill's gateway.
 ---
-_Rev. 34_
+_Rev. 35_
 
 # Skill: how-to-kaggle - Competing on Kaggle With an Autonomous Agent Team <!-- omit in toc -->
 
@@ -41,8 +41,8 @@ evidence from the project's own competition) live in the project, not here.
 needs it; the skill for the competition's kind ([Kinds of Contest](#kinds-of-contest)) once the kind is known and
 recorded in the facts sheet; `kaggle-kernels.skill.md` before building a submission; the tool skills when using
 their tools (`kaggle-cli`, `kaggle-leaderboard`, `kaggle-discussions`, `kaggle-sharing`, `kaggle-checks`,
-`kaggle-reviews`), and `kaggle-scout` when choosing the next competition (`tools/kaggle_scout.py` lists the open
-ones, read-only).
+`kaggle-reviews`, `kaggle-dispatcher`), and `kaggle-scout` when choosing the next competition
+(`tools/kaggle_scout.py` lists the open ones, read-only).
 
 ## Quick Start for a New Competition
 
@@ -81,11 +81,15 @@ Follow this sequence from minute one; each step's lead links the section with it
    - each submission is a paired read against a scored base.
 8. **[Research loop](#research-and-ideas):** a ranked ideas backlog with go criteria fixed in advance; parallel
    workers on free compute, never idle; exploration phases until the owner calls the clean phase
-   ([Phases](#phases)); from the first week, one independent challenger aimed at the largest error the current
-   best cannot fix ([Research That Can Close the Gap](#research-that-can-close-the-gap)).
+   ([Phases](#phases)); from the first week, at least one independent challenger aimed at the largest error the
+   current best cannot fix, and several research lines at once where hardware and budget allow
+   ([Research That Can Close the Gap](#research-that-can-close-the-gap)).
 9. **[Agents](#agent-organization):**
    - the master runs as an autocode agent (the autocode plugin's rule and Start skill); it plans, decides and
-     reviews; workers do one bounded job each; adversarial review before every Kaggle push;
+     reviews; workers do one bounded job each and write a run record; one adversarial review of each frozen
+     candidate before its Kaggle push;
+   - a dispatcher, a second autocode agent, takes the scheduled checks and the routine, and wakes the master only
+     for an exception (the `kaggle-dispatcher` skill);
    - one scripted read-only hourly pass, run as the check of the `hourly` wake (`sh tools/kaggle_hourly_check.sh
      <slug>`): a quiet hour takes no turn, and a woken hour acts on the check's receipt and ends with
      `tools/kaggle_hourly.py <slug> --close`;
@@ -113,12 +117,14 @@ Follow this sequence from minute one; each step's lead links the section with it
   - `research/ideas.md`: the ranked ideas backlog; keep `research/` tidy (documents at the top; scripts, images and
     data in `research/assets/`);
   - `reports/status.pdf`, the status page (`kaggle.rule.md`, OD41): `tools/kaggle_status.py` renders the master's
-    `reports/status.json` plus live data, with board progress as score and rank over time and the resources each
-    suggestion needs. Rebuild it in the same turn as any plan change, submission, score, verdict or launch; the
-    hour-close rebuilds it at each woken hour; `.gitignore` keeps its private operations data out of git. Keep
-    the JSON's `outlook` (daily and after each new best), `lineage` (each new best, `own` or `public`, with its
-    `date`) and `tracks` (when a track starts, gains, stalls or stops) current, and close finished plan items so
-    they roll up (fields: the `kaggle-checks` skill).
+    `reports/status.json` plus live data. It opens with a Research table (`research.lines`), a What Runs Where
+    table (the open run records) and a Next entry line (the JSON's optional `next_entry`), then board progress
+    as score and rank over time and the resources each suggestion needs. Update the JSON in the same turn as a
+    change of plan, a submission, score, verdict or launch; the hour-close builds the page, at most every
+    `kaggle.status_min_hours` hours, never the master for each change; `.gitignore` keeps its private operations
+    data out of git. Keep the JSON's `research.lines`, `outlook` (daily and after each new best), `lineage` (each
+    new best, `own` or `public`, with its `date`) and `tracks` (when a track starts, gains, stalls or stops)
+    current, and close finished plan items so they roll up (fields: the `kaggle-checks` skill).
 - **One folder per tool:** each project tool gets its own subfolder of the tools folder and a line in its README. <!-- OD15 -->
 - **Owner-facing times in the owner's timezone** (convert UTC deadlines and resets); machine logs stay UTC. Every
   written time comes from a real clock, never an estimate.
@@ -215,9 +221,10 @@ validation, submission and pitfall material. A contest that mixes kinds reads ea
 - **Paid hardware** only when no shared or leased machine fits the job, within the owner's daily cap.
   Buy the best performance per dollar at fair rates: no premium-priced types, current GPU generations unless there
   is a reason, disks sized at creation, cloud work through the CLI, never planned around an owner login. <!-- OD10 -->
-- **More machines help only when long GPU jobs queue up:** check actual utilisation before asking for more; the
-  usual bottleneck is experiment setup, honest evaluation and the daily submission limit. If the owner offers a
-  machine outside the pool, say what job would use it.
+- **Every granted machine and GPU carries useful, independent work** (the rule's OD58): research lines first,
+  then repeats that answer a reliability question. An idle machine has a recorded reason, the next action and
+  the time to look again. When ready work waits for hardware, ask for more and name the job that would use it;
+  a machine alone does not fix slow experiment setup, honest evaluation or the daily submission limit.
 - **Match Kaggle's environment where it matters:** Kaggle runs x86 with a pinned image; local ARM runs can match it
   on the top answer but not on full ranked lists (numpy's SIMD kernels: sort tie order, last-bit exp/log), so
   compare variants on one platform and use an x86 box for exact parity. Pin the libraries that change model fits
@@ -291,14 +298,23 @@ started and checked apart from the day's entries, and a stall has four answers, 
   the realistic upside of its steps with the gap, and a plan that cannot bridge it says so and changes: one weekly
   review put the needed gain at +0.034 while its steps gained +0.001 to +0.002 each, and still ranked three
   changes to the same base.
-- **A protected, independent challenger from the first week:** one line of work that differs materially from the
-  current best in its model, data or method (not a setting of it), aimed at the largest measured error the current
-  best cannot fix (`research.error`, with its number). Protected: the day's entries take neither its worker nor
-  its compute. Its worker's brief gives an outcome, a budget, a fair small end-to-end test, a milestone with a
-  date, and the latest viable start: the deadline less training, validation, packaging, the scoring queue and one
-  retry. It starts in the planning cycle that names it, on resources already granted, and the delivery path of the
-  current best runs beside it. Blocked: start what removes the block, or the next feasible alternative, and ask
-  for resources early, before the owner has to notice.
+- **At least one protected, independent challenger from the first week:** a line of work that differs materially
+  from the current best in its model, data or method (not a setting of it), aimed at the largest measured error
+  the current best cannot fix (`research.error`, with its number). Protected: the day's entries take neither its
+  worker nor its compute. Its worker's brief gives an outcome, a budget, a fair small end-to-end test, a
+  milestone with a date, and the latest viable start: the deadline less training, validation, packaging, the
+  scoring queue and one retry. It starts in the planning cycle that names it, on resources already granted, and
+  the delivery path of the current best runs beside it. Blocked: start what removes the block, or the next
+  feasible alternative, and ask for resources early, before the owner has to notice.
+- **Several research lines at once,** where hardware and budget allow, ordered by expected gain and time to
+  evidence (the rule's OD57, OD58). The status JSON lists each in `research.lines`, the challenger among them,
+  with its last real measurement and its next one with a date. A real measurement is a number on real data or
+  from a real scorer: a build, a smoke test or a check on made-up data is none. The hourly check `lines` flags a
+  line with none for `kaggle.research_measure_days` days, a next measurement past its date, and a challenger
+  blocked in most passes of two days: a blocker that keeps changing is circling.
+- **The smallest connected real run first** (the rule's OD59). Before building, count the reach: how many of the
+  real cases the line can change at all, and whether that can cover the gap. Then run the smallest end-to-end
+  test on real data, and harden after it. A threshold the team set for itself never blocks the real test.
 - **A score drought is no stall, and a stall is not answered by a note.** A run of several days is healthy while
   its evidence keeps changing, new best or not. Research is stalled when nothing able to close the gap is underway:
   the hourly check `research` then flags it, once a day while it lasts. A new setting, threshold, fork, note or
@@ -332,8 +348,9 @@ started and checked apart from the day's entries, and a stall has four answers, 
   family on one invalid pilot.
 - **The daily plan's close is a research ledger:** what decision changed, what was stopped, and what started
   instead.
-- **Where it is kept:** the status JSON's `research` block (`deadline`, `target`, `error`, `challenger`, `decided`,
-  `freeze`), which the hourly check `research` reads and the status page shows; and each submission record's
+- **Where it is kept:** the status JSON's `research` block (`deadline`, `target`, `error`, `challenger`, `lines`,
+  `decided`, `freeze`), which the hourly checks `research` and `lines` read and the status page shows; and each
+  submission record's
   `kind`, `question`, `decides`, `mechanism`, `repeat_of`, `new_evidence`, `verdict` and `verdict_note`, which the
   gated submit reads. The fields, the check's conditions and settings, and the gate's stop are in the
   `kaggle-checks` skill (Gated Submit; Hourly Pass, The Research Check).
@@ -442,10 +459,10 @@ started and checked apart from the day's entries, and a stall has four answers, 
 - **The daily allowance is a ceiling, not a quota** (bot ladders differ: the simulation kind skill). Every entry
   answers a question whose answer changes a decision, and its record names both (`question`, `decides`). An open
   slot with no such question stays open. A repeat states its reliability question and how many scores the noise
-  needs; repeats and reproductions are counted apart from experiments (the record's `kind`). No slot is filled and
-  no GPU kept busy for its own sake: of one project's last 100 entries, 54 were unchanged resends, 14 of them in a
-  row. Write the day's plan before its first submission (each slot's purpose, prediction with an interval, and the
-  rule its score triggers) and tomorrow's before the reset.
+  needs; repeats and reproductions are counted apart from experiments (the record's `kind`). No slot is filled for
+  its own sake: of one project's last 100 entries, 54 were unchanged resends, 14 of them in a row. Write the
+  day's plan before its first submission (each slot's purpose, prediction with an interval, and the rule its
+  score triggers) and tomorrow's before the reset.
 - **Public-first mode, when the owner sets it:** until the owner asks to optimize for both boards, every slot goes
   to the best chance of a new public best (public tuning included), so the insight, probe and confirmation slots
   below give way. Kaggle's rules bind: no probing of test answers, nothing keyed by visible-test ids. <!-- OD38 -->
@@ -502,9 +519,8 @@ started and checked apart from the day's entries, and a stall has four answers, 
   pending at the limit and 5 when the listing does not hold it; the wake brings that exit code. Never a sleep or
   a poll inside a turn, and no daemon, system cron job or other watcher outside the session's own watched jobs.
   <!-- C2 -->
-  When a score lands, update the submission's README, the plan and the status page in the same turn, and add its
-  lesson to the ideas backlog. The status page goes stale fast: at every push, check it is newer than the newest
-  result.
+  When a score lands, update the submission's README, the plan and the status JSON in the same turn, and add its
+  lesson to the ideas backlog. The page follows at its next build (the rule's OD41).
 - **Wakes can come late:** a wake reaches the session only while it is idle, so one that falls due during a long
   turn waits for the turn's end (a one-shot "submit at 5:02 PM" wake can pass its minute): end long turns before
   a timed event, and check the submission list right after each reset.
@@ -515,21 +531,33 @@ started and checked apart from the day's entries, and a stall has four answers, 
 ## Agent Organization
 
 - **Team:** the master plans, decides and delegates; workers run one brief each, each in its own scratch subfolder,
-  and a read-only reviewer attacks every result and kernel before it counts (the pack's `worker.agent.md` and
-  `reviewer.agent.md`, `rules/subagents.rule.md`; take-overs: the `handover` skill).
+  and a read-only reviewer attacks each frozen candidate once before it counts, against checks fixed before it
+  starts (the rule's OD61; the pack's `worker.agent.md` and `reviewer.agent.md`, `rules/subagents.rule.md`;
+  take-overs: the `handover` skill).
 - **The master is an autocode agent,** and only that: its wakes and their checks, the idle guard, watched jobs,
   compaction and reports to the owner follow the autocode plugin's `autocode.rule.md`, and a new session starts
   with its `autocode-start.skill.md`. No session clock runs, and no turn is owed by the hour.
+- **The dispatcher,** a second autocode agent beside the master, on Opus 5.5 at high effort with a short history
+  (the rule's OD60), takes the scheduled checks, the results of routine jobs and other agents' messages, settles
+  the routine, builds the status page and wakes the master only for an exception. Its whole brief is the
+  `kaggle-dispatcher` skill.
+- **Run records:** each run of a job, a worker or a script has one, kept with `tools/kaggle_runs.py <slug>`. A
+  worker never waits for a chat reply: its brief ends with `done` (did it run, did its check pass, may the next
+  step launch), and it goes on with the next approved step. Its `check` prints only the exceptions, for a wake's
+  check. When ready work waits on a busy job, the master or the dispatcher sets a second job of the same kind
+  under another name; never two reviews of one build to get the better answer (the rule's OD62).
 - **Worker briefs** follow the subagents rule's task contract and ask for a "New ideas" block and a "for
   instructions.md" block. Each launch passes the model (below); a brief keeps each wait to about 270 seconds a
   call, hands longer waits to a background script, and never starts a command with `sleep`.
 - **Calls the owner has not reserved** are taken and written into the project's log (what, when, why): never
-  asked as a question, and never announced to the owner one by one (the rule's OD55).
-- **Adversarial review before every push to Kaggle** caught real problems every time (a missing image pin,
-  uncalibrated thresholds, uncoupled fallbacks, duplicate training rows, a two-factor change that needed isolating).
-- **Cross-family review:** models from other vendors review the daily plan and each pre-submit pick, read-only
-  by their job's prompt. A pool of reviewers from other model families reads the same package, written for an
-  outsider, and the master weighs the union of their findings. <!-- OD08 -->
+  asked as a question, and never announced to the owner one by one (the rule's OD55). A limit the team set for
+  itself is a checkpoint it raises itself, never a stop (the rule's OD01).
+- **One adversarial review of the frozen candidate before its push to Kaggle** caught real problems every time
+  (a missing image pin, uncalibrated thresholds, uncoupled fallbacks, duplicate training rows, a two-factor
+  change that needed isolating). It is bounded (the rule's OD61).
+- **Cross-family review:** models from other vendors review the daily plan, and a pick before it is sent only
+  when the owner asks for that, read-only by their job's prompt. A pool of reviewers from other model families
+  reads the same package, written for an outsider, and the master weighs the union of their findings. <!-- OD08 -->
 - **Outside reviews are autocode jobs,** one per reviewer (`review-<name>`), each set directly on the
   reviewer's model, never on a cheaper model that starts it (the rule's OD56), and kept as files in
   `<pack>/jobs/` with `tools/kaggle_jobs.py`. The master's `plan-review` wake is its turn to write the day's
@@ -544,23 +572,25 @@ started and checked apart from the day's entries, and a stall has four answers, 
   Workers).
 - **After a stretch on a fallback model** (the usual one refused or unavailable), keep the schedule and the outside
   reviews, and recheck that stretch's decisions when the usual model returns.
-- **Never idle:** each turn the hourly wake brings starts research on the next idea, launches experiments on free
-  compute, keeps leases alive, reads the new forum posts and public notebooks, folds new ideas into the backlog,
-  and ends with the hour-close, which rebuilds the status page. A quiet hour brings no turn, so mark work that
-  must go on past a turn for the idle guard (the autocode rule, Guard).
+- **Never idle:** each woken hour starts the next approved step on free compute, keeps leases alive, reads the
+  new forum posts and public notebooks, and ends with the hour-close (with a dispatcher the `hourly` wake is its
+  wake); the master starts research on the next idea and folds new ideas into the backlog. A quiet hour brings
+  no turn, so mark work that must go on past a turn for the idle guard (the autocode rule, Guard).
 - **Script the hourly check:** `tools/kaggle_hourly.py <slug>` is one read-only pass over the board, the public
   notebooks, the forum, the compute (hosts, leases, jobs, queues) and the Kaggle account (sessions, quota) that
   prints a few lines of flags; the agent acts on the flags. It runs as the check of the `hourly` wake, `sh
   tools/kaggle_hourly_check.sh <slug>` with a check time limit of 5 minutes: the wrapper runs the pass with
   `--check` and lets exit 1 through only for a verified quiet pass, so a crashed interpreter never reads as a
-  quiet hour. A quiet hour ends there and costs no turn. An hour with news wakes the master with its reasons and
-  a receipt: act from the receipt, make no second pass, and end the hour with `tools/kaggle_hourly.py <slug>
-  --close`, which prints what the check found and held, rebuilds the status page and marks the hour handled. A
-  wake that is not closed wakes again the next hour (the `kaggle-checks` skill). A project with host and queue
-  checks of its own wraps both in one check script, which wakes the master when either finds something; script
-  run-watching and result collection the same way (token-economy rule, Pacing).
-- **Daily AI spending limit** (owner decision): check it at each hourly pass, per the token-economy rule (Pacing)
-  and `kaggle.rule.md`.
+  quiet hour. A quiet hour ends there and costs no turn. An hour with news wakes the wake's holder (the
+  dispatcher, else the master) with its reasons and a receipt: act from the receipt, make no second pass, and
+  end the hour with `tools/kaggle_hourly.py <slug> --close`, which prints what the check found and held, builds
+  the status page when it is due and marks the hour handled. A wake that is not closed wakes again the next
+  hour (the `kaggle-checks` skill). Beside a dispatcher the master keeps a `stamp` wake that never starts a turn
+  (the `kaggle-dispatcher` skill). A project with host and queue checks of its own wraps both in one check
+  script, which wakes when either finds something; script run-watching and result collection the same way
+  (token-economy rule, Pacing).
+- **Daily AI spending limit** (owner decision), and the limits per provider (`ai.provider_budgets_usd`): check
+  them at each hourly pass, per the token-economy rule (Pacing) and `kaggle.rule.md`.
 - **Interruption tolerance** (owner direction): the primary persona's Long-Running Work, the `handover` skill and
   the subagents rule apply; after a restart, the autocode rule's Notices and restarts come first (the wakes and
   the watched jobs). Kaggle runs and scores server-side; the recovery runbook also checks Kaggle and the

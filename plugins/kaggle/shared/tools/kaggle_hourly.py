@@ -1,4 +1,4 @@
-# rev. 11
+# rev. 12
 
 """kaggle_hourly: the hourly pass of the read-only Kaggle checks, as an autocode wake check or by hand.
 
@@ -7,12 +7,15 @@ in one call and prints one line per check, marked FLAG where something needs a
 decision, so the agent reads a few lines instead of every source, then a status
 block for the hour's log (not a message to the owner). It schedules nothing: the
 agent's hourly autocode wake runs it as the wake's check, and a quiet hour costs
-no turn.
+no turn. The agent is the project's master, or its dispatcher where the pack
+names one ("kaggle.dispatcher"): then the hourly wake, its check and the
+hour-close are the dispatcher's, and the master keeps a `stamp` wake (--stamp).
 
     sh <plugin-dir>/tools/kaggle_hourly_check.sh <slug> [--limit SECONDS] [--vs SCORE] [--status FILE] [--jump N%|N]
     python3 <plugin-dir>/tools/kaggle_hourly.py <slug> --check [--limit SECONDS] [--vs SCORE] [--status FILE]
                                                                [--jump N%|N]
-    python3 <plugin-dir>/tools/kaggle_hourly.py <slug> --close [--status FILE]
+    python3 <plugin-dir>/tools/kaggle_hourly.py <slug> --close [--rebuild] [--status FILE]
+    python3 <plugin-dir>/tools/kaggle_hourly.py <slug> --stamp
     python3 <plugin-dir>/tools/kaggle_hourly.py <slug> [--vs SCORE] [--status FILE] [--jump N%|N] [--json]
 
 Run it from the project root or task folder. The reads go through the tools
@@ -85,9 +88,10 @@ acks the pre-submit check and never submits.
   new comments in known topics that are not a named host's (the held news and
   the quiet line say when the forum read carried no host mark, so that a host
   is told by name only); topics no longer listed; public notebooks below our
-  best; a status page that needs only the rebuild --close makes (it is over 2
-  hours old, the status JSON changed after its last build, or it was built
-  before the newest score landed); an older plugin copy that was told before;
+  best; a status page that needs only the rebuild --close makes (it is at least
+  "kaggle.status_min_hours" hours old and older than that, behind the status
+  JSON's last change, or built before the newest score landed); an older plugin
+  copy that was told before; a research block that lists no lines, told before;
   a flag held back as unchanged. Held news is kept in the receipt. The next
   wake prints it under "since the last turn" while reasons and held news fit
   1,500 characters; past that it prints how many items are held and the
@@ -114,6 +118,24 @@ acks the pre-submit check and never submits.
   goes unseen, whichever wake or message started the turn; and prints the
   STATUS block of the newest receipt's pass, headed "STATUS as of <that pass's
   time>". It makes no Kaggle read and never commits.
+  The page is built at most every "kaggle.status_min_hours" hours (pack
+  setting, default 6): the close builds a page that does not exist or is that
+  old. A younger page is left, and the page: line says "status page: built
+  H.H h ago, next build after HH:MM". --rebuild builds it now, whatever its
+  age. A layout warning of the build is not a failed build (kaggle_status.py
+  exits 0 and the page is written): it stays in status-build.log.
+
+--stamp: the master's stamp, in a project with a dispatcher
+
+  The check of the master's own `stamp` wake. It writes hourly/master.json
+  from `autocode me --json`: {"at", "id", "model", "model_name", "effort",
+  "today_usd", "daily_usd", "causes": [{"cause", "turns", "usd"}], "context",
+  "compact_at"}. A pass the dispatcher runs reads it for the master's model,
+  effort and spend, which `autocode me` there does not give. The exit code is
+  always 1, so the wake never starts a turn (0 only for --help). When it
+  writes nothing it prints why and still exits 1: outside an autocode session,
+  for a job's run, in the dispatcher's own session, after a wrong call, and
+  when the file cannot be written. It makes no Kaggle read.
 
 The plain pass (neither flag) prints every line, then the status block:
 
@@ -160,9 +182,14 @@ The plain pass (neither flag) prints every line, then the status block:
   status     the project's status page (kaggle_status.py): the status JSON
              (--status, default reports/status.json) and its page,
              reports/status.pdf when the reporting plugin is attached, else
-             reports/html/status.html. FLAG: the JSON missing or unreadable,
-             the page missing, the JSON changed after the last build, the page
-             built before the newest score landed, or more than 2 hours old.
+             reports/html/status.html. The page is built at most every
+             "kaggle.status_min_hours" hours (default 6): for a younger page
+             the line says what waits for the next build ("the status JSON
+             changed after it", "the newest score landed after it") and when
+             that build is due, with no flag. FLAG: the JSON missing or
+             unreadable, the page missing; for a page at least that many hours
+             old: the JSON changed after the last build, the page built before
+             the newest score landed, or older than those hours.
              Each of these names the build by hand under the lock every rebuild
              shares: `flock <context>/__data/kaggle/<slug>/hourly/
              status-render.lock python3 <tools>/kaggle_status.py [--keep-rev]`.
@@ -183,20 +210,46 @@ The plain pass (neither flag) prints every line, then the status block:
              allowed list (claude-opus-5-5, claude-sonnet-5-5, claude-haiku-*;
              the pack's "kaggle.allowed_models" replaces it; a model matches by
              its id, its id without the provider, its family, or autocode's
-             display name), and the master at a level other than the pack's
+             display name; a dot and a dash are one spelling, so
+             claude-opus-5.5 is claude-opus-5-5), and the master at a level
+             other than the pack's
              "kaggle.master_effort" when the pack sets one (the effort is the
              owner's choice per session: no level is assumed, so unset means no
              effort flag). An autocode job run (a reviewer, say) is never the
-             master: n/a
+             master: n/a.
+             In a pass the dispatcher runs (the session's agent ID is the
+             pack's "kaggle.dispatcher") the line reads "dispatcher <id>:
+             <model> <effort>; master: <model> <effort> (stamp H.H h old)":
+             the dispatcher from `autocode me --json`, its model against the
+             allowed list and its effort against "kaggle.dispatcher_effort"
+             when the pack sets it; the master from its stamp (--stamp),
+             judged as above. A stamp over 2 hours old is said. FLAG as well:
+             no stamp ("no master stamp: set the master's `stamp` wake")
   spend      the day's spend, each against its own limit, no total: autocode
              (the master's spend today from `autocode me --json`, its runs'
-             share named) against "ai.daily_budget_usd", each category of the
-             cost ledger <pack>/.memory/spend.jsonl, and Brev (the nvidia-brev
-             plugin's <pack>/.memory/brev-costs.md: each closed instance's cost
-             spread over its life, and each instance its TOTAL row notes as
-             running or stopped at its $/h rate from its ISO start time)
-             against "brev.daily_limit_usd". FLAG: a limit reached; with a
-             limit, a running note it cannot count
+             share named) against "ai.daily_budget_usd", then, when autocode
+             says it ("cost.today_causes"), "by what started the turn: owner
+             $X in N turns, wake $Y in M, ..." (largest first, at most five);
+             each category of the cost ledger <pack>/.memory/spend.jsonl; and
+             Brev (the nvidia-brev plugin's <pack>/.memory/brev-costs.md: each
+             closed instance's cost spread over its life, and each instance
+             its TOTAL row notes as running or stopped at its $/h rate from
+             its ISO start time) against "brev.daily_limit_usd". With the
+             pack's "ai.provider_budgets_usd" (an object, provider name to US
+             dollars a day, each a limit of the owner) also "by provider:
+             <name> $X of $Y, ...": the master's own spend under the provider
+             of its model (the text before the first "/"), each job run of
+             today ("cost.runs_today") under its own model's, a ledger line of
+             today under its optional "provider" field; what names no provider
+             is summed as "provider unknown" against no limit, and what is
+             missing is said. In a pass the dispatcher runs the autocode
+             figure is the sum of the master's, from its stamp when that is of
+             the owner's day, and the dispatcher's own, each named, and the
+             budget is checked against the sum. FLAG: a limit reached, a
+             provider's among them ("<provider> spent $X of its $Y a day (the
+             owner's limit): stop what bills it or ask the owner, naming the
+             amount that frees the work"); with a Brev limit, a running note
+             it cannot count
   peers      the masters of the projects this one shares machines with: the
              owners of the machines in its seen list (resource-sharing-seen.json,
              by the folder each record names, else by slug, never a folder whose
@@ -210,9 +263,12 @@ The plain pass (neither flag) prints every line, then the status block:
              detail}, which the framework's session hooks write for a peer
              whose harness runs them; an autocode session writes none). No
              peer, no line. Said, never flagged: a peer whose guard recorded no
-             check, and one paused on purpose (its newest handover note, by the
+             check, one paused on purpose (its newest handover note, by the
              time in its name, has no "resumed at" line and is newer than its
-             guard's last check). FLAG: the guard's
+             guard's last check), one whose competition has ended (the
+             "deadline" of its status JSON's research block has passed) and
+             one silent for over 24 hours (closed or parked: the owner was
+             told while the silence was shorter). FLAG: the guard's
              last check and the newest log line (and the newest hourly receipt,
              where there is one) are all over "kaggle.peer_silent_minutes"
              (default 90) old; or a classifier-stop since the last pass: tell
@@ -223,6 +279,13 @@ The plain pass (neither flag) prints every line, then the status block:
              the project (the folder holding solaris/ and plugins/). No
              checkout, no line. FLAG: an older copy, with both versions and
              install-plugin's update, which the owner runs at the Solaris root
+  pack       the three files of the pack every session loads: "card N.N KB,
+             context.md N lines, instructions.md N KB" (<pack>/card.md,
+             <pack>/.memory/context.md, <pack>/instructions.md; a KB is 1,000
+             bytes). A file the pack lacks gives no part; none, no line. FLAG:
+             one over its setting, "kaggle.card_max_bytes" (default 6000),
+             "kaggle.context_max_lines" (200), "kaggle.instructions_max_kb"
+             (80). The flag names the limit, not the size
   own-line   from the status JSON's "lineage": no own-work gain for
              "kaggle.own_stall_days" days (default 3). An entry's gain time is
              its optional "date" (an ISO date, from its start in this machine's
@@ -283,8 +346,9 @@ The plain pass (neither flag) prints every line, then the status block:
              through the day N days on), or an ISO time. The line then says
              the newest own-work gain with its age and, when the block's
              "target" score and the newest lineage score are numbers, the
-             gap: "needs +X to <target>; the last 5 steps gained +Y" (each
-             gain's leading signed number). Neither is ever a flag.
+             gap: "needs +X to <target>; the best of the last 5 steps gained
+             +Y" (each gain's leading signed number; never their sum: each was
+             measured against its own reference). Neither is ever a flag.
              FLAG: a stall, at most once a day while it lasts, whatever its
              reason becomes. The line says the reason, how long the stall has
              lasted and how many times it was told; the flag says what clears
@@ -295,6 +359,33 @@ The plain pass (neither flag) prints every line, then the status block:
              renamed task). Once per stall, at the first flag after it lasted
              "kaggle.stall_tell_days" days (default 7), the flag also says to
              tell the owner once what blocks the research and what is needed
+  lines      only with a "research" block: its research lines, the block's
+             "lines": [{"name", "state": running | blocked | waiting | done |
+             dropped, "who", "where", "waits_on", "started", "next": {"what",
+             "by"}, "last": {"at", "what", "result", "evidence"}}]. The line:
+             "N lines: A running, B blocked, C waiting; newest result: <name>
+             <date>" and, when it was, "; the challenger was blocked in X of
+             the last Y passes" (the receipts of the last 48 hours whose
+             research line begins with "blocked"). FLAG, each with a date and
+             never an age: a running, blocked or waiting line whose "last.at"
+             (else its "started") is over "kaggle.research_measure_days" days
+             old (default 3; a date counts from the end of its day), or that
+             names neither; a "next.by" that has passed with no measurement on
+             or after it; a blocked or waiting line with no "waits_on"; the
+             challenger blocked in more than half of at least 8 passes of the
+             last 48 hours. A block without lines: "no research lines in the
+             status JSON", a FLAG that --check tells once; not yet for a
+             project at most "kaggle.challenger_by_days" days old
+  runs       the run records, <context>/__data/kaggle/<slug>/runs/<id>.json,
+             as the tool beside this one gives them: kaggle_runs.py's
+             runs_line(folder, now, "kaggle.run_ready_minutes" (default 30)):
+             "N open: R running, W waiting, K ready; D done today", or "no run
+             records". FLAG: its exceptions (a run that failed or whose check
+             said no, one that waits for a decision, a verified result, a
+             deadline that passed, a record ready and not started for over
+             those minutes, one that waits on nothing named, a file that is no
+             record). A kaggle_runs.py that is missing or fails is said on the
+             line, never flagged
   settings   FLAG: a setting this tool reads that is not valid (its default is
              used)
   browsers   one `ps` read: this project's browserctl browsers and their age,
@@ -310,7 +401,7 @@ The plain pass (neither flag) prints every line, then the status block:
   429 is not one) stops the pass's Kaggle reads: one `rate-limited` FLAG line
   names the read and the checks skipped after it, instead of a FLAG per read.
 
-The git, agents, spend, peers and plugins lines need an ai-pack (a project,
+The git, agents, spend, peers, plugins and pack lines need an ai-pack (a project,
 not a task folder); agents and the autocode part of spend an autocode session:
 outside one (no AUTOCODE_SESSION in the environment, `autocode me` failing, a
 session that is not registered) they print n/a with the reason and no flag.
@@ -334,7 +425,9 @@ change's detail), forum (the pending topic ids, each changed one with its
 comment count) and account (its errors). A flag is compared without its
 dollar amounts: a spend limit that stays reached is one unchanged flag while
 the spend grows, so it prints, and wakes a check, once per repeat time and not
-every pass. The board, notebooks, subs, kernels and rate-limited flags are news
+every pass. The lines and pack flags name a date or a limit, never an age or a
+size (those are on the line), so they are held the same way while nothing
+changes. The board, notebooks, subs, kernels and rate-limited flags are news
 of their pass and always print; so do the own-line and the research flags,
 which keep their own pace of once a day.
 
@@ -416,11 +509,14 @@ The first pass has no earlier one to compare with. State, all under
                        it marks
   status-render.lock   held by --close while it rebuilds the status page
   status-build.log     the output of --close's last rebuild
+  master.json          the master's stamp, written by --stamp, read by a pass
+                       the dispatcher runs
 Every state file is written whole, then moved into place.
 
 Exit codes. --check: 0 wake, 1 a verified quiet pass, nothing else once the
-tool runs (kaggle_hourly_check.sh guards the rest). --close: 0 closed, 1 the
-page was not rebuilt or there is no finished receipt to close, 2 bad usage. The
+tool runs (kaggle_hourly_check.sh guards the rest). --close: 0 closed (a page
+left because it is not due is no failure), 1 a rebuild failed or there is no
+finished receipt to close, 2 bad usage. --stamp: 1 always (0 for --help). The
 plain pass: 0 nothing needs a decision (or only unchanged flags), 10 a FLAG
 printed in full, 1 error (also: another pass held run.lock for over 30
 seconds), 2 bad usage. Stdlib only.
@@ -449,9 +545,11 @@ except ImportError:  # no flock on this platform: the passes and rebuilds go unl
 
 TOOLS = Path(__file__).resolve().parent
 EXIT_FLAG = 10
-# a notebook this high in the score-ordered list is worth a look; a status page older than this is stale
+# a notebook this high in the score-ordered list is worth a look
 NB_TOP = 15
-STALE_HOURS = 2.0
+# the least hours between two builds of the status page (the pack's STATUS_KEY): a younger page is not rebuilt and
+# not flagged for a rebuild, an older one is stale
+STATUS_KEY, STATUS_HOURS = "kaggle.status_min_hours", 6.0
 # a build saves the JSON's raised rev just after writing the page: a JSON newer by less is no edit
 PLAN_SLACK = 60
 # the files a status build writes, with the shorter-chart try a killed build can leave: they hold private operations
@@ -478,7 +576,7 @@ EFFORT_KEY = "kaggle.master_effort"
 # the pack's daily limit for the master's autocode spend
 AI_KEY = "ai.daily_budget_usd"
 # a model id's family and version without a date, [1m] or provider prefix
-MODEL_RE = re.compile(r"claude-[a-z]+-\d{1,2}(?:-\d{1,2})?(?!\d)")
+MODEL_RE = re.compile(r"claude-[a-z]+-\d{1,2}(?:[-.]\d{1,2})?(?!\d)")
 # this session's autocode agent is read with `autocode me --json`; AUTOCODE_ENV names another command to run in its
 # place (the tests). A job's run registers with this description, so it is told from the master
 AUTOCODE_ENV, AUTOCODE_SECONDS, RUN_PREFIX = "KAGGLE_HOURLY_AUTOCODE", 20, "run of job "
@@ -501,6 +599,8 @@ ROW_WIDTH = 300
 # pack settings with their defaults: how often an unchanged flag prints in full (0: every pass), how long a sharing
 # peer's guard and log may stay silent, and how many days without an own-work gain make a stall
 REPEAT_KEY, SILENT_KEY, STALL_KEY = "kaggle.flag_repeat_hours", "kaggle.peer_silent_minutes", "kaggle.own_stall_days"
+# a peer silent for longer than this is closed or parked, not stopped: the owner was told while it was shorter
+PEER_CLOSED_HOURS = 24
 REPEAT_HOURS, SILENT_MINUTES, STALL_DAYS = 6.0, 90.0, 3.0
 # the stall flag comes once a day (a little under, so hourly passes do not drift past it)
 STALL_REPEAT_HOURS = 23
@@ -582,7 +682,7 @@ WAKE_KINDS = ("rank", "lines", "top", "topics", "comments", "notebooks", "status
 # after the last build, or the page was built before the newest score landed. Only a whole flag matches: one with
 # the git hint joined to it does not
 REBUILD_ONLY = re.compile(
-    r"(?:(?:the page is over [\d.]+ hours old|the page was built before the newest score landed \(.*\)): rebuild it "
+    r"(?:(?:the page is over [\d.e+]+ hours old|the page was built before the newest score landed \(.*\)): rebuild it "
     r"\([^()]*kaggle_status\.py --keep-rev\)"
     r"|the status JSON changed after the last build: rebuild the page \([^()]*kaggle_status\.py\))")
 # a figure in a flag that changes from pass to pass (a spend so far): left out when a flag is compared with the
@@ -596,6 +696,32 @@ REQUIRED = ("review", "board", "notebooks", "forum", "subs", "kernels")
 # file that keeps the last rebuild's output
 RENDER_LOCK, RENDER_WAIT, RENDER_SECONDS, CLOSE_WAIT = "status-render.lock", 120.0, 240.0, 20.0
 BUILD_LOG = "status-build.log"
+# ---- the pack check: the three files every session loads, each against its pack setting; the card and the
+# instructions in KB of 1,000 bytes
+CARD_KEY, CONTEXT_KEY, INSTRUCTIONS_KEY = "kaggle.card_max_bytes", "kaggle.context_max_lines", \
+    "kaggle.instructions_max_kb"
+PACK_LIMITS = {CARD_KEY: 6000.0, CONTEXT_KEY: 200.0, INSTRUCTIONS_KEY: 80.0}
+# ---- the lines check: a research line with no real measurement for this many days is flagged (the pack's
+# MEASURE_KEY); the challenger's blocked passes are counted over the receipts of the last BLOCKED_HOURS, and a flag
+# needs at least BLOCKED_PASSES of them
+MEASURE_KEY, MEASURE_DAYS = "kaggle.research_measure_days", 3.0
+LINE_STATES = ("running", "blocked", "waiting", "done", "dropped")
+LINE_OPEN = ("running", "blocked", "waiting")
+BLOCKED_HOURS, BLOCKED_PASSES = 48, 8
+LINES_MISSING = "list each research line with its next real measurement"
+LINES_CIRCLING = ("the challenger was blocked in most passes of the last two days: a blocker that keeps changing is "
+                  "circling (OD57): start the smallest real run that measures it")
+# ---- the runs check: the sibling tool that keeps the run records, their folder beside hourly/, and how long a
+# record may stay ready and not started (the pack's READY_KEY, in minutes)
+RUNS_TOOL, RUNS_DIR = "kaggle_runs", "runs"
+READY_KEY, READY_MINUTES = "kaggle.run_ready_minutes", 30.0
+# ---- the dispatcher: the pack names its autocode agent ID and, when its effort is checked, the level; the master's
+# stamp (--stamp) that a pass the dispatcher runs reads, and how old it may be before the line says so
+DISPATCHER_KEY, DISPATCHER_EFFORT_KEY = "kaggle.dispatcher", "kaggle.dispatcher_effort"
+STAMP_FILE, STAMP_OLD_HOURS = "master.json", 2.0
+STAMP_HINT = "no master stamp: set the master's `stamp` wake"
+# the owner's limits per provider, US dollars a day; the spend line names at most this many causes of the turns
+PROVIDERS_KEY, CAUSES_SHOWN = "ai.provider_budgets_usd", 5
 # the time limit of a --check pass (a Budget) while one runs, else None
 BUDGET = None
 
@@ -967,12 +1093,22 @@ def newest_receipt(path):
     return max(times, default=None)
 
 
+def peer_ended(P, path, now):
+    """The deadline of the competition of the Kaggle project at path once it has passed (its status JSON's research
+    block), else None."""
+    st = P.read_json(Path(path) / "reports" / "status.json", None)
+    r = st.get("research") if isinstance(st, dict) else None
+    end = day_end(P, r.get("deadline")) if isinstance(r, dict) else None
+    return clip(r.get("deadline"), 40) if end is not None and end <= now else None
+
+
 def peer_state(P, slug, path, since, now, silent_minutes):
     """(line part, problem or None) for a sharing peer's master, from what its autocode session keeps: the guard's
     last check (<pack>/.memory/guard/check.json), the newest line of its interaction log, its newest hourly receipt
-    when it is a Kaggle project on this machine, its handover notes and alerts.jsonl. A peer whose guard recorded no
-    check, and one paused on purpose (its newest handover note marks it paused), is said, never flagged. A problem:
-    the guard's last check, the newest log line and the newest hourly receipt (where there is one) are all over
+    when it is a Kaggle project on this machine, its handover notes and alerts.jsonl. Said, never flagged: a peer
+    whose guard recorded no check, one paused on purpose (its newest handover note marks it paused), one whose
+    competition has ended (peer_ended) and one silent for over PEER_CLOSED_HOURS (closed or parked). A problem: the
+    guard's last check, the newest log line and the newest hourly receipt (where there is one) are all over
     silent_minutes old; or a new safety-classifier stop."""
     pack = pack_or_none(P, path)
     if pack is None:
@@ -982,13 +1118,19 @@ def peer_state(P, slug, path, since, now, silent_minutes):
     note = paused_note(mem, checked)
     if note:
         return f"{slug}: paused ({note.name})", None
+    ended = peer_ended(P, path, now)
+    if ended:
+        return f"{slug}: its competition ended {ended}", None
     if checked is None:
         part = f"{slug}: no guard check recorded"
     else:
         log, receipt = newest_log(mem), newest_receipt(path)
         part = f"{slug}: guard checked {P.local(checked)}, " + (f"log written {P.local(log)}" if log else "no log")
         part += f", hourly check {P.local(receipt)}" if receipt else ""
-        if all((now - t).total_seconds() > silent_minutes * 60 for t in (checked, log, receipt) if t):
+        silent = (now - max(t for t in (checked, log, receipt) if t)).total_seconds()
+        if silent > PEER_CLOSED_HOURS * 3600:
+            part += f"; silent for {silent / 86400:.1f} days: closed or parked"
+        elif silent > silent_minutes * 60:
             problems.append(f"its guard last checked {P.local(checked)} and "
                             + (f"its log was last written {P.local(log)}" if log else "it has no log")
                             + f", over {silent_minutes:g} minutes ago")
@@ -1057,6 +1199,148 @@ def plugins_line(P, root, pack):
             "older than the Solaris checkout: " + ", ".join(f"{n} {a} (the checkout has {b})" for n, a, b in behind)
             + ": tell the owner; the update is install-plugin's, run at the Solaris root: "
             + ", ".join(f'"update plugin {n} in {project}"' for n, _a, _b in behind))
+
+
+def pack_line(P, pack, limits=None):
+    """(line, flag or None) for the three files of the pack that every session loads, each against its pack setting
+    (limits: {key: value}, PACK_LIMITS for each one not given): the card (<pack>/card.md, in KB of 1,000 bytes
+    against CARD_KEY, which is in bytes), the session's context (<pack>/.memory/context.md, in lines against
+    CONTEXT_KEY) and the instructions (<pack>/instructions.md, in KB against INSTRUCTIONS_KEY). A file the pack does
+    not have gives no part; None when it has none of them. A flag names the limit, never the size, so it is held
+    back as unchanged while the file stays over it."""
+    limits = {**PACK_LIMITS, **(limits or {})}
+    parts, flags = [], []
+    for key, name, path in ((CARD_KEY, "card", pack / "card.md"),
+                            (CONTEXT_KEY, "context.md", pack / ".memory" / "context.md"),
+                            (INSTRUCTIONS_KEY, "instructions.md", pack / "instructions.md")):
+        try:
+            data = path.read_bytes()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as e:
+            parts.append(f"{name} not read ({e.strerror or type(e).__name__})")
+            continue
+        limit = limits[key]
+        if key == CARD_KEY:
+            parts.append(f"card {len(data) / 1000:.1f} KB")
+            if len(data) > limit:
+                flags.append(f"the card is over {limit / 1000:g} KB: keep one line per rule and point to the section "
+                             "that holds the rest")
+        elif key == CONTEXT_KEY:
+            rows = data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+            parts.append(f"context.md {plural(rows, 'line')}")
+            if rows > limit:
+                flags.append(f"context.md is over {limit:g} lines: it holds the state, not the history")
+        else:
+            parts.append(f"instructions.md {len(data) / 1000:.0f} KB")
+            if len(data) > limit * 1000:
+                flags.append(f"instructions.md is over {limit:g} KB: move dated lessons into topic files opened on "
+                             "demand and remove superseded rules")
+    return (", ".join(parts), "; ".join(flags) or None) if parts else None
+
+
+def blocked_passes(P, d, now):
+    """(the passes that found the challenger blocked, the passes that had a research line) over the receipts in d
+    of the last BLOCKED_HOURS hours: a pass counts as blocked when its research line begins with "blocked". A
+    receipt without the pass (one that did not finish) is not counted."""
+    first, newest = slot_of(now - timedelta(hours=BLOCKED_HOURS)), slot_of(now)
+    blocked = seen = 0
+    for slot in receipts(d):
+        if not first < slot <= newest:
+            continue
+        doc = P.read_json(Path(d) / f"{slot}.json", None)
+        checks = doc.get("checks") if isinstance(doc, dict) else None
+        for c in checks if isinstance(checks, list) else []:
+            if isinstance(c, dict) and c.get("check") == "research" and isinstance(c.get("line"), str):
+                seen += 1
+                blocked += c["line"].startswith("blocked")
+                break
+    return blocked, seen
+
+
+def lines_check(P, st, now, days=MEASURE_DAYS, blocked=(0, 0), young=None):
+    """(line, flag or None) for the research lines of the status JSON st (its research block's "lines": [{"name",
+    "state", "who", "where", "waits_on", "started", "next": {"what", "by"}, "last": {"at", "what", "result",
+    "evidence"}}], a state one of LINE_STATES; a plain text is a line's name, as on the status page); None without
+    a research block. blocked: (the passes that found the challenger blocked, the passes with a research line) over
+    the last BLOCKED_HOURS hours (blocked_passes). young: due_after's result for the day by which a new project's
+    first challenger is due (BY_KEY), or None: until then a block without lines is said, not flagged.
+
+    The line counts the lines by state and names the newest result. A flag, each with a date and never an age, so
+    that it is held back as unchanged while nothing changes:
+    - a running, blocked or waiting line whose last real measurement ("last.at", else its "started") is over `days`
+      days old, or that names neither; a date counts from the end of its day, a time from that time;
+    - a "next.by" that has passed (a date holds through its day) with no measurement at or after it;
+    - a blocked or waiting line with no "waits_on";
+    - the challenger blocked in more than half of at least BLOCKED_PASSES passes of the last BLOCKED_HOURS hours.
+    A research block without lines is LINES_MISSING, which a check tells once."""
+    r = (st or {}).get("research")
+    if not isinstance(r, dict):
+        return None
+    listed = r.get("lines") if isinstance(r.get("lines"), list) else []
+    rows = [x if isinstance(x, dict) else {"name": x} for x in listed if isinstance(x, (dict, str)) and x]
+    parts, flags = [], []
+    if not rows and young and now < young[0]:
+        parts.append(f"no research lines in the status JSON yet: due with the challenger by {young[1]}")
+    elif not rows:
+        parts.append("no research lines in the status JSON")
+        flags.append(LINES_MISSING)
+    else:
+        counts, newest = {}, None
+        for x in rows:
+            name, state = clip(x.get("name"), 40) or "?", clip(x.get("state"), 20).lower() or "unset"
+            counts[state] = counts.get(state, 0) + 1
+            last = x.get("last") if isinstance(x.get("last"), dict) else {}
+            nxt = x.get("next") if isinstance(x.get("next"), dict) else {}
+            at = day_time(P, last.get("at"))
+            if at and (newest is None or at > newest[0]):
+                newest = (at, name, clip(last.get("at"), 40))
+            if state not in LINE_OPEN:
+                continue
+            # a date may be any time of its day: the days count from its end
+            since = day_end(P, last.get("at") if at else x.get("started"))
+            if since is None:
+                flags.append(f"{name} has no start date and no real measurement: say what is measured next and by "
+                             "when, or drop the line")
+            elif now - since > timedelta(days=min(days, DAYS_MAX)):
+                flags.append(f"{name} has had no real measurement since "
+                             f"{clip(last.get('at') if at else x.get('started'), 40)}: say what is measured next and "
+                             "by when, or drop the line")
+            due, by = day_end(P, nxt.get("by")), day_time(P, nxt.get("by"))
+            if due is not None and now >= due and (at is None or at < by):
+                flags.append(f"{name}'s next measurement was due {clip(nxt.get('by'), 40)}")
+            waits = x.get("waits_on")
+            if state in ("blocked", "waiting") and not (isinstance(waits, str) and waits.strip()):
+                flags.append(f"{name} waits and does not say on what")
+        others = [s for s in ("done", "dropped") if s in counts] + sorted(set(counts) - set(LINE_STATES))
+        parts.append(f"{plural(len(rows), 'line')}: " + ", ".join(f"{counts.get(s, 0)} {s}" for s in LINE_OPEN)
+                     + "".join(f", {counts[s]} {s}" for s in others)
+                     + (f" ({len(listed) - len(rows)} more not read: no object or text)" if len(listed) > len(rows)
+                        else ""))
+        parts.append(f"newest result: {newest[1]} {newest[2]}" if newest else "no result yet")
+    hit, seen = blocked
+    if hit:
+        parts.append(f"the challenger was blocked in {hit} of the last {seen} pass{'' if seen == 1 else 'es'}")
+    if seen >= BLOCKED_PASSES and hit * 2 > seen:
+        flags.append(LINES_CIRCLING)
+    return "; ".join(parts), "; ".join(flags) or None
+
+
+def runs_check(P, root, slug, now, ready_minutes=READY_MINUTES):
+    """(line, flag or None) of the run records in <root>/__data/kaggle/<slug>/runs/, as the tool beside this one
+    that keeps them gives it: kaggle_runs.py's runs_line(folder, now, ready_minutes) -> (line, flag or None), the
+    flag its exceptions. A sibling that is missing, does not load or fails is said on the line and never flagged:
+    the pass goes on."""
+    folder = hourly_dir(P, root, slug).parent / RUNS_DIR
+    if not (TOOLS / f"{RUNS_TOOL}.py").is_file():
+        return f"{NA}: no {RUNS_TOOL}.py beside this tool", None
+    try:
+        line, flag = load_tool(RUNS_TOOL).runs_line(folder, now, ready_minutes)
+    except Exception as e:  # noqa: BLE001 - the sibling's failure is said on the line, it never fails the pass
+        return f"{NA}: {RUNS_TOOL}.py failed ({type(e).__name__}: {clip(hide(e), 160)})", None
+    if not isinstance(line, str) or not line.strip() or not (flag is None or isinstance(flag, str)):
+        return f"{NA}: {RUNS_TOOL}.py's runs_line gave no line", None
+    return " ".join(line.split()), " ".join(flag.split()) or None if flag else None
 
 
 def fleet_health(S, root, pack):
@@ -1254,8 +1538,9 @@ def gain_number(v):
 
 def gap_text(P, st):
     """The gap of the research line, or "" when it cannot be computed: "needs +X to <target>" from the research
-    block's target score and the newest lineage score, when both are numbers; then the summed gains of the newest
-    GAP_STEPS lineage entries (each gain's leading signed number; an entry without one adds nothing)."""
+    block's target score and the newest lineage score, when both are numbers; then the best single gain of the newest
+    GAP_STEPS lineage entries (each gain's leading signed number, the best one toward the target; an entry without
+    one is passed over). Gains are never summed: each was measured against its own reference."""
     r = (st or {}).get("research")
     target = r.get("target") if isinstance(r, dict) and isinstance(r.get("target"), dict) else {}
     lineage = lineage_of(st)
@@ -1269,8 +1554,10 @@ def gap_text(P, st):
         return ""
     steps = lineage[-GAP_STEPS:]
     gains = [g for g in (gain_number(e.get("gain")) for e in steps) if g is not None]
+    best = (max(gains) if want >= have else min(gains)) if gains else None
+    which = "the last step" if len(steps) == 1 else f"the best of the last {plural(len(steps), 'step')}"
     return f"needs {want - have:+.4g} to {clip(target.get('score'), 16)}" + (
-        f"; the last {plural(len(steps), 'step')} gained {sum(gains):+.4g}" if gains else "")
+        f"; {which} gained {best:+.4g}" if gains else "")
 
 
 def count(v):
@@ -1695,12 +1982,13 @@ def rebuild_hint(P, lock, args=""):
     return f"flock {shlex.quote(P._rel(lock))} python3 {shlex.quote(P._rel(TOOLS / 'kaggle_status.py'))}{args}"
 
 
-def status_page(P, root, status_path, now, given=False, scored=None, slug=None):
+def status_page(P, root, status_path, now, given=False, scored=None, slug=None, min_hours=STATUS_HOURS):
     """(line, flag or None) for the status page (kaggle_status.py), or None for a folder that needs none: a task
     folder without a status JSON, unless --status named one. In a git work tree, a page file git would not ignore
     is a flag too. scored: (when the newest score landed, what it is), to flag a page built before it. slug: the
-    competition whose state folder holds the render lock a flag names (rebuild_hint)."""
-    got = page_state(P, root, status_path, now, given, scored, slug)
+    competition whose state folder holds the render lock a flag names (rebuild_hint). min_hours: the least hours
+    between two builds (STATUS_KEY): a younger page is never flagged for a rebuild."""
+    got = page_state(P, root, status_path, now, given, scored, slug, min_hours)
     loose = not_ignored(root) if got else None
     if not loose:
         return got
@@ -1723,13 +2011,20 @@ def not_ignored(root, paths=PAGE_FILES):
     return [p for p in paths if p not in ignored]
 
 
-def page_state(P, root, status_path, now, given, scored=None, slug=None):
+def page_file(P, root):
+    """The status page the owner reads: reports/status.pdf with the reporting plugin attached (its render.sh in the
+    pack), else reports/html/status.html, which the tool writes alone."""
+    pack = pack_or_none(P, root)
+    reporting = pack is not None and (pack / "plugins" / "reporting" / "assets" / "render.sh").is_file()
+    return Path(root) / "reports" / "status.pdf" if reporting else Path(root) / "reports" / "html" / "status.html"
+
+
+def page_state(P, root, status_path, now, given, scored=None, slug=None, min_hours=STATUS_HOURS):
     """(line, flag or None) for the status JSON and its page, or None for a folder that needs none (see
-    status_page)."""
-    try:
-        pack = P.pack_of(root)
-    except P.PresubmitError:
-        pack = None
+    status_page). A rebuild is flagged (the JSON changed after the last build, a score landed after it, the page is
+    old) only for a page at least min_hours old; for a younger one the line says what waits for the next build and
+    when that is due."""
+    pack = pack_or_none(P, root)
     lock = hourly_dir(P, root, slug) / RENDER_LOCK if slug else None
     build, again = rebuild_hint(P, lock), rebuild_hint(P, lock, " --keep-rev")
     if not status_path.is_file():
@@ -1745,20 +2040,35 @@ def page_state(P, root, status_path, now, given, scored=None, slug=None):
         return (f"{P._rel(status_path)} is not a status JSON",
                 f"unreadable: fix the status JSON, then rebuild the page ({build})")
     # the PDF is what the owner reads; without the reporting plugin the tool writes the HTML only
-    reporting = pack is not None and (pack / "plugins" / "reporting" / "assets" / "render.sh").is_file()
-    page = root / "reports" / "status.pdf" if reporting else root / "reports" / "html" / "status.html"
+    page = page_file(P, root)
     if not page.is_file():
         return f"{P._rel(page)} not built yet", f"never built: build it ({build})"
     built = datetime.fromtimestamp(page.stat().st_mtime, timezone.utc)
     line = f"{P._rel(page)} built {ago(built, now)} ago, rev {status.get('rev')}"
-    if status_path.stat().st_mtime > page.stat().st_mtime + PLAN_SLACK:
+    changed = status_path.stat().st_mtime > page.stat().st_mtime + PLAN_SLACK
+    behind = bool(scored and built < scored[0])
+    due = build_due(built, min_hours)
+    if now < due:
+        # the page is built at most every min_hours hours: what waits for the next build is said, never flagged
+        waits = "the status JSON changed after it" if changed else "the newest score landed after it" if behind else ""
+        return line + (f"; {waits}: the next build is due after {P.local(due, '%H:%M')} ({STATUS_KEY})" if waits
+                       else ""), None
+    if changed:
         return line, f"the status JSON changed after the last build: rebuild the page ({build})"
-    if scored and built < scored[0]:
+    if behind:
         return line, f"the page was built before the newest score landed ({scored[1]}): rebuild it ({again})"
-    if (now - built).total_seconds() > STALE_HOURS * 3600:
+    if now > due:
         # the age is in the line: the flag's text stays the same while the page stays old
-        return line, f"the page is over {STALE_HOURS:g} hours old: rebuild it ({again})"
+        return line, f"the page is over {min_hours:g} hours old: rebuild it ({again})"
     return line, None
+
+
+def build_due(built, min_hours):
+    """From when a status page built at `built` may be built again: min_hours hours on (STATUS_KEY)."""
+    try:
+        return built + timedelta(hours=min_hours)
+    except OverflowError:  # a setting of very many hours: never
+        return datetime.max.replace(tzinfo=timezone.utc)
 
 
 def etime_seconds(text):
@@ -1950,15 +2260,42 @@ def allowed_models(P, pack):
     return ALLOWED_MODELS, f'{MODELS_KEY} in {P._rel(src)} must be a list of model names (* allowed): fix it'
 
 
-def expected_effort(P, pack):
-    """(the master's effort level the pack expects, else None; a problem with the setting or None). The effort is the
-    owner's choice per session, so no level is assumed: without the setting no effort is checked."""
-    value, src = pack_setting(P, pack, EFFORT_KEY)
+def expected_effort(P, pack, key=EFFORT_KEY):
+    """(the effort level the pack expects of the master, or with DISPATCHER_EFFORT_KEY of the dispatcher, else None;
+    a problem with the setting or None). The effort is the owner's choice per session, so no level is assumed:
+    without the setting no effort is checked."""
+    value, src = pack_setting(P, pack, key)
     if value is None:
         return None, None
     if isinstance(value, str) and value.strip():
         return value.strip(), None
-    return None, f"{EFFORT_KEY} in {P._rel(src)} must be an effort level, as autocode names it: fix it"
+    return None, f"{key} in {P._rel(src)} must be an effort level, as autocode names it: fix it"
+
+
+def dispatcher_id(P, pack):
+    """(the autocode agent ID of the project's dispatcher, None for a project without one; a problem with the pack's
+    DISPATCHER_KEY or None)."""
+    value, src = pack_setting(P, pack, DISPATCHER_KEY)
+    if value is None:
+        return None, None
+    if isinstance(value, str) and value.strip():
+        return value.strip(), None
+    return None, f"{DISPATCHER_KEY} in {P._rel(src)} must be an autocode agent ID: fix it"
+
+
+def dispatching(P, pack, me):
+    """Whether the pass runs in the dispatcher's session: autocode_me's report names the agent whose ID the pack
+    sets as DISPATCHER_KEY."""
+    name, _problem = dispatcher_id(P, pack)
+    return bool(name and me and str(me["agent"].get("id") or "") == name)
+
+
+def read_stamp(P, root, slug):
+    """The master's stamp, <root>/__data/kaggle/<slug>/hourly/master.json, which the master's own `stamp` wake
+    writes (--stamp): {"at", "id", "model", "model_name", "effort", "today_usd", "daily_usd", "causes", "context",
+    "compact_at"}. None without the file, or for one that is no stamp (an object with its time)."""
+    doc = P.read_json(hourly_dir(P, root, slug) / STAMP_FILE, None)
+    return doc if isinstance(doc, dict) and P.parse_time(doc.get("at")) else None
 
 
 def model_names(model, name=None):
@@ -1969,7 +2306,7 @@ def model_names(model, name=None):
     names = {str(model), low, low.rsplit("/", 1)[-1]}
     m = MODEL_RE.search(low)
     if m:
-        names.add(m.group(0))
+        names.update({m.group(0), m.group(0).replace(".", "-")})
     slug = re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")
     if slug:
         names.update({str(name), str(name).lower(), slug})
@@ -1980,15 +2317,21 @@ def model_names(model, name=None):
 
 
 def model_ok(model, allowed, name=None):
-    """Whether a model matches an allowed pattern under one of its names (model_names)."""
-    return any(fnmatch.fnmatchcase(n, pat) for n in model_names(model, name) for pat in allowed)
+    """Whether a model matches an allowed pattern under one of its names (model_names). A dot and a dash are one
+    spelling: a route that writes claude-opus-5.5 names the model a list has as claude-opus-5-5."""
+    def dashed(text):
+        return text.replace(".", "-")
+    return any(fnmatch.fnmatchcase(n, pat) or fnmatch.fnmatchcase(dashed(n), dashed(pat))
+               for n in model_names(model, name) for pat in allowed)
 
 
 def autocode_me(P, root):
     """(what `autocode me --json` says of this session's autocode agent, None), else (None, why not): outside an
     autocode session, without the command, when it fails, or for a session that is not registered. The command is
     `autocode` on PATH, or the one AUTOCODE_ENV names (a .py file runs under this Python). Its reply names the agent
-    (id, description, model, model_name, effort) and its cost (today_usd, runs_today_usd, daily_usd, left_usd)."""
+    (id, description, model, model_name, effort) and its cost (today_usd, runs_today_usd, daily_usd, left_usd,
+    context, compact_at); the reply's own "cost" holds the same sums and, beside them, "today_causes" (what started
+    today's turns) and "runs_today" (the agent's job runs of today)."""
     if not os.environ.get("AUTOCODE_SESSION"):
         return None, "not an autocode session (no AUTOCODE_SESSION)"
     cmd = os.environ.get(AUTOCODE_ENV) or "autocode"
@@ -2010,10 +2353,36 @@ def job_run(agent):
     return str(agent.get("description") or "").startswith(RUN_PREFIX)
 
 
-def agents_line(P, pack, me, why):
+def agent_words(agent):
+    """(model, display name, effort, the model as shown) of an autocode agent's record, or of the master's stamp."""
+    model, name, effort = (clip(agent.get(k), w) for k, w in (("model", 80), ("model_name", 40), ("effort", 20)))
+    return model, name, effort, (model or "a model autocode does not name") + (f" ({name})" if name else "")
+
+
+def agent_flags(who, agent, allowed, expected, key):
+    """The flags of one agent (who: "master" or "dispatcher"; agent: its autocode record, or the master's stamp): a
+    model outside the allowed list, and an effort other than the level the pack sets as `key` (expected; None: no
+    level is checked). An agent without a recorded effort is never judged."""
+    model, name, effort, shown = agent_words(agent)
+    flags = []
+    if model and not model_ok(model, allowed, name):
+        flags.append(f"the {who} runs on {shown}, outside the allowed list ({MODELS_KEY}): tell the owner, who "
+                     "chooses the model or names it in the list")
+    if expected and effort and effort.lower() != expected.lower():
+        flags.append(f"the {who} runs at effort {effort}, not the pack's {key} ({expected}): tell the owner, "
+                     "whose choice the effort is")
+    return flags
+
+
+def agents_line(P, pack, me, why, stamp=None, now=None):
     """(line, flag or None) of the master, this session's autocode agent (me: autocode_me's report, else why it has
     none): its model against the allowed list and its effort against the level the pack sets (EFFORT_KEY; no level
-    is assumed). A job's run is never the master, and the workers' models are not read."""
+    is assumed). A job's run is never the master, and the workers' models are not read.
+
+    In a pass the dispatcher runs (dispatching) the line names both: the dispatcher from the report, its model
+    against the allowed list and its effort against DISPATCHER_EFFORT_KEY when the pack sets it; the master from its
+    stamp (stamp: read_stamp's, at the time now), judged as above. A stamp over STAMP_OLD_HOURS old is said; a
+    missing one is said and flagged."""
     if me is None:
         return f"{NA}: {why}", None
     agent = me["agent"]
@@ -2021,47 +2390,220 @@ def agents_line(P, pack, me, why):
         return f"{NA}: this session is an autocode job run ({clip(agent.get('id'), 60) or '?'}), not the master", None
     allowed, problem = allowed_models(P, pack)
     expected, bad_effort = expected_effort(P, pack)
-    model, name, effort = (clip(agent.get(k), w) for k, w in (("model", 80), ("model_name", 40), ("effort", 20)))
-    shown = (model or "a model autocode does not name") + (f" ({name})" if name else "")
-    line = (f"master {clip(agent.get('id'), 60) or '?'} on {shown}, effort {effort or 'not recorded'}"
-            + (f"; expected {expected}" if expected else "") + "; workers: not read")
-    flags = [x for x in (problem, bad_effort) if x]
-    if model and not model_ok(model, allowed, name):
-        flags.append(f"the master runs on {shown}, outside the allowed list ({MODELS_KEY}): tell the owner, who "
-                     "chooses the model or names it in the list")
-    # a session without a recorded effort is never judged
-    if expected and effort and effort.lower() != expected.lower():
-        flags.append(f"the master runs at effort {effort}, not the pack's {EFFORT_KEY} ({expected}): tell the owner, "
-                     "whose choice the effort is")
-    return line, "; ".join(flags) or None
+    _name, bad_id = dispatcher_id(P, pack)
+    level, bad_level = expected_effort(P, pack, DISPATCHER_EFFORT_KEY)
+    flags = [x for x in (problem, bad_effort, bad_id, bad_level) if x]
+    _model, _shown_name, effort, shown = agent_words(agent)
+    if not dispatching(P, pack, me):
+        line = (f"master {clip(agent.get('id'), 60) or '?'} on {shown}, effort {effort or 'not recorded'}"
+                + (f"; expected {expected}" if expected else "") + "; workers: not read")
+        return line, "; ".join(flags + agent_flags("master", agent, allowed, expected, EFFORT_KEY)) or None
+    line = (f"dispatcher {clip(agent.get('id'), 60)}: {shown} {effort or 'effort not recorded'}"
+            + (f", expected {level}" if level else ""))
+    flags += agent_flags("dispatcher", agent, allowed, level, DISPATCHER_EFFORT_KEY)
+    if stamp is None:
+        line += f"; {STAMP_HINT}"
+        flags.append(f"{STAMP_HINT} (a wake of the master's own whose check is kaggle_hourly.py <slug> --stamp)")
+    else:
+        _model, _shown_name, effort, shown = agent_words(stamp)
+        age = max(0.0, ((now or P.utc_now()) - P.parse_time(stamp["at"])).total_seconds() / 3600)
+        line += (f"; master: {shown} {effort or 'effort not recorded'}" + (f", expected {expected}" if expected else "")
+                 + f" (stamp {age:.1f} h old"
+                 + (f", over {STAMP_OLD_HOURS:g} hours: look at the master's `stamp` wake" if age > STAMP_OLD_HOURS
+                    else "") + ")")
+        flags += agent_flags("master", stamp, allowed, expected, EFFORT_KEY)
+    return line + "; workers: not read", "; ".join(flags) or None
 
 
-def autocode_spend(P, pack, me, why):
-    """(the autocode part of the spend line, its flags): the master's spend today, with its runs' share, against the
-    pack's AI_KEY. me: autocode_me's report, else why it has none."""
+def cost_field(me, key):
+    """A field of the cost that `autocode me --json` reports, which holds it in two places: the report's own "cost"
+    (the whole of it, with "today_causes" and "runs_today") and the agent's (the sums alone). The first that has
+    the field, else None."""
+    for cost in (me.get("cost"), me["agent"].get("cost")):
+        if isinstance(cost, dict) and key in cost:
+            return cost[key]
+    return None
+
+
+def amount(v):
+    """A number of US dollars as a report or a stamp gives it: a finite number that is not below zero, else None."""
+    return float(v) if positive(v) or (v == 0 and isinstance(v, (int, float)) and not isinstance(v, bool)) else None
+
+
+def causes_text(rows):
+    """Today's spend by what started the turn, as autocode's "cost.today_causes" gives it ([{"cause", "turns",
+    "usd", ...}]; a stamp's "causes" has the same three fields): "owner $X in N turns, wake $Y in M", largest
+    first, at most CAUSES_SHOWN and how many more; "" without any. A row that names no cause or no amount, or under
+    half a cent, is left out."""
+    found = []
+    for c in rows if isinstance(rows, list) else []:
+        spent = amount(c.get("usd")) if isinstance(c, dict) else None
+        cause = clip(c.get("cause"), 30) if isinstance(c, dict) else ""
+        if spent is not None and spent >= 0.005 and cause:
+            turns = c.get("turns")
+            found.append((spent, cause, turns if isinstance(turns, int) and not isinstance(turns, bool) else 0))
+    found.sort(key=lambda x: -x[0])
+    shown, worded = [], False
+    for spent, cause, turns in found[:CAUSES_SHOWN]:
+        if turns > 0:
+            # the word once, as autocode's own line has it
+            shown.append(f"{cause} {usd(spent)} in {turns}" + ("" if worded else f" turn{'' if turns == 1 else 's'}"))
+            worded = True
+        else:
+            shown.append(f"{cause} {usd(spent)}")
+    return ", ".join(shown) + (f" (+{len(found) - CAUSES_SHOWN} more)" if len(found) > CAUSES_SHOWN else "")
+
+
+def run_shares(me):
+    """[(model or None, US dollars today)] of the agent's job runs of today that cost something, from autocode's
+    "cost.runs_today" ([{"id", "job", "state", "model", "variant", "started", "ended", "today_usd", "cost",
+    "run_usd"}], a run's model null where autocode recorded none)."""
+    runs = cost_field(me, "runs_today")
+    out = []
+    for r in runs if isinstance(runs, list) else []:
+        spent = amount(r.get("today_usd")) if isinstance(r, dict) else None
+        if spent:
+            model = r.get("model")
+            out.append((model.strip() if isinstance(model, str) and model.strip() else None, spent))
+    return out
+
+
+def autocode_spend(P, pack, me, why, stamp=None, start=None):
+    """(the autocode part of the spend line, its flags, the shares for the providers' count, what that count lacks):
+    the master's spend today, with its runs' share, against the pack's AI_KEY, then what started its turns
+    (causes_text) when autocode says so. me: autocode_me's report, else why it has none. The shares are [(who,
+    model or None, US dollars)]: the agent's own spend under its model, each job run of today under its own.
+
+    In a pass the dispatcher runs (dispatching) the figure is the sum of the master's, from its stamp (stamp:
+    read_stamp's; counted when it is of the owner's day, which began at start), and the dispatcher's own, each
+    named; the budget is checked against the sum."""
     limit, src = pack_setting(P, pack, AI_KEY)
     flags = []
     if limit is not None and not positive(limit):
         flags.append(f"{AI_KEY} in {P._rel(src)} must be a positive number of US dollars: fix it")
         limit = None
     if me is None:
-        return f"autocode {NA} ({why})", flags
+        return f"autocode {NA} ({why})", flags, [], [f"autocode {NA}"]
     if job_run(me["agent"]):
-        return f"autocode {NA} (this session is an autocode job run, not the master)", flags
+        return (f"autocode {NA} (this session is an autocode job run, not the master)", flags, [],
+                [f"autocode {NA}"])
     cost = me["agent"].get("cost") if isinstance(me["agent"].get("cost"), dict) else me.get("cost")
     cost = cost if isinstance(cost, dict) else {}
     today, runs = P.num(cost.get("today_usd")), P.num(cost.get("runs_today_usd"))
     if today is None or isinstance(cost.get("today_usd"), bool):
-        return f"autocode {NA} (`autocode me --json` named no spend for today)", flags
-    notes = ([] if limit else ["no daily budget set"]) + [f"its runs {usd(runs or 0.0)}"]
+        return (f"autocode {NA} (`autocode me --json` named no spend for today)", flags, [],
+                [f"autocode {NA}"])
+    by_run = run_shares(me)
+    # the agent's figure holds its runs: its own share is what is left of it
+    who = "dispatcher" if dispatching(P, pack, me) else "master"
+    shares = [(who, me["agent"].get("model"), max(0.0, today - sum(x for _m, x in by_run)))]
+    shares += [("job run", model, spent) for model, spent in by_run]
+    notes, lacks, total = ([] if limit else ["no daily budget set"]), [], today
+    causes = causes_text(cost_field(me, "today_causes"))
+    tail = f"; by what started the turn: {causes}" if causes else ""
+    if who == "dispatcher":
+        at = P.parse_time(stamp.get("at")) if stamp else None
+        spent = amount(stamp.get("today_usd")) if stamp else None
+        # the master's figure counts when its stamp is of the owner's day
+        early = start is not None and at is not None and at < start
+        missing = ("no master stamp" if stamp is None
+                   else f"its stamp is of {P.local(at, '%b %d %H:%M')}, before today" if early
+                   else "its stamp names no spend" if spent is None else "")
+        if missing:
+            notes.append(f"master {NA}: {missing}")
+            lacks.append(f"the master's spend {NA}")
+        else:
+            total += spent
+            shares.append(("master", stamp.get("model"), spent))
+            notes.append(f"master {usd(spent)} as of {P.local(at, '%H:%M')}"
+                         + (f", its autocode cap {usd(stamp['daily_usd'])}" if positive(stamp.get("daily_usd"))
+                            else ""))
+        notes.append(f"dispatcher {usd(today)}")
+        tail = "".join(f"; the {name} by what started the turn: {text}"
+                       for name, text in (("master", "" if missing else causes_text(stamp.get("causes"))),
+                                          ("dispatcher", causes)) if text)
+    notes.append(f"its runs {usd(runs or 0.0)}")
     if positive(cost.get("daily_usd")):
         left = P.num(cost.get("left_usd"))
         notes.append(f"autocode's own cap {usd(cost['daily_usd'])}" + (f", {usd(left)} left" if left is not None
                                                                          else ""))
-    if limit and today >= limit:
-        flags.append(f"autocode spend reached the pack's daily budget ({usd(today)} of {usd(limit)}): economize and "
+    if limit and total >= limit:
+        flags.append(f"autocode spend reached the pack's daily budget ({usd(total)} of {usd(limit)}): economize and "
                      "tell the owner")
-    return f"autocode {usd(today)} today" + (f" of {usd(limit)}" if limit else "") + f" ({'; '.join(notes)})", flags
+    return (f"autocode {usd(total)} today" + (f" of {usd(limit)}" if limit else "") + f" ({'; '.join(notes)})" + tail,
+            flags, shares, lacks)
+
+
+def provider_budgets(P, pack):
+    """({provider: its limit in US dollars a day}, None where the pack sets none; a problem with the pack's
+    PROVIDERS_KEY or None). Each limit is the owner's."""
+    value, src = pack_setting(P, pack, PROVIDERS_KEY)
+    if value is None:
+        return None, None
+    if isinstance(value, dict) and all(isinstance(k, str) and k.strip() and positive(v) for k, v in value.items()):
+        return {k.strip(): float(v) for k, v in value.items()} or None, None
+    return None, (f"{PROVIDERS_KEY} in {P._rel(src)} must be an object of provider names, each with a positive number "
+                  "of US dollars a day: fix it")
+
+
+def provider_of(model):
+    """The provider of a model as autocode names it, <provider>/<model>: the text before the first "/", else None."""
+    head, slash, _rest = ("" if model is None else str(model)).strip().partition("/")
+    return head.strip() if slash and head.strip() else None
+
+
+def ledger_providers(path, day):
+    """{provider: US dollars} of the cost ledger's lines of `day` that name one (a line's optional "provider"
+    field); {} without the ledger. A line that names none counts under no provider."""
+    try:
+        rows = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return {}
+    out = {}
+    for raw in rows:
+        try:
+            d = json.loads(raw)
+            name, spent = d.get("provider"), float(d["usd"])
+            if date.fromisoformat(str(d["day"])[:10]) != day or not isinstance(name, str) or not name.strip():
+                continue
+        except Exception:  # noqa: BLE001 - a line that is no ledger line: the ledger part counts it as unreadable
+            continue
+        if spent == spent and abs(spent) != float("inf"):
+            out[name.strip()] = out.get(name.strip(), 0.0) + spent
+    return out
+
+
+def providers_part(budgets, shares, ledger, lacks=()):
+    """(the providers part of the spend line, its flags): today's spend by provider, each against its limit
+    (budgets: provider_budgets'). shares: autocode_spend's, each under the provider prefix of its model; ledger:
+    ledger_providers'. A provider's name matches in any case. What names no provider (a job run without a model,
+    a model without a prefix) is summed as "provider unknown" and counts against no limit; lacks: what the count is
+    missing, said on the line. A flag: a provider at or over its limit."""
+    keys = {k.lower(): k for k in budgets}
+    spent, unknown, notes = {}, 0.0, list(lacks)
+    nameless = {}
+    for who, model, cost in shares:
+        name = provider_of(model)
+        if name is None:
+            unknown += cost
+            nameless[who] = nameless.get(who, 0) + 1
+        else:
+            key = keys.get(name.lower(), name)
+            spent[key] = spent.get(key, 0.0) + cost
+    for name, cost in ledger.items():
+        key = keys.get(name.lower(), name)
+        spent[key] = spent.get(key, 0.0) + cost
+    for who, n in sorted(nameless.items()):
+        notes.append(f"{plural(n, 'job run')} with no model that names a provider" if who == "job run"
+                     else f"the {who}'s model names no provider")
+    rows = [f"{k} {usd(spent.get(k, 0.0))} of {usd(v)}" for k, v in budgets.items()]
+    rows += [f"{k} {usd(v)} (no limit)" for k, v in sorted(spent.items()) if k not in budgets and v >= 0.005]
+    text = "by provider: " + ", ".join(rows)
+    if unknown >= 0.005:
+        text += f", provider unknown {usd(unknown)}"
+    flags = [f"{k} spent {usd(spent[k])} of its {usd(v)} a day (the owner's limit): stop what bills it or ask the "
+             "owner, naming the amount that frees the work" for k, v in budgets.items() if spent.get(k, 0.0) >= v]
+    return text + (f" ({'; '.join(notes)})" if notes else ""), flags
 
 
 def read_brev(path):
@@ -2168,14 +2710,15 @@ def positive(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 and v == v and v != float("inf")
 
 
-def spend_line(P, S, pack, now, me, why):
+def spend_line(P, S, pack, now, me, why, stamp=None):
     """(line, flag or None) of the day's spend: the master's autocode spend against the pack's daily budget (me:
-    autocode_me's report, else why it has none), each category of the cost ledger, Brev against its daily limit;
-    each on its own, no total."""
+    autocode_me's report, else why it has none; stamp: the master's stamp, for a pass the dispatcher runs), each
+    category of the cost ledger, Brev against its daily limit, and, where the pack sets PROVIDERS_KEY, each provider
+    against its limit; each on its own, no total."""
     mem = pack / ".memory"
-    part, flags = autocode_spend(P, pack, me, why)
-    parts = [part]
     start = owner_day(P, pack, now)
+    part, flags, shares, lacks = autocode_spend(P, pack, me, why, stamp, start)
+    parts = [part]
     day = start.date()
     ledger, bad = S.read_ledger(str(mem / "spend.jsonl"))
     if ledger is None:
@@ -2210,6 +2753,16 @@ def spend_line(P, S, pack, now, me, why):
             flags.append(f"{plural(lost, 'running Brev instance')} in brev-costs.md could not be counted against the "
                          "limit: note each running or stopped instance in its TOTAL row with its $/h rate and ISO "
                          "start time (and stop time)")
+    budgets, problem = provider_budgets(P, pack)
+    if problem:
+        flags.append(problem)
+    if budgets:
+        try:
+            text, over = providers_part(budgets, shares, ledger_providers(mem / "spend.jsonl", day), lacks)
+        except Exception as e:  # noqa: BLE001 - a count that fails is said on the line, it never fails the pass
+            text, over = f"by provider: {NA} (the count failed: {type(e).__name__}: {clip(hide(e), 120)})", []
+        parts.append(text)
+        flags += over
     return "; ".join(parts), "; ".join(flags) or None
 
 
@@ -2542,6 +3095,15 @@ def run_pass(P, slug, root, *, gateway=None, vs=None, status=None, now=None, jum
                 number_setting(P, pack, SILENT_KEY, SILENT_MINUTES), number_setting(P, pack, STALL_KEY, STALL_DAYS),
                 number_setting(P, pack, LINE_KEY, 0.0, zero=True), wake_setting(P, pack), jump_setting(P, pack)]
     (repeat, _), (silent, _), (stall_days, _), (line_move, _), (wake_on, _), (pack_jump, _) = settings
+    # the status page's least hours between two builds, a research line's days without a real measurement, a run
+    # record's minutes ready and not started, and the sizes of the pack's files
+    settings += [number_setting(P, pack, STATUS_KEY, STATUS_HOURS), number_setting(P, pack, MEASURE_KEY, MEASURE_DAYS),
+                 number_setting(P, pack, READY_KEY, READY_MINUTES)]
+    (status_hours, _), (measure_days, _), (ready_minutes, _) = settings[-3:]
+    sizes = {}
+    for key, default in PACK_LIMITS.items():
+        settings.append(number_setting(P, pack, key, default))
+        sizes[key] = settings[-1][0]
     # the research check's days: the own-line stall's, then its own
     days = {STALL_KEY: stall_days}
     for key in (BY_KEY, EVIDENCE_KEY, FREEZE_KEY, TELL_KEY):
@@ -2720,7 +3282,8 @@ def run_pass(P, slug, root, *, gateway=None, vs=None, status=None, now=None, jum
         if share.get("errors"):
             add("account", P.one_line("; ".join(map(str, share["errors"])), 200),
                 "the account read was incomplete: see kaggle_share.py status", "\n".join(map(str, share["errors"])))
-    page = status_page(P, root, status_path, now, given=bool(status), scored=newest_score(P, keep, subs), slug=slug)
+    page = status_page(P, root, status_path, now, given=bool(status), scored=newest_score(P, keep, subs), slug=slug,
+                       min_hours=status_hours)
     if page:
         add("status", *page)
     # with a research block a score drought alone is no stall: the research check takes the own-line flag's place
@@ -2737,6 +3300,18 @@ def run_pass(P, slug, root, *, gateway=None, vs=None, status=None, now=None, jum
         if research["state"]:
             keep["research"] = research["state"]
         add("research", research["line"], research["flag"])
+    # a check of 0.14.0 that fails inside says so on its own line: it never fails the pass
+    def guarded(check, read):
+        try:
+            got = read()
+        except Exception as e:  # noqa: BLE001
+            got = (f"{NA}: the check failed ({type(e).__name__}: {clip(hide(e), 160)})", None)
+        if got:
+            add(check, *got)
+
+    guarded("lines", lambda: lines_check(P, st, now, measure_days, blocked_passes(P, state_path.parent, now),
+                                         due_after(P, project_start(P, st, last, now), days[BY_KEY], now)))
+    guarded("runs", lambda: runs_check(P, root, slug, now, ready_minutes))
     spend = None
     if pack:
         git = git_line(P, root, now)
@@ -2746,13 +3321,16 @@ def run_pass(P, slug, root, *, gateway=None, vs=None, status=None, now=None, jum
         since = at if at and at <= now else now - timedelta(hours=FIRST_HOURS)
         # one read of this session's autocode agent, for the agents and the spend lines
         me, why = autocode_me(P, root)
-        add("agents", *agents_line(P, pack, me, why))
-        spend = spend_line(P, S, pack, now, me, why)
+        # the master's stamp, for a pass the dispatcher runs
+        stamp = read_stamp(P, root, slug) if dispatching(P, pack, me) else None
+        add("agents", *agents_line(P, pack, me, why, stamp, now))
+        spend = spend_line(P, S, pack, now, me, why, stamp)
         add("spend", *spend)
         for check, got in (("peers", peers_line(P, root, pack, since, now, silent)),
                            ("plugins", plugins_line(P, root, pack))):
             if got:
                 add(check, *got)
+        guarded("pack", lambda: pack_line(P, pack, sizes))
         bad = [p for _v, p in settings if p]
         if bad:
             add("settings", plural(len(bad), "setting") + " not valid, the default used", "; ".join(bad))
@@ -3162,8 +3740,9 @@ def check_reasons(lines, held, extra):
     """(the reasons a --check pass wakes for, the news it holds): a flag printed in full wakes, but for the checks
     whose flag the news replaces (extra["own"]), a status flag that the rebuild of --close cures (REBUILD_ONLY: the
     page old, built before the status JSON's last change or before the newest score landed; with "status" in the
-    pack's wake_on it wakes), and an owner's flag printed again unchanged (ONCE_CHECKS), which are held; a failed
-    read wakes even when its flag is unchanged; then the reads that came back partial and the news that wakes."""
+    pack's wake_on it wakes), and an owner's flag printed again unchanged (ONCE_CHECKS; the lines check's
+    LINES_MISSING is told once the same way), which are held; a failed read wakes even when its flag is unchanged;
+    then the reads that came back partial and the news that wakes."""
     reasons, quiet, wake_on = [], [], extra["wake_on"]
     for i, (check, line, flag) in enumerate(lines):
         if not flag:
@@ -3174,7 +3753,7 @@ def check_reasons(lines, held, extra):
             continue
         elif check == "status" and REBUILD_ONLY.fullmatch(flag) and "status" not in wake_on:
             quiet.append(f"status: {line}: --close rebuilds the page")
-        elif check in ONCE_CHECKS and i in extra["repeats"]:
+        elif (check in ONCE_CHECKS or (check, flag) == ("lines", LINES_MISSING)) and i in extra["repeats"]:
             quiet.append(f"{check}: {line} (told before, unchanged)")
         else:
             reasons.append(f"{check}: {flag}")
@@ -3359,17 +3938,36 @@ def closed_lines(P, doc):
     return rows
 
 
+def close_build(P, root, now, force=False):
+    """(whether --close builds the status page now, what to say when it does not). The page is built at most every
+    STATUS_KEY hours: a page that does not exist or is that old is built; a younger one is left, and the words say
+    how old it is and from when it is built again. force (--rebuild): built whatever its age."""
+    built = None if force else mtime(page_file(P, root))
+    if built is None:
+        return True, ""
+    hours, _problem = number_setting(P, pack_or_none(P, root), STATUS_KEY, STATUS_HOURS)
+    due = build_due(built, hours)
+    if now >= due:
+        return True, ""
+    age = max(0.0, (now - built).total_seconds() / 3600)
+    return False, (f"status page: built {age:.1f} h ago, next build after {P.local(due, '%H:%M')} ({STATUS_KEY} "
+                   f"{hours:g}; --rebuild builds it now)")
+
+
 def run_close(P, a, root, now=None):
-    """--close: rebuild the status page offline, mark every finished receipt since the last close handled, print in
-    full the reasons and the held news they leave, then the STATUS block of the newest one's pass. Returns the exit
-    code: 0, or 1 when the page was not rebuilt or there is no receipt to close."""
+    """--close: rebuild the status page offline when it is due (close_build; --rebuild: whatever its age), mark every
+    finished receipt since the last close handled, print in full the reasons and the held news they leave, then the
+    STATUS block of the newest one's pass. Returns the exit code: 0, or 1 when a rebuild failed or there is no
+    receipt to close."""
     now = now or P.utc_now()
     d = hourly_dir(P, root, a.slug)
     status_path = Path(a.status).resolve() if a.status else Path(root) / "reports" / "status.json"
     print(f"CLOSE {a.slug}, {P.local(now)}")
     built = True
     if status_path.is_file():
-        built, said = rebuild_page(P, root, d, a.status)
+        build, said = close_build(P, root, now, a.rebuild)
+        if build:
+            built, said = rebuild_page(P, root, d, a.status)
         print(f"{'page:':<9} {said}")
     else:
         print(f"{'page:':<9} no status JSON ({P._rel(status_path)}): nothing to rebuild")
@@ -3405,6 +4003,47 @@ def run_close(P, a, root, now=None):
     return 0 if built else 1
 
 
+# ---- --stamp: the master's own record of its model, effort and spend, for the passes the dispatcher runs
+
+def stamp_of(P, me, now):
+    """The master's stamp from autocode_me's report: {"at", "id", "model", "model_name", "effort", "today_usd",
+    "daily_usd", "causes": [{"cause", "turns", "usd"}], "context", "compact_at"}. A field the report lacks is
+    null."""
+    agent = me["agent"]
+    cost = agent.get("cost") if isinstance(agent.get("cost"), dict) else me.get("cost")
+    cost = cost if isinstance(cost, dict) else {}
+    causes = cost_field(me, "today_causes")
+    return {"at": P.iso(now), **{k: agent.get(k) for k in ("id", "model", "model_name", "effort")},
+            "today_usd": cost.get("today_usd"), "daily_usd": cost.get("daily_usd"),
+            "causes": [{k: c.get(k) for k in ("cause", "turns", "usd")}
+                       for c in (causes if isinstance(causes, list) else []) if isinstance(c, dict)],
+            "context": cost.get("context"), "compact_at": cost.get("compact_at")}
+
+
+def run_stamp(P, a, root, now=None):
+    """--stamp: write the master's stamp (hourly/master.json) from `autocode me --json`, and print one line. It is
+    the check of the master's own `stamp` wake and must never wake: the exit code is 1 whatever happens. Nothing is
+    written outside an autocode session, for a job's run, and in the dispatcher's own session (the stamp is the
+    master's)."""
+    now = now or P.utc_now()
+    path = hourly_dir(P, root, a.slug) / STAMP_FILE
+    pack = pack_or_none(P, root)
+    me, why = autocode_me(P, root)
+    if me is not None and job_run(me["agent"]):
+        me, why = None, "this session is an autocode job run, not the master"
+    elif pack is not None and dispatching(P, pack, me):
+        me, why = None, f"this session is the dispatcher ({DISPATCHER_KEY}): the stamp is the master's to write"
+    if me is None:
+        print(f"stamp: not written: {why}")
+        return 1
+    doc = stamp_of(P, me, now)
+    P.write_json(path, doc)
+    spent = amount(doc["today_usd"])
+    print(f"stamp: {P._rel(path)} written: {clip(doc['id'], 60) or '?'} on {agent_words(doc)[3]}, effort "
+          f"{clip(doc['effort'], 20) or 'not recorded'}, {usd(spent) if spent is not None else NA} today")
+    return 1
+
+
 def limit_arg(text):
     """--limit: the time limit of a check in seconds, at least 5."""
     try:
@@ -3418,6 +4057,19 @@ def limit_arg(text):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if "--stamp" in argv:
+        # the check of the master's `stamp` wake never wakes: it ends with 1 whatever happens (0 only for --help),
+        # and says why when it wrote nothing
+        try:
+            cli(argv)
+        except SystemExit as e:
+            if e.code in (None, 0):
+                return 0
+            print(f"stamp: not written: kaggle_hourly.py --stamp was called wrongly (exit {e.code}; the usage error "
+                  "is above or below)")
+        except Exception as e:  # noqa: BLE001
+            print(f"stamp: not written ({type(e).__name__}: {clip(hide(e), 200)})")
+        return 1
     if "--check" not in argv:
         return cli(argv)
     # a wake's check ends with 0 (wake) or 1 (a verified quiet pass) and nothing else: a wrong call and whatever
@@ -3438,14 +4090,24 @@ def cli(argv):
     p = argparse.ArgumentParser(prog="kaggle_hourly.py", allow_abbrev=False,
                                 description="The hourly pass of the read-only Kaggle checks: a line per check, FLAG "
                                             "where a decision is needed, then the status block. --check runs it as "
-                                            "an autocode wake's check, --close closes the hour in the turn it woke.")
+                                            "an autocode wake's check, --close closes the hour in the turn it woke "
+                                            "(the master's, or the dispatcher's where the pack names one as "
+                                            f"{DISPATCHER_KEY}), --stamp keeps the master's model, effort and spend "
+                                            "for the passes the dispatcher runs.")
     p.add_argument("slug", help="competition slug")
     p.add_argument("--check", action="store_true",
                    help="the hourly wake's check: one pass per UTC hour with a receipt; exit 1 only for a verified "
                         "quiet pass (no turn), exit 0 to wake, with the reasons and the receipt's path")
     p.add_argument("--close", action="store_true",
-                   help="the hour-close: rebuild the status page offline, mark the receipt handled, print the STATUS "
+                   help="the hour-close: rebuild the status page offline when it is due (at most every "
+                        f"{STATUS_KEY} hours, default {STATUS_HOURS:g}), mark the receipt handled, print the STATUS "
                         "block; no Kaggle read, no commit")
+    p.add_argument("--rebuild", action="store_true",
+                   help="--close: rebuild the status page now, whatever its age")
+    p.add_argument("--stamp", action="store_true",
+                   help="write the master's stamp (hourly/master.json: its model, effort and spend from `autocode me "
+                        "--json`) for the passes the dispatcher runs; the check of the master's own `stamp` wake: "
+                        "the exit code is always 1, so it never wakes")
     p.add_argument("--limit", type=limit_arg, default=LIMIT_SECONDS, metavar="SECONDS",
                    help=f"--check: the time limit of the whole check (default {LIMIT_SECONDS:g}, under the wake's "
                         "check_timeout of 5 minutes)")
@@ -3464,6 +4126,10 @@ def cli(argv):
         p.error("--check and --close do not go together")
     if a.json and (a.check or a.close):
         p.error("--json goes with the plain pass, not with --check or --close")
+    if a.rebuild and not a.close:
+        p.error("--rebuild goes with --close")
+    if a.stamp and (a.check or a.close or a.json):
+        p.error("--stamp goes alone: not with --check, --close or --json")
 
     def failed(e):
         # the check wakes with the reason; the plain pass and the close end with an error
@@ -3487,6 +4153,8 @@ def cli(argv):
         root = P.find_root()
         if root is None:
             raise HourlyError("no project or task folder here: run from one")
+        if a.stamp:
+            return run_stamp(P, a, root)
         if a.check:
             return run_check(P, a, vs, root)
         if a.close:

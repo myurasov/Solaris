@@ -1,9 +1,10 @@
-# rev. 5
+# rev. 6
 
 """kaggle_status: the single status page of a Kaggle competition project.
 
-The one page the owner reads (it replaces the live plan and the phase progress reports): the current state (with the
-outlook, the work tracks, the research and the best-score lineage), the leaderboard progress of the team and the top
+The one page the owner reads (it replaces the live plan and the phase progress reports): the current state (first the
+research lines with their last and next results, what runs where and the next entry; then the headline, the outlook,
+the work tracks, the research and the best-score lineage), the leaderboard progress of the team and the top
 teams, the plan and timeline, the spending, the resources with what they are used for and the machines' health, the
 open questions and the suggestions. The master edits reports/status.json by hand; this tool adds
 the live figures, raises the JSON's rev, writes the HTML and renders the PDF.
@@ -27,9 +28,13 @@ half-empty pages; a fit that cannot help (its blocks come after the block that m
 rendered. The output names each fit tried, what it trimmed and whether it was kept; after a fit that was not kept
 it repeats the kept page's check as "the page as kept: layout check: ...", so the last layout check in the output is
 always that of the page that stays. The trims show on the page too (the folded row, the "newest N of M steps" note,
-"Coming Schedule (the next N of M events)"), and the status JSON is never changed. When half-empty pages are
-left, the output names the block that moved off each one and the blocks that page holds, so the writer knows what
-to shorten; the check itself is never relaxed, and the exit code stays 0 for a page that rendered. Naming the block
+"Coming Schedule (the next N of M events)"), and the status JSON is never changed. So the page that stays is the
+layout with the fewest half-empty pages of those rendered (of two with as many, the one trimmed less), and its PDF
+is always written. When that page still does not pass the check, the output ends with one line, "layout warning
+(the PDF is written, this is not a failed build): ...": how many half-empty pages are left, of how many layouts
+tried, and for each the block that moved off it and the blocks that page holds, so the writer knows what to
+shorten; runts the check found are counted in it with their pages. A layout warning is not a failed build: the
+check itself is never relaxed, and the exit code stays 0 for a page that rendered. Naming the block
 reads the PDF's text with poppler's pdftotext, which the layout check needs too. The page carries private operations
 data (machines, spend): the project keeps it out of git with reports/status*.pdf and reports/html/status*.html in
 .gitignore, which also cover the fit a killed build can leave (the next build removes it); it reaches the owner
@@ -61,6 +66,10 @@ Found or passed as flags:
               page shows no machine health
   plan days   "kaggle.status_plan_days" in <pack>/.memory/config.json, else <pack>/defaults.json (default 3): plan
               items from the start of the day that many days back are listed in full, older closed ones counted
+  page hours  "kaggle.status_min_hours" in <pack>/.memory/config.json, else <pack>/defaults.json (default 6): the
+              least hours between two builds of the page, which kaggle_hourly.py's hour-close keeps to. This tool
+              only names it on the page ("rebuilt at an hour-close, at most every 6 hours"; 0: "rebuilt at every
+              hour-close"); a value that is no number, or one below 0, is said and 6 is shown
   costs       <pack>/.memory/spend.jsonl, one JSON line per cost other than the AI agent's own spend:
               {"day": "YYYY-MM-DD", "category": "cloud GPU", "usd": 1.5, "what": "<what it paid for>"}
   AI agent    the spend of this session's autocode agent, the master, from `autocode me --json` (its
@@ -76,6 +85,12 @@ Found or passed as flags:
   AI budget   "ai.daily_budget_usd" in <pack>/.memory/config.json, else <pack>/defaults.json: the pack's daily
               limit for the master's autocode spend, named beside the spend when set
   ideas       the newest entries of <pack>/.memory/improvements.md: the bold title of each top-level "- **...**"
+  runs        the run records <root>/__data/kaggle/<slug>/runs/<id>.json (kaggle_runs.py's store, one JSON object
+              per run of a job, a worker or a script; this tool only reads them): those whose "state" is ready,
+              running or waiting are the rows of What Runs Where, with their "what", "line", "owner", "where",
+              "deadline", "waits_on" and "next" (with "needs" when it is master or owner). Since is "started_at"
+              for a running one, "ready_at" for a ready one, "updated_at" for a waiting one. A file that is no JSON
+              object, or whose name is no run ID, is passed over
 
 Live data is read at build time and shown as n/a when a source fails: the newest full leaderboard snapshot (first a
 fresh read through kaggle_lb.py when the newest saved one is over 30 minutes old), the team's submissions
@@ -129,21 +144,41 @@ and live data are escaped.
                                 "blocker": "...", "remedy": "...", "remedy_by": "YYYY-MM-DD"},
                  "decided": {"at": "YYYY-MM-DD", "what": "the last result that changed a decision",
                              "evidence": "<path>"},
-                 "freeze": {"at": "YYYY-MM-DD", "why": "...", "owner": "the owner's words with their date"}},
+                 "freeze": {"at": "YYYY-MM-DD", "why": "...", "owner": "the owner's words with their date"},
+                 "lines": [{"name": "short name", "state": "running|blocked|waiting|done|dropped",
+                            "who": "job or agent", "where": "machine", "waits_on": "", "started": "YYYY-MM-DD",
+                            "next": {"what": "the next real measurement", "by": "YYYY-MM-DD"},
+                            "last": {"at": "YYYY-MM-DD", "what": "what was measured",
+                                     "result": "+0.012 vs the base, 40 games", "evidence": "<path>"}}]},
                                                the research that can close the gap to the goal, kept by the master and
-                                               checked by kaggle_hourly.py (its check `research`); the page shows a
-                                               Research table after the work tracks, a row for each of these the
-                                               block has: the target with the gap to it ("needs +X", from the newest
-                                               lineage score), the largest error, the challenger (its state, its
-                                               name and what differs; a blocked one also its blocker and remedy), its
-                                               milestone and date, the age of its evidence, the last decision and
-                                               the freeze. Every date is a day or an ISO time. The evidence is a path
+                                               checked by kaggle_hourly.py (its checks `research` and `lines`).
+                                               "lines" lists every research line that runs or waits, the challenger
+                                               among them: with it the page opens Current State with a Research
+                                               table, a row per line: its state, its last result with the date
+                                               ("none yet" without one, with the day it started), its next result
+                                               with the date it is due ("not set" for a line that is not done or
+                                               dropped), who works on it and where, and what it waits on (a blocked
+                                               or waiting line that names nothing reads "not said"); a result is a
+                                               real measurement, a number on real data or a real scorer. The table of
+                                               the rest of the block stands under it, in the same Research block;
+                                               without "lines" it stands after the work tracks. It has a row for each
+                                               of these the block has: the target with the gap to it ("needs +X", from
+                                               the newest lineage score), the largest error, the challenger (its
+                                               state, its name and what differs; a blocked one also its blocker and
+                                               remedy), its milestone and date, the age of its evidence, the last
+                                               decision and the freeze. Every date is a day or an ISO time. The
+                                               evidence is a path
                                                from the project root to a file or folder inside the project (a link
                                                such as __out is followed): its time is the file's modification time,
                                                a folder's the newest among its direct entries, and a time in the
                                                future counts as now; a path with nothing there reads "not found".
                                                Each of target, challenger, decided and freeze is an object (a plain
-                                               text is taken as its what, state, what and why); no block, no table
+                                               text is taken as its what, state, what and why); no block, no table.
+                                               A line is an object (a plain text is its name), and so are its next
+                                               and last (a plain text is the next's what and the last's result)
+    "next_entry": {"what": "the blend of A and B", "when": "YYYY-MM-DD HH:MM", "expected": "0.452 to 0.455"},
+                                               the next submission: one line "Next entry" under the top tables (a
+                                               plain text is its what); when: a day or a time, else any text
     "plan": [{"when": "YYYY-MM-DD HH:MM", "what": "...", "status": "done"}],   when: a day or a time, else any
                                                text; an item older than the plan days (see above) is counted per
                                                day, then per week, instead of listed, when its status starts with a
@@ -168,8 +203,8 @@ A minimal example:
    "phase": "Phase 1: a first honest baseline",
    "plan": [{"when": "2026-10-06 09:00", "what": "Submit the baseline", "status": "pending"}]}
 
-Exit codes: 0 built (and rendered when the plugin is attached), 1 the render failed, 2 bad usage or a status JSON
-that does not build (nothing written then). Stdlib only.
+Exit codes: 0 built (and rendered when the plugin is attached; a layout warning is still 0), 1 the render failed,
+2 bad usage or a status JSON that does not build (nothing written then). Stdlib only.
 """
 import argparse
 import ast
@@ -209,6 +244,8 @@ CLOSED_RE = re.compile(r"\s*(done|finished|complete|completed|closed|dropped|can
 LATER_RE = re.compile(r"\b(next|pending|to.?do|queued|waiting|awaiting)\b", re.I)
 # days of plan items listed in full, unless the pack's setting says otherwise
 PLAN_DAYS, PLAN_DAYS_KEY = 3, "kaggle.status_plan_days"
+# the least hours between two builds of the page (kaggle_hourly.py's hour-close keeps to it): named on the page
+MIN_HOURS, MIN_HOURS_KEY = 6, "kaggle.status_min_hours"
 # best-score steps listed (the totals count them all); host health files, this project's and a sharing project's
 LINEAGE_ROWS = 10
 HEALTH, SEEN = "host-health.json", "resource-sharing-seen.json"
@@ -237,9 +274,20 @@ RECEIPT_HOURS, RECEIPTS_READ = 2, 4
 RECEIPT_RE = re.compile(r"\d{8}T\d{2}Z\.json")
 # events listed under Coming Schedule
 EVENTS = 8
+# a run record is <root>/__data/kaggle/<slug>/runs/<id>.json (kaggle_runs.py's store); the open ones are listed under
+# What Runs Where in this order of their states, at most RUN_ROWS of them
+RUN_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}\.json")
+RUN_OPEN = ("running", "waiting", "ready")
+RUN_ROWS = 15
+# a research line in one of these states waits: its row says on what
+LINE_WAITS, LINE_CLOSED = ("blocked", "waiting"), ("done", "dropped")
 # the page's blocks in document order: (key, what the output calls it, the block's first line as pdftotext prints it).
-# The page after a half-empty one opens with the block that moved; a chart is known by its caption
+# The page after a half-empty one opens with the block that moved; a chart is known by its caption. With research
+# lines in the status JSON the Research block opens the page, before What Runs Where: no fit shortens a block that
+# stands before either place
 BLOCKS = (
+    ("runs", "the What Runs Where table", r"What Runs Where"),
+    ("entry", "the Next entry line", r"Next entry: .*"),
     ("headline", "the headline table", r"Metric\s+Value\s+Note"),
     ("outlook", "the Outlook table", r"Outlook( as of .*)?"),
     ("tracks", "the Work Tracks table", r"Work Tracks"),
@@ -900,6 +948,25 @@ def plan_days(root, pack):
         warn(f'"{PLAN_DAYS_KEY}" must be a whole number of days, 0 or more: {PLAN_DAYS} used')
         return PLAN_DAYS
     return v
+
+
+def min_hours(root, pack):
+    """The least hours between two builds of the page: the pack's "kaggle.status_min_hours", else MIN_HOURS."""
+    v = pack_setting(root, pack, MIN_HOURS_KEY) if pack else None
+    if v is None:
+        return MIN_HOURS
+    hours = num(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    if hours is None or hours < 0:
+        warn(f'"{MIN_HOURS_KEY}" must be a number of hours, 0 or more: {MIN_HOURS} used')
+        return MIN_HOURS
+    return hours
+
+
+def cadence(hours):
+    """How often the page is rebuilt, as the page says it: at an hour-close, at most every that many hours."""
+    if not hours:
+        return "rebuilt at every hour-close"
+    return f"rebuilt at an hour-close, at most every {hours:g} hour{'s' if hours != 1 else ''}"
 
 
 def read_health(path):
@@ -1588,6 +1655,16 @@ def evidence_time(root, path):
 
 
 def research_part(st, now, ctx):
+    """The Research block after the work tracks: the table of research_table under its heading; "" without the
+    block, and when the block lists research lines: the page then opens with one Research block (lines_part), which
+    holds this table too."""
+    if research_lines(st):
+        return ""
+    rows = research_table(st, now, ctx)
+    return "<h3>Research</h3>" + rows if rows else ""
+
+
+def research_table(st, now, ctx):
     """The research that can close the gap to the goal, a row for each thing the status JSON's "research" has: the
     target and the gap to it, the largest error, the challenger, its milestone, the age of its evidence, the last
     decision and the freeze; "" without the block."""
@@ -1653,7 +1730,161 @@ def research_part(st, now, ctx):
                      "; ".join(x for x in (rich(freeze.get("why")), owner) if x)])
     if not rows:
         return ""
-    return "<h3>Research</h3>" + table(["Item", "Value", "Note"], rows, [15, 23, 62], "split compact", lft=(0, 2))
+    return table(["Item", "Value", "Note"], rows, [15, 23, 62], "split compact", lft=(0, 2))
+
+
+def research_lines(st):
+    """The research lines of the status JSON's "research" as objects (a plain text is a line's name); [] without
+    one that says something."""
+    rs = st.get("research")
+    lines = rs.get("lines") if isinstance(rs, dict) else None
+    lines = [x if isinstance(x, dict) else {"name": x} for x in lines or []]
+    # a part of a line that is an object says something when one of its own fields does
+    return [x for x in lines if any(any(filled(y) for y in v.values()) if isinstance(v, dict) else filled(v)
+                                    for v in x.values())]
+
+
+def lines_part(st, now, ctx):
+    """The Research block that opens the page: a row per research line with its state, its last result and the
+    next one with their dates, who works on it and where, and what it waits on; under it the table of the rest of
+    the block (research_table); "" without lines."""
+    lines = research_lines(st)
+    if not lines:
+        return ""
+    today = now.astimezone(TZ).date()
+
+    def part(x, k, text):
+        # an object, or a plain text taken as its main field; {} when nothing in it says anything
+        v = x.get(k)
+        v = v if isinstance(v, dict) else {text: v}
+        return v if any(filled(y) for y in v.values()) else {}
+
+    def dated(at, what):
+        # the date first: "Fri Dec 18 (1 day ago): +0.012 vs the base"
+        return ": ".join(y for y in (day_text(at, today) if filled(at) else "no date", what) if y)
+
+    rows = []
+    for x in lines:
+        state = " ".join(str(x.get("state") or "").split())
+        last, nxt = part(x, "last", "result"), part(x, "next", "what")
+        if last:
+            what = rich(last["what"]) if filled(last.get("what")) else ""
+            done = dated(last.get("at"), f"{rich(last['result'])} ({what})" if filled(last.get("result")) and what
+                         else rich(last["result"]) if filled(last.get("result")) else what)
+        else:
+            done = "none yet" + (f", started {day_text(x['started'], today)}" if filled(x.get("started")) else "")
+        if nxt:
+            due = dated(nxt.get("by"), rich(nxt["what"]) if filled(nxt.get("what")) else "")
+        else:
+            # a line that goes on says what it measures next
+            due = "" if state.lower() in LINE_CLOSED else '<span class="pending">not set</span>'
+        waits = rich(x["waits_on"]) if filled(x.get("waits_on")) else \
+            '<span class="pending">not said</span>' if state.lower() in LINE_WAITS else ""
+        rows.append([f"<b>{rich(x.get('name'))}</b>", rich(state) or NA, done, due,
+                     " on ".join(rich(x[k]) for k in ("who", "where") if filled(x.get(k))), waits])
+    return ("<h3>Research</h3>"
+            + table(["Line", "State", "Last result", "Next result", "Who and where", "Waits on"], rows,
+                    [14, 9, 27, 24, 12, 14], "split compact", lft=(0, 2, 3, 5))
+            + research_table(st, now, ctx))
+
+
+def read_runs(root, slug):
+    """The open run records of a competition, as kaggle_runs.py keeps them (<root>/__data/kaggle/<slug>/runs/
+    <id>.json, one JSON object per run of a job, a worker or a script): those whose state is ready, running or
+    waiting, each with its file's stem as "id" and its state in lower case. A file that cannot be read, is no JSON
+    object or is named as no run ID is passed over; [] without the folder."""
+    d = os.path.join(root, "__data", "kaggle", slug, "runs")
+    try:
+        names = sorted(f for f in os.listdir(d) if RUN_RE.fullmatch(f))
+    except OSError:
+        return []
+    runs = []
+    for name in names:
+        try:
+            doc = json.loads(read_text(os.path.join(d, name)))
+        except (OSError, ValueError):
+            continue  # a record half written, or a file that is no record
+        state = doc.get("state") if isinstance(doc, dict) else None
+        state = state.strip().lower() if isinstance(state, str) else ""
+        if state in RUN_OPEN:
+            runs.append(dict(doc, id=name[:-len(".json")], state=state))
+    return runs
+
+
+def run_time(v):
+    """(time in the page's zone, has a time of day) of a run record's time: a day, or an ISO time (UTC when it has
+    no offset, as the plugin's tools write times); (None, False) for anything else."""
+    s = str(v or "").strip()
+    try:
+        if re.fullmatch(r"\d{4}-\d\d-\d\d", s):
+            return datetime.combine(date.fromisoformat(s), dtime(), tzinfo=TZ), False
+        return iso(s).astimezone(TZ), True
+    except ValueError:
+        return None, False
+
+
+def runs_part(ctx, now):
+    """What runs where: a row per open run record (ctx["runs"], see read_runs): the running ones, then the waiting,
+    then the ready, the longest in its state first; at most RUN_ROWS rows, then how many more; "" without one. Since
+    is the start of a running one, the time a ready one became ready and the last change of a waiting one."""
+    runs = ctx.get("runs") or []
+    if not runs:
+        return ""
+    today = now.astimezone(TZ).date()
+
+    def plain(v):
+        return E(" ".join(str(v).split())) if filled(v) else ""
+
+    def shown(v):
+        # a day as the page shows its days, a time with its hour, any other text as it is
+        t, has_time = run_time(v)
+        return plain(v) if not t else f'<span class="nw">{fmt(t)}</span>' if has_time else day_text(str(v), today)
+
+    def since(x):
+        return x.get({"running": "started_at", "ready": "ready_at"}.get(x["state"], "updated_at"))
+
+    def order(x):
+        t, _ = run_time(since(x))
+        return RUN_OPEN.index(x["state"]), t is None, t or now, x["id"]
+
+    runs = sorted(runs, key=order)
+    rows = []
+    for x in runs[:RUN_ROWS]:
+        if x["state"] == "waiting":
+            last = f"waits on: {plain(x.get('waits_on'))}" if filled(x.get("waits_on")) else \
+                'waits on: <span class="pending">not said</span>'
+        elif filled(x.get("next")):
+            needs = str(x.get("needs") or "").strip().lower()
+            last = f"next: {plain(x['next'])}" + (f" (needs the {needs})" if needs in ("master", "owner") else "")
+        else:
+            last = ""
+        rows.append([": ".join(y for y in (f"<b>{E(x['id'])}</b>", plain(x.get("what"))) if y), plain(x.get("line")),
+                     plain(x.get("owner")), plain(x.get("where")), x["state"], shown(since(x)),
+                     shown(x.get("deadline")), last])
+    out = ["<h3>What Runs Where</h3>",
+           table(["Run", "Line", "Who", "Where", "State", "Since", "Due", "Waits on or next"], rows,
+                 [27, 10, 10, 8, 7, 11, 12, 15], "split compact", lft=(0, 1, 7))]
+    rest = [x["state"] for x in runs[RUN_ROWS:]]
+    if rest:
+        counts = ", ".join(f"{rest.count(k)} {k}" for k in RUN_OPEN if k in rest)
+        out.append(f'<p class="note">and {len(rest)} more ({counts})</p>')
+    return "".join(out)
+
+
+def entry_part(st, now, ctx):
+    """One line for the next submission, from the status JSON's "next_entry": what it is, when, and what is
+    expected of it; "" without it."""
+    v = st.get("next_entry")
+    v = v if isinstance(v, dict) else {"what": v}
+    t, has_time = when_of(v.get("when"))
+    when = "" if not filled(v.get("when")) else rich(v["when"]) if not t else \
+        f'<span class="nw">{fmt(t, "%a %b %-d %-I:%M %p")} {ctx["tzl"]}</span>' if has_time else \
+        day_text(v["when"], now.astimezone(TZ).date())
+    parts = [rich(v["what"]) if filled(v.get("what")) else "", when,
+             f"expected {rich(v['expected'])}" if filled(v.get("expected")) else ""]
+    if not any(parts):
+        return ""
+    return f"<p><b>Next entry:</b> {'; '.join(x for x in parts if x)}</p>"
 
 
 def signed(v):
@@ -2015,8 +2246,10 @@ def build(st, now, ctx):
     steps, most = len(st.get("lineage") or []), (ctx.get("fit") or {}).get("lineage") or LINEAGE_ROWS
     if most < min(steps, LINEAGE_ROWS):
         ctx.get("trims", {})["lineage"] = f"Best-Score Lineage: the newest {most} of {steps} steps"
+    # first what the owner asks first: the research lines, what runs where, the next entry
+    top = lines_part(st, now, ctx) + runs_part(ctx, now) + entry_part(st, now, ctx)
     sections = [
-        ("state", "Current State", headline(st, now, ctx) + outlook_part(st, now, ctx) + tracks_part(st, now)
+        ("state", "Current State", top + headline(st, now, ctx) + outlook_part(st, now, ctx) + tracks_part(st, now)
          + research_part(st, now, ctx) + lineage_part(st, most)),
         ("board", "Leaderboard Progress", board_section(ctx, fig)),
         ("plan", "Plan and Timeline", plan_section(st, now, ctx, fig)),
@@ -2028,9 +2261,10 @@ def build(st, now, ctx):
     rev, project = E(str(st.get("rev") or 0)), ctx["project"]
     title = str(st.get("title") or project)
     subtitle = str(st.get("subtitle") or "Project Status")
+    built = cadence(ctx.get("min_hours", MIN_HOURS))
     intro = rich(st["intro"]) if st.get("intro") else (
         f"The single status page of {E(project)}: its state, board, plan, spending and resources in one place. It is "
-        f"rebuilt at every hour-close and on every plan change; the revision number rises with each change of the "
+        f"{built}; the revision number rises with each change of the "
         f"status JSON. All times are {tzl} ({E(ctx['tzname'])}).")
     b = ctx["board"]
     taken = [what for what, at in (("the submissions", ctx.get("subs_at")), ("the GPU week", ctx.get("gpu_at"))) if at]
@@ -2043,7 +2277,7 @@ def build(st, now, ctx):
                "the cost ledger and autocode's spend report" if ctx.get("agent") else
                "the cost ledger (no autocode spend report)",
                "the host list, lease ends and host health" if ctx.get("fleet") else "the host list and lease ends",
-               "the improvement suggestions"]
+               "the improvement suggestions", *(["the run records"] if ctx.get("runs") else [])]
     head = f'''<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -2057,8 +2291,7 @@ def build(st, now, ctx):
 
 <h1>{E(title)}<br><span class="h1-subtitle">{E(subtitle)} — Rev. {rev}</span></h1>
 
-<p class="updated">Updated {fmt(now, "%Y-%m-%d %-I:%M %p %Z")} — rebuilt at every hour-close and on every plan
-change</p>
+<p class="updated">Updated {fmt(now, "%Y-%m-%d %-I:%M %p %Z")} — {built}</p>
 
 <p class="sub">{intro}</p>
 
@@ -2118,6 +2351,11 @@ def render_fit(root, pack, env_file, tzname, page, gaps, what="shorter charts", 
 def gap_pages(msg):
     """The half-empty pages a render's layout check names, in page order."""
     return sorted({int(n) for n in re.findall(r"^  page (\d+): \d+% empty", msg, re.M)})
+
+
+def runt_pages(msg):
+    """The page of each runt a render's layout check names, in page order (a page once per runt on it)."""
+    return sorted(int(n) for n in re.findall(r"^  runt, page (\d+):", msg, re.M))
 
 
 def pdf_pages(pdf):
@@ -2189,42 +2427,67 @@ def moved_lines(pages, moved, why):
     return out
 
 
+def layout_warning(pages, moved, why, runts=(), tried=1):
+    """The one line a build ends with when the page that stays does not pass the layout check: what is left (the
+    half-empty pages, of how many layouts rendered, and the runts), then for each half-empty page the block that
+    moved off it and the blocks it holds (moved_lines). The page is written all the same: a warning, not a failure."""
+    left = []
+    if pages:
+        left.append(f"{len(pages)} half-empty page{'s' if len(pages) != 1 else ''} left, "
+                    + (f"the fewest of the {tried} layouts tried" if tried > 1 else "no automatic fit tried"))
+    if runts:
+        on = sorted(set(runts))
+        left.append(f"{len(runts)} runt{'s' if len(runts) != 1 else ''} left on page{'s' if len(on) != 1 else ''} "
+                    f"{and_list([str(n) for n in on])} (named above; no automatic fit shortens a runt)")
+    named = [x.strip() for x in moved_lines(pages, moved, why)]
+    return ("layout warning (the PDF is written, this is not a failed build): " + "; ".join(left)
+            + (": " + "; ".join(named) if named else ""))
+
+
 def fit_page(root, pack, env_file, tzname, st, now, ctx, page, msg, gaps):
-    """After a render that left half-empty pages: try the automatic fits (FITS) one at a time, each on top of those
-    kept, and keep one only when it leaves fewer such pages; then name what still moved off each half-empty page.
-    Returns the output lines: each fit rendered, what it trimmed and whether it was kept; after a fit that was not
-    kept, "the page as kept: <its layout check>", so the last layout check in the output is the kept page's."""
+    """After a render whose layout check found something. For half-empty pages: try the automatic fits (FITS) one at
+    a time, each on top of those kept, and keep one only when it leaves fewer such pages, so the page that stays is
+    the layout with the fewest of them (of two with as many, the one trimmed less). Returns the output lines: each
+    fit rendered, what it trimmed and whether it was kept; after a fit that was not kept, "the page as kept: <its
+    layout check>", so the last layout check in the output is the kept page's; and, when the page that stays still
+    does not pass the check, one last line (layout_warning) that names what still moved."""
     pdf = os.path.join(root, "reports", NAME + ".pdf")
-    out, kept = [], {}
+    out, kept, tried = [], {}, 1
     pages = gap_pages(msg)
-    moved, why = moved_blocks(pdf, pages)
-    # the kept page's layout check, and whether the last one printed is that of a fit that was not kept
+    moved, why = moved_blocks(pdf, pages) if gaps else ({}, None)
+    # the kept page's layout check with its runts, and whether the last one printed is that of a fit that was not kept
     check, stale = next((x for x in msg.splitlines() if x.startswith("layout check")), None), False
-    for what, blocks, own, more in FITS:
-        if not gaps:
-            break
-        if not fit_applies(blocks, own, moved):
-            continue
-        trial, trims = dict(kept, **more), {}
-        html_ = build(st, now, dict(ctx, fit=trial, compact=bool(trial.get("compact")), trims=trims))
-        if html_ == page:
-            continue  # nothing of it on this page: no table that long, no chart
-        did = "; ".join(trims[b] for b in blocks if b in trims)
-        done, line, gaps = render_fit(root, pack, env_file, tzname, html_, gaps, what + (f" ({did})" if did else ""),
-                                      "the layout before it" if kept else "the first layout")
-        out.append(line)
-        stale = not done
-        if done:
-            kept, page, pages = trial, html_, gap_pages(line)
-            moved, why = moved_blocks(pdf, pages) if gaps else ({}, None)
-            found = re.search(r"layout check: .*", line.splitlines()[0])
-            check = found.group(0) if found else check
+    runts = runt_pages(msg)
+    try:
+        for what, blocks, own, more in FITS:
+            if not gaps:
+                break
+            if not fit_applies(blocks, own, moved):
+                continue
+            trial, trims = dict(kept, **more), {}
+            html_ = build(st, now, dict(ctx, fit=trial, compact=bool(trial.get("compact")), trims=trims))
+            if html_ == page:
+                continue  # nothing of it on this page: no table that long, no chart
+            did = "; ".join(trims[b] for b in blocks if b in trims)
+            done, line, gaps = render_fit(root, pack, env_file, tzname, html_, gaps,
+                                          what + (f" ({did})" if did else ""),
+                                          "the layout before it" if kept else "the first layout")
+            out.append(line)
+            tried += 1
+            stale = not done
+            if done:
+                kept, page, pages, runts = trial, html_, gap_pages(line), runt_pages(line)
+                moved, why = moved_blocks(pdf, pages) if gaps else ({}, None)
+                found = re.search(r"layout check: .*", line.splitlines()[0])
+                check = found.group(0) if found else check
+    except Exception as e:
+        # the page kept so far stays, and the warning below is still its own
+        out.append(f"automatic fits: stopped ({type(e).__name__}: {e})")
     if stale and check:
-        # whoever quotes the last "layout check" line of this output (kaggle_hourly.py --close) quotes the kept page's
+        # whoever quotes the last "layout check" line of this output quotes the kept page's
         out.append(f"the page as kept: {check}")
-    if gaps:
-        out.append("half-empty pages left, and what moved off each:")
-        out += moved_lines(pages, moved, why) or ["  the layout check named no page"]
+    if gaps or runts:
+        out.append(layout_warning(pages, moved, why, runts, tried))
     return out
 
 
@@ -2280,6 +2543,17 @@ def check_shape(st):
     for k in ("target", "challenger", "decided", "freeze"):
         if not isinstance((st.get("research") or {}).get(k), (dict, str, type(None))):
             raise ValueError(f'the research\'s "{k}" must be an object or a text')
+    rlines = (st.get("research") or {}).get("lines")
+    if rlines is not None and not isinstance(rlines, list):
+        raise ValueError('the research\'s "lines" must be a list')
+    for x in rlines or []:
+        if not isinstance(x, (dict, str)):
+            raise ValueError('each of the research\'s "lines" must be an object or a text')
+        for k in ("next", "last"):
+            if isinstance(x, dict) and not isinstance(x.get(k), (dict, str, type(None))):
+                raise ValueError(f'a research line\'s "{k}" must be an object or a text')
+    if not isinstance(st.get("next_entry"), (dict, str, type(None))):
+        raise ValueError('"next_entry" must be an object or a text')
     lines = (st.get("outlook") or {}).get("lines")
     if lines is not None and not isinstance(lines, list):
         raise ValueError('the outlook\'s "lines" must be a list')
@@ -2415,7 +2689,9 @@ def main(argv=None):
         tzl=rich(st.get("tz_label") or now.astimezone(TZ).strftime("%Z")), css=css,
         status_rel=rel(status_path), ledger_rel=rel(os.path.join(mem, "spend.jsonl")),
         hosts_rel=rel(os.path.join(mem, "hosts.json")), ideas_rel=rel(os.path.join(mem, "improvements.md")),
-        plan_days=plan_days(root, pack), fleet=safe("the host health", fleet, root, mem), root=root)
+        plan_days=plan_days(root, pack), min_hours=min_hours(root, pack),
+        fleet=safe("the host health", fleet, root, mem), root=root,
+        runs=safe("the run records", read_runs, root, slug, default=[]) if slug else [])
     sp = safe("the spending", spend_view, st, ctx, today)
     ctx["spend"] = dict(zip(("days", "cats", "data", "rows", "every"), sp)) if sp else None
     try:
@@ -2442,8 +2718,9 @@ def main(argv=None):
     env_file = os.path.join(root, os.path.expanduser(env_file)) if env_file else None
     ok, msg, gaps = render(root, pack, env_file, tzname)
     print(msg)
-    if ok and gaps:
-        # a block that did not fit left a gap: the same page with shorter charts or tables often fits
+    if ok and (gaps or runt_pages(msg)):
+        # a block that did not fit left a gap: the same page with shorter charts or tables often fits. The page that
+        # stays is written whatever the check still finds: the build ends with one warning line and exits 0
         try:
             print("\n".join(fit_page(root, pack, env_file, tzname, st, now, ctx, page, msg, gaps)))
         except Exception as e:

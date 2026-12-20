@@ -157,6 +157,13 @@ class Tmp(unittest.TestCase):
         (d / f"{slot}.json").write_text(json.dumps(doc))
         return d / f"{slot}.json"
 
+    def run_record(self, name, slug=SLUG, **fields):
+        """A run record as kaggle_runs.py keeps it: <root>/__data/kaggle/<slug>/runs/<name>.json."""
+        d = self.root / "__data" / "kaggle" / slug / "runs"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{name}.json").write_text(json.dumps({"id": name, **fields}))
+        return d / f"{name}.json"
+
     def write_status(self, **fields):
         st = {"rev": 3, "competition": SLUG, "team": TEAM, "timezone": "UTC", "phase": "Phase 1: start", **fields}
         self.status_file.write_text(json.dumps(st, indent=1) + "\n")
@@ -440,7 +447,12 @@ class PageTests(Tmp):
                   "lineage not a list": {"lineage": {"entry": "1"}}, "track not an object": {"tracks": [None]},
                   "research not an object": {"research": ["a challenger"]},
                   "research as a text": {"research": "a challenger"},
-                  "a part of the research not an object": {"research": {"challenger": ["Reader"]}}}
+                  "a part of the research not an object": {"research": {"challenger": ["Reader"]}},
+                  "research lines not a list": {"research": {"lines": {"name": "Reader"}}},
+                  "research line not an object": {"research": {"lines": [7]}},
+                  "a part of a research line not an object": {"research": {"lines": [{"name": "Reader",
+                                                                                      "last": ["0.45"]}]}},
+                  "next entry not an object": {"next_entry": ["the blend"]}}
         for case, fields in broken.items():
             self.write_status(**fields)
             st = self.status_file.read_bytes()
@@ -531,8 +543,12 @@ class FieldTests(Tmp):
                      "AI agent spend: n/a (not an autocode session: no AUTOCODE_SESSION in the environment)."),
                     ("the cost ledger and the session records (list-price estimates)",
                      "the cost ledger (no autocode spend report)"),
-                    # a quiet hour takes no turn, so the page is rebuilt at each hour-close, not at each pass
-                    ("rebuilt at every hourly pass and on every plan", "rebuilt at every hour-close and on every plan")):
+                    # the page is built at an hour-close, at most every "kaggle.status_min_hours" hours (6 here),
+                    # no longer at every hour-close and on every plan change: under the title and in the intro
+                    ("rebuilt at every hour-close and on every plan\nchange</p>",
+                     "rebuilt at an hour-close, at most every 6 hours</p>"),
+                    ("rebuilt at every hour-close and on every plan change;",
+                     "rebuilt at an hour-close, at most every 6 hours;")):
                 page = page.replace(old, new)
             return re.sub(r"(Spend per day by category), ([A-Z][a-z]{2} \d+ to [A-Z][a-z]{2} \d+)\.",
                           r"\1 from the cost ledger, \2; the AI agent's spend is not drawn.", page)
@@ -780,6 +796,211 @@ class FieldTests(Tmp):
         self.write_status(research={"error": "a measured error"}, **fields)
         self.assertEqual(self.preview().count("<h3>Research</h3>"), 1)
 
+    LINE_ROW = (r'<tr><td class="lft">(.*?)</td><td>(.*?)</td><td class="lft">(.*?)</td><td class="lft">(.*?)</td>'
+                r'<td>(.*?)</td><td class="lft">(.*?)</td></tr>')
+    RUN_ROW = (r'<tr><td class="lft">(.*?)</td><td class="lft">(.*?)</td><td>(.*?)</td><td>(.*?)</td><td>(.*?)</td>'
+               r'<td>(.*?)</td><td>(.*?)</td><td class="lft">(.*?)</td></tr>')
+    NOT_SET, NOT_SAID = '<span class="pending">not set</span>', '<span class="pending">not said</span>'
+
+    def top(self, state):
+        """What stands in Current State before the headline table."""
+        return state[state.index("</h2>") + len("</h2>"):state.index('<table class="headline">')].strip()
+
+    def test_the_research_lines_open_the_current_state(self):
+        self.boards()
+        lines = [
+            # every part, with markup: <b>, <i> and <code> stay, the rest is escaped
+            {"name": "Reader <script>", "state": "running", "who": "job <b>reader</b>", "where": "gpu-1<img>",
+             "waits_on": "", "started": day(-4, "%Y-%m-%d"),
+             "next": {"what": "the first <i>end-to-end</i> score<script>", "by": day(1, "%Y-%m-%d")},
+             "last": {"at": day(-1, "%Y-%m-%d"), "what": "recall on <code>40</code> games<img>",
+                      "result": "+0.012 vs the base <script>", "evidence": "__out/reader"}},
+            # blocked: what it waits on; no last result yet, a next one without its date
+            {"name": "Search", "state": "blocked", "who": "worker-2", "waits_on": "the 80 GB <b>GPU</b><script>",
+             "started": day(-2, "%Y-%m-%d"), "next": {"what": "a first run"}},
+            # waiting on nothing it names; a last result without its date, no next one
+            {"name": "Blend", "state": "Waiting", "where": "gpu-2", "last": {"result": "0.451"}},
+            # done: a time as its date, no next result owed
+            {"name": "Distill", "state": "done", "last": {"at": iso(NOW - timedelta(days=2)), "what": "the final "
+                                                          "table"}, "next": None},
+            # dropped, its parts as plain texts; a next one with a date only
+            {"name": "Fork", "state": "dropped", "last": "no gain", "next": {"by": day(3, "%Y-%m-%d")}},
+            # a plain text is a line's name; a line that says nothing has no row
+            "Rerank", {}, {"name": " ", "state": None}]
+        research = {"target": {"score": "0.445", "what": "gold"}, "error": "31% of the answers are missing",
+                    "challenger": {"name": "Reader", "state": "running", "differs": "it writes the answer"},
+                    "decided": {"at": day(-3, "%Y-%m-%d"), "what": "stopped the reranker"}}
+        fields = dict(tracks=[{"name": "Blend", "state": "running"}],
+                      lineage=[{"entry": "236", "score": "0.411", "origin": "own"}])
+        self.write_status(research=dict(research, lines=lines), **fields)
+        state = self.section(self.preview(), "state")
+        # one Research block, first under Current State: the lines, then the table the block had before
+        self.assertEqual(re.findall(r"<h3>([^<]*)</h3>", state), ["Research", "Work Tracks", "Best-Score Lineage"])
+        top = self.top(state)
+        self.assertTrue(top.startswith(
+            '<h3>Research</h3><table class="split compact"><thead><tr><th style="width:14%" class="lft">Line</th>'
+            '<th style="width:9%">State</th><th style="width:27%" class="lft">Last result</th>'
+            '<th style="width:24%" class="lft">Next result</th><th style="width:12%">Who and where</th>'
+            '<th style="width:14%" class="lft">Waits on</th></tr></thead><tbody>'), top)
+        first, second = top.split("</table>")[:2]
+        self.assertEqual(top.count("</table>"), 2)
+        self.assertTrue(top.endswith("</table>"), top)
+        self.assertEqual(re.findall(self.LINE_ROW, first), [
+            ("<b>Reader &lt;script&gt;</b>", "running",
+             f'<span class="nw">{day(-1)} (1 day ago)</span>: +0.012 vs the base &lt;script&gt; (recall on '
+             "<code>40</code> games&lt;img&gt;)",
+             f'<span class="nw">{day(1)} (in 1 day)</span>: the first <i>end-to-end</i> score&lt;script&gt;',
+             "job <b>reader</b> on gpu-1&lt;img&gt;", ""),
+            ("<b>Search</b>", "blocked", f'none yet, started <span class="nw">{day(-2)} (2 days ago)</span>',
+             "no date: a first run", "worker-2", "the 80 GB <b>GPU</b>&lt;script&gt;"),
+            ("<b>Blend</b>", "Waiting", "no date: 0.451", self.NOT_SET, "gpu-2", self.NOT_SAID),
+            ("<b>Distill</b>", "done", f'<span class="nw">{day(-2)} (2 days ago)</span>: the final table', "", "", ""),
+            ("<b>Fork</b>", "dropped", "no date: no gain", f'<span class="nw">{day(3)} (in 3 days)</span>', "", ""),
+            ("<b>Rerank</b>", '<span class="pending">n/a</span>', "none yet", self.NOT_SET, "", "")])
+        self.assertTrue(second.startswith('<table class="split compact"><thead><tr><th style="width:15%" '
+                                          'class="lft">Item</th>'), second)
+        self.assertEqual(re.findall(r'<tr><td class="lft">(.*?)</td><td>(.*?)</td>', second),
+                         [("Target", "0.445"), ("Largest error", ""), ("Challenger", "running"),
+                          ("Last decision", f'<span class="nw">{day(-3)} (3 days ago)</span>')])
+        self.assertIn("<b>Reader</b>: it writes the answer", second)
+        self.assertNotIn("<script>", state)
+        # the block as it was is the page without lines: its table after the work tracks, nothing before the headline
+        self.write_status(research=research, **fields)
+        page = self.preview()
+        state = self.section(page, "state")
+        self.assertEqual(re.findall(r"<h3>([^<]*)</h3>", state), ["Work Tracks", "Research", "Best-Score Lineage"])
+        self.assertEqual(self.top(state), "")
+        self.assertIn("<h3>Research</h3>" + second + "</table>", state)
+        # no line, or none that says something: the same page, byte for byte
+        for none in ([], None, [{}], [" ", {"name": "", "state": None, "last": {}, "next": {"what": " "}}]):
+            self.write_status(research=dict(research, lines=none), **fields)
+            self.assertEqual(self.preview(), page, none)
+        # lines alone: their table and no other
+        self.write_status(research={"lines": [{"name": "Reader", "state": "running"}]}, **fields)
+        state = self.section(self.preview(), "state")
+        self.assertEqual((self.top(state).count("<table"), state.count("<h3>Research</h3>")), (1, 1))
+        self.assertEqual(re.findall(self.LINE_ROW, self.top(state)),
+                         [("<b>Reader</b>", "running", "none yet", self.NOT_SET, "", "")])
+
+    def test_what_runs_where_lists_the_open_run_records(self):
+        self.boards()
+        self.write_status()
+        page = self.preview()
+        self.assertNotIn("What Runs Where", page)
+        self.assertNotIn("the run records", page)
+
+        def at(hours):
+            return (NOW - timedelta(hours=hours)).strftime("%b %-d %-I:%M %p")
+
+        due = NOW + timedelta(hours=20)
+        self.run_record("train-a", what="Train the <b>reader</b> <script>", line="Reader <i>", owner="job reader",
+                        where="gpu-1<img>", input="build 7 abc123", state="running", ready_at=iso(NOW - timedelta(
+                            hours=6)), started_at=iso(NOW - timedelta(hours=5)), updated_at=iso(NOW),
+                        deadline=day(1, "%Y-%m-%d"), next="score it on the holdout <script>", needs="master")
+        self.run_record("eval-b", what="Score fold 3", owner="worker-2", where="gpu-2", state="running",
+                        started_at=iso(NOW - timedelta(hours=9)), next="pick the blend", needs="none")
+        self.run_record("wait-c", what="Fine-tune the large model", line="Reader", owner="dispatcher",
+                        state="waiting", waits_on="the lease of gpu-3 (the owner) <script>", deadline=iso(due),
+                        started_at=iso(NOW - timedelta(hours=30)), updated_at=iso(NOW - timedelta(hours=2)),
+                        next="start it")
+        self.run_record("wait-d", what="A review", owner="master", state="waiting")
+        self.run_record("ready-e", what="A smoke test", owner="job smoke", where="gpu-1", state=" Ready ",
+                        ready_at=iso(NOW - timedelta(hours=1)), deadline="before the blend")
+        # closed records are not listed
+        for name, state in (("done-f", "done"), ("failed-g", "failed"), ("cancelled-h", "cancelled")):
+            self.run_record(name, what="Closed", owner="master", state=state, started_at=iso(NOW - timedelta(hours=3)),
+                            ended_at=iso(NOW - timedelta(hours=1)))
+        # nor is a file that is no record: no JSON, no object, no state it knows, no run ID as its name, a folder
+        runs = self.root / "__data" / "kaggle" / SLUG / "runs"
+        (runs / "broken.json").write_text('{"state": "running", "what": ')
+        (runs / "list.json").write_text('[{"state": "running"}]')
+        (runs / "notes.txt").write_text('{"state": "running", "what": "Not a record"}')
+        (runs / "folder.json").mkdir()
+        self.run_record("no-state", what="No state")
+        self.run_record("odd-state", what="A number", state=5)
+        self.run_record("new-state", what="Another state", state="paused")
+        self.run_record("Bad Name", what="A name that is no run ID", state="running")
+        # and the records of another competition stay there
+        self.run_record("other", slug="other-competition", what="Elsewhere", state="running")
+        state = self.section(self.preview(), "state")
+        top = self.top(state)
+        self.assertTrue(top.startswith(
+            '<h3>What Runs Where</h3><table class="split compact"><thead><tr><th style="width:27%" class="lft">Run'
+            '</th><th style="width:10%" class="lft">Line</th><th style="width:10%">Who</th><th style="width:8%">'
+            'Where</th><th style="width:7%">State</th><th style="width:11%">Since</th><th style="width:12%">Due</th>'
+            '<th style="width:15%" class="lft">Waits on or next</th></tr></thead><tbody>'), top)
+        # the running ones first, the longest first; then the waiting, then the ready. Every text is escaped whole
+        self.assertEqual(re.findall(self.RUN_ROW, top), [
+            ("<b>eval-b</b>: Score fold 3", "", "worker-2", "gpu-2", "running", f'<span class="nw">{at(9)}</span>',
+             "", "next: pick the blend"),
+            ("<b>train-a</b>: Train the &lt;b&gt;reader&lt;/b&gt; &lt;script&gt;", "Reader &lt;i&gt;", "job reader",
+             "gpu-1&lt;img&gt;", "running", f'<span class="nw">{at(5)}</span>',
+             f'<span class="nw">{day(1)} (in 1 day)</span>',
+             "next: score it on the holdout &lt;script&gt; (needs the master)"),
+            ("<b>wait-c</b>: Fine-tune the large model", "Reader", "dispatcher", "", "waiting",
+             f'<span class="nw">{at(2)}</span>', f'<span class="nw">{due.strftime("%b %-d %-I:%M %p")}</span>',
+             "waits on: the lease of gpu-3 (the owner) &lt;script&gt;"),
+            ("<b>wait-d</b>: A review", "", "master", "", "waiting", "", "", f"waits on: {self.NOT_SAID}"),
+            ("<b>ready-e</b>: A smoke test", "", "job smoke", "gpu-1", "ready", f'<span class="nw">{at(1)}</span>',
+             "before the blend", "")])
+        self.assertNotIn("more", top)
+        self.assertIn("the improvement suggestions; the run records.", self.preview())
+        # over 15 open: the first 15, then how many more
+        for k in range(14):
+            self.run_record(f"more-{k:02d}", what=f"Queued {k}", owner="dispatcher", state="ready",
+                            ready_at=iso(NOW - timedelta(minutes=50 - k)))
+        top = self.top(self.section(self.preview(), "state"))
+        rows = re.findall(self.RUN_ROW, top)
+        self.assertEqual([r[0].split("</b>")[0][3:] for r in rows],
+                         ["eval-b", "train-a", "wait-c", "wait-d", "ready-e"] + [f"more-{k:02d}" for k in range(10)])
+        self.assertTrue(top.endswith('</table><p class="note">and 4 more (4 ready)</p>'), top[-200:])
+        self.run_record("more-13", what="Now running", owner="dispatcher", state="running")
+        top = self.top(self.section(self.preview(), "state"))
+        self.assertEqual(len(re.findall(self.RUN_ROW, top)), 15)
+        self.assertTrue(top.endswith('<p class="note">and 4 more (4 ready)</p>'), top[-200:])
+        # the research lines stand before it, the next entry after it
+        self.write_status(research={"lines": ["Reader"]}, next_entry="the blend")
+        top = self.top(self.section(self.preview(), "state"))
+        self.assertEqual(re.findall(r"<h3>([^<]*)</h3>", top), ["Research", "What Runs Where"])
+        self.assertTrue(top.endswith('<p class="note">and 4 more (4 ready)</p><p><b>Next entry:</b> the blend</p>'),
+                        top[-200:])
+        # a run record's reader: the open ones only, each under its file's name
+        got = K.read_runs(str(self.root), SLUG)
+        self.assertEqual(len(got), 19)
+        self.assertEqual({x["state"] for x in got}, {"running", "waiting", "ready"})
+        self.assertEqual(K.read_runs(str(self.root), "other-competition")[0]["id"], "other")
+        self.assertEqual(K.read_runs(str(self.root), "no-such-competition"), [])
+
+    def test_the_next_entry_line(self):
+        self.boards()
+        fields = dict(tracks=[{"name": "Blend", "state": "running"}])
+        self.write_status(**fields)
+        page = self.preview()
+        self.assertNotIn("Next entry", page)
+
+        def line(entry):
+            self.write_status(next_entry=entry, **fields)
+            state = self.section(self.preview(), "state")
+            # the one thing before the headline table
+            return self.top(state)
+
+        # what, when and what is expected of it; a time is in the page's zone
+        self.assertEqual(
+            line({"what": "the blend of <b>A</b> and B<script>", "when": day(1, "%Y-%m-%d") + " 09:00",
+                  "expected": "0.452 to 0.455 <img>"}),
+            f'<p><b>Next entry:</b> the blend of <b>A</b> and B&lt;script&gt;; <span class="nw">{day(1)} 9:00 AM UTC'
+            "</span>; expected 0.452 to 0.455 &lt;img&gt;</p>")
+        # a day, any other text, a part left out, a plain text
+        self.assertEqual(line({"what": "the blend", "when": day(2, "%Y-%m-%d")}),
+                         f'<p><b>Next entry:</b> the blend; <span class="nw">{day(2)} (in 2 days)</span></p>')
+        self.assertEqual(line({"when": "after fold 3 <script>", "expected": "0.45"}),
+                         "<p><b>Next entry:</b> after fold 3 &lt;script&gt;; expected 0.45</p>")
+        self.assertEqual(line("the blend"), "<p><b>Next entry:</b> the blend</p>")
+        # nothing in it: no line, the same page byte for byte
+        for none in (None, {}, "", " ", {"what": None, "when": "", "expected": " "}):
+            self.assertEqual(line(none), "", none)
+            self.assertEqual(self.preview(), page, none)
+
     def test_machine_health_from_this_project_and_the_sharing_project(self):
         # a Solaris tree: this project and the one that shares its machines with it
         sol = self.tmp / "sol"
@@ -906,6 +1127,53 @@ class FieldTests(Tmp):
         page = self.section(self.page.read_text(), "plan")
         self.assertIn(f"<p>No plan items since {day(-1)}.</p><h3>Earlier Plan Items</h3>", page)
         self.assertNotIn("<svg", page)
+
+    def test_the_page_says_how_often_it_is_rebuilt(self):
+        pack = self.mem.parent
+        self.boards()
+        self.write_status()
+
+        def said():
+            # under the title and in the intro, the same words
+            page = self.preview()
+            under = re.search(r'<p class="updated">Updated [^<]*? — ([^<]*)</p>', page).group(1)
+            intro = re.search(r"in one place\. It is ([^;]*); the revision number rises", page).group(1)
+            self.assertEqual(under, intro)
+            self.assertNotIn("every plan change", page)
+            return under
+
+        # no setting: 6 hours
+        self.assertEqual(K.min_hours(str(self.root), "ai"), 6)
+        self.assertEqual(said(), "rebuilt at an hour-close, at most every 6 hours")
+        # the pack's defaults, then its own setting over them
+        (pack / "defaults.json").write_text(json.dumps({"kaggle.status_min_hours": 12}))
+        self.assertEqual(said(), "rebuilt at an hour-close, at most every 12 hours")
+        for hours, text in ((3, "rebuilt at an hour-close, at most every 3 hours"),
+                            (1.5, "rebuilt at an hour-close, at most every 1.5 hours"),
+                            (1, "rebuilt at an hour-close, at most every 1 hour"), (0, "rebuilt at every hour-close"),
+                            # a null there is no setting, as for the tool's other pack keys
+                            (None, "rebuilt at an hour-close, at most every 6 hours")):
+            (self.mem / "config.json").write_text(json.dumps({"kaggle.status_min_hours": hours}))
+            self.assertEqual(said(), text, hours)
+        # a wrong value is said and means 6, whatever the defaults say
+        for bad in ("six", "6", -2, True, [6], float("nan")):
+            (self.mem / "config.json").write_text(json.dumps({"kaggle.status_min_hours": bad}))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(K.min_hours(str(self.root), "ai"), 6, bad)
+            self.assertEqual(err.getvalue(), 'kaggle_status: "kaggle.status_min_hours" must be a number of hours, 0 '
+                                             "or more: 6 used\n")
+        code, _, err = self.run_tool("--offline")
+        self.assertEqual((code, err.count("\n")), (0, 1), err)
+        self.assertIn(" — rebuilt at an hour-close, at most every 6 hours</p>", self.page.read_text())
+        # a page with its own intro keeps it; the line under the title still says it
+        (self.mem / "config.json").write_text(json.dumps({"kaggle.status_min_hours": 4}))
+        self.write_status(intro="Our own words.")
+        page = self.preview()
+        self.assertIn('<p class="sub">Our own words.</p>', page)
+        self.assertEqual(page.count("rebuilt at an hour-close, at most every 4 hours"), 1)
+        # no pack: 6
+        self.assertEqual(K.min_hours(str(self.root), None), 6)
 
     def test_the_plan_days_setting(self):
         pack = self.mem.parent
@@ -1190,6 +1458,9 @@ class LiveTests(Tmp):
 
 
 class RenderTests(Tmp):
+    # how the one line starts that a build ends with when the page that stays does not pass the layout check
+    WARNING = "layout warning (the PDF is written, this is not a failed build)"
+
     def renderer(self, script):
         assets = self.root / "ai" / "plugins" / "reporting" / "assets"
         assets.mkdir(parents=True)
@@ -1207,7 +1478,7 @@ class RenderTests(Tmp):
             code, out, _ = self.run_tool("--offline", render=True)
         self.assertEqual(code, 0)
         # the shorter charts leave the same gap: the first layout stays (this page has no table a fit could shorten),
-        # the check's finding stands, and the build says it could not name what moved
+        # the check's finding stands, and the build ends with one warning line that says it could not name what moved
         self.assertEqual(out.splitlines()[1:], [f"rendered {self.root / 'reports' / 'status.pdf'}",
                                                 "layout check: 1 half-empty page(s), 0 runt(s)",
                                                 "  page 2: 14% empty at the bottom (something moved to the next "
@@ -1216,9 +1487,9 @@ class RenderTests(Tmp):
                                                 "the first layout",
                                                 # the last layout check of the output is the kept page's
                                                 "the page as kept: layout check: 1 half-empty page(s), 0 runt(s)",
-                                                "half-empty pages left, and what moved off each:",
-                                                "  page 2: what moved to page 3 could not be named (pdftotext: not a "
-                                                "PDF)"])
+                                                f"{self.WARNING}: 1 half-empty page left, the fewest of the 2 layouts "
+                                                "tried: page 2: what moved to page 3 could not be named (pdftotext: "
+                                                "not a PDF)"])
         self.assertEqual(sorted(os.listdir(self.root / "reports")), ["html", "status.json", "status.pdf"])
         self.assertEqual(os.listdir(self.page.parent), ["status.html"])
         page = self.page.read_text()
@@ -1331,15 +1602,138 @@ class RenderTests(Tmp):
         self.assertEqual(self.renders(), ["status"] + ["status-short"] * 3)
         # after a fit that was not kept, the kept page's own check comes last of the checks
         self.assertEqual([x for x in out.splitlines() if "layout check" in x][-1], f"the page as kept: {self.HELD}")
-        self.assertEqual(out.splitlines()[-3:], [
+        self.assertEqual(out.splitlines()[-2:], [
             f"the page as kept: {self.HELD}",
-            "half-empty pages left, and what moved off each:",
-            "  page 2: the score chart did not fit and moved to page 3. Page 2 holds the Work Tracks table, the "
-            "Best-Score Lineage table and the Leaderboard Progress heading: shorten one of them, or the text between "
-            "them"])
+            f"{self.WARNING}: 1 half-empty page left, the fewest of the 4 layouts tried: page 2: the score chart did "
+            "not fit and moved to page 3. Page 2 holds the Work Tracks table, the Best-Score Lineage table and the "
+            "Leaderboard Progress heading: shorten one of them, or the text between them"])
         page = self.page.read_text()
         self.assertEqual((page.count("LinStep"), page.count("Zzz event")), (10, 8))
         self.assertNotIn("data-layout", page)
+
+    # a renderer no fit satisfies: three half-empty pages, two with shorter charts, one more again with a lineage of
+    # 7 steps or fewer; one runt always
+    NEVER = ('cp "reports/html/$1.html" "reports/$1.pdf"\necho "$1" >> renders.log\nn=3\n'
+             'if grep -q \'data-layout="compact"\' "reports/html/$1.html"; then n=2; fi\n'
+             'if [ "$(grep -o "LinStep" "reports/html/$1.html" | wc -l)" -le 7 ]; then n=$((n + 1)); fi\n'
+             'echo "layout check: $n half-empty page(s), 1 runt(s)"\nk=1\n'
+             'while [ "$k" -le "$n" ]; do k=$((k + 1))\n'
+             'echo "  page $k: 14% empty at the bottom (something moved to the next page)"; done\n'
+             'echo "  runt, page 4: \\"word\\"  <- a line | word"\n')
+
+    def test_a_layout_that_never_fits_keeps_the_least_bad_one_and_ends_with_one_warning(self):
+        self.renderer(self.NEVER)
+        self.boards()
+        self.long_page()
+        text = ["cover", "Demo\nBest-Score Lineage\nEntry Score\n2. Leaderboard Progress\n",
+                "Figure 1. Public score of our team and the top 8 teams\nComing Schedule\n",
+                "4. Spending\nCategory    Today    Last 7 days   Since Oct 1\n", "5. Resources\n"]
+        with mock.patch.object(K, "pdf_pages", return_value=text):
+            code, out, err = self.run_tool("--offline", render=True)
+        # a layout warning is not a failed build
+        self.assertEqual((code, err), (0, ""))
+        three, two = ("layout check: 3 half-empty page(s), 1 runt(s)", "layout check: 2 half-empty page(s), 1 "
+                                                                       "runt(s)")
+        lines = out.splitlines()
+        self.assertEqual([x for x in lines if not x.startswith("  ")][1:], [
+            f"rendered {self.root / 'reports' / 'status.pdf'}", three,
+            f"kept shorter charts: {two}",
+            # as many as the layout kept: the one trimmed less stays
+            f"a shorter schedule (Earlier Plan Items: 8 rows, the oldest 5 folded into one; Coming Schedule: the "
+            f"next 6 of 8 events): {two}; kept the layout before it",
+            f"a shorter schedule (Earlier Plan Items: 4 rows, the oldest 9 folded into one; Coming Schedule: the "
+            f"next 4 of 8 events): {two}; kept the layout before it",
+            # more than the layout kept
+            f"a shorter lineage (Best-Score Lineage: the newest 7 of 12 steps): {three}; kept the layout before it",
+            f"a shorter lineage (Best-Score Lineage: the newest 5 of 12 steps): {three}; kept the layout before it",
+            f"the page as kept: {two}",
+            f"{self.WARNING}: 2 half-empty pages left, the fewest of the 6 layouts tried; 1 runt left on page 4 "
+            "(named above; no automatic fit shortens a runt): page 2: the score chart did not fit and moved to page "
+            "3. Page 2 holds the Best-Score Lineage table and the Leaderboard Progress heading: shorten one of them, "
+            "or the text between them; page 3: the Spending heading did not fit and moved to page 4. Page 3 holds the "
+            "score chart and the Coming Schedule table: shorten one of them, or the text between them"])
+        # one warning line, the last of the output; the last layout check is still the kept page's
+        self.assertEqual([n for n, x in enumerate(lines) if x.startswith("layout warning")], [len(lines) - 1])
+        self.assertEqual([x for x in lines if "layout check" in x][-1], f"the page as kept: {two}")
+        self.assertEqual(self.renders(), ["status"] + ["status-short"] * 5)
+        # the PDF is written, and it is the layout with the fewest findings: the shorter charts, no table trimmed
+        page = self.page.read_text()
+        self.assertEqual((self.root / "reports" / "status.pdf").read_text(), page)
+        self.assertIn('<main data-layout="compact">', page)
+        self.assertEqual((page.count("LinStep"), page.count("Zzz event")), (10, 8))
+        self.assertIn("<h3>Coming Schedule</h3>", page)
+        self.assertEqual(sorted(os.listdir(self.root / "reports")), ["html", "status.json", "status.pdf"])
+        self.assertEqual(os.listdir(self.page.parent), ["status.html"])
+
+    def test_the_layout_warning_names_what_is_left(self):
+        moved = {2: (("score", "the score chart"), [("lineage", "the Best-Score Lineage table")])}
+        self.assertEqual(
+            K.layout_warning([2], moved, None),
+            f"{self.WARNING}: 1 half-empty page left, no automatic fit tried: page 2: the score chart did not fit "
+            "and moved to page 3. Page 2 holds the Best-Score Lineage table: shorten it, or the text after it")
+        self.assertEqual(
+            K.layout_warning([2, 5], {}, "pdftotext: not found", tried=3),
+            f"{self.WARNING}: 2 half-empty pages left, the fewest of the 3 layouts tried: page 2: what moved to page "
+            "3 could not be named (pdftotext: not found); page 5: what moved to page 6 could not be named "
+            "(pdftotext: not found)")
+        self.assertEqual(K.layout_warning([], {}, None, runts=[3, 3, 7], tried=2),
+                         f"{self.WARNING}: 3 runts left on pages 3 and 7 (named above; no automatic fit shortens a "
+                         "runt)")
+        self.assertEqual(K.runt_pages('layout check: 1 half-empty page(s), 2 runt(s)\n  page 2: 14% empty at the '
+                                      'bottom\n  runt, page 12: "word"  <- a | word\n  runt, page 4: "x"  <- y'),
+                         [4, 12])
+        self.assertTrue(all("\n" not in K.layout_warning(pages, {}, why, runts)
+                            for pages, why, runts in (([2, 3], None, [4]), ([2], "no\ttext", []), ([], None, [1]))))
+        # runts alone: no fit is tried, the page stays, one warning line, exit 0
+        self.renderer('cp "reports/html/$1.html" "reports/$1.pdf"\necho "$1" >> renders.log\n'
+                      'echo "layout check: 0 half-empty page(s), 2 runt(s)"\n'
+                      'echo "  runt, page 3: \\"word\\"  <- a line | word"\n'
+                      'echo "  runt, page 3: \\"end\\"  <- the | end"\n')
+        self.boards()
+        self.long_page()
+        with mock.patch.object(K, "pdf_pages", side_effect=AssertionError("no page is read for a runt")):
+            code, out, _ = self.run_tool("--offline", render=True)
+        self.assertEqual((code, self.renders()), (0, ["status"]))
+        self.assertEqual(out.splitlines()[2:], [
+            "layout check: 0 half-empty page(s), 2 runt(s)", '  runt, page 3: "word"  <- a line | word',
+            '  runt, page 3: "end"  <- the | end',
+            f"{self.WARNING}: 2 runts left on page 3 (named above; no automatic fit shortens a runt)"])
+        # a fit that stops: the page rendered first stays, with its warning, and the build still exits 0
+        (self.root / "ai" / "plugins" / "reporting" / "assets" / "render.sh").write_text(
+            self.GAP.format(mark="Leaderboard Progress", most=0))
+        with mock.patch.object(K, "pdf_pages", side_effect=RuntimeError("pdftotext: not a PDF")), \
+                mock.patch.object(K, "render_fit", side_effect=OSError("disk full")):
+            code, out, _ = self.run_tool("--offline", render=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines()[-2:], [
+            "automatic fits: stopped (OSError: disk full)",
+            f"{self.WARNING}: 1 half-empty page left, no automatic fit tried: page 2: what moved to page 3 could not "
+            "be named (pdftotext: not a PDF)"])
+        self.assertTrue((self.root / "reports" / "status.pdf").is_file())
+        # a page that passes the check has no warning
+        (self.root / "ai" / "plugins" / "reporting" / "assets" / "render.sh").write_text(
+            self.GAP.format(mark="Leaderboard Progress", most=9))
+        code, out, _ = self.run_tool("--offline", render=True)
+        self.assertEqual((code, out.splitlines()[2:]), (0, [self.FITS]))
+
+    def test_the_top_blocks_are_blocks_of_the_page(self):
+        keys = [k for k, _n, _p in K.BLOCKS]
+        self.assertEqual(keys[:3], ["runs", "entry", "headline"])
+        text = ("1. Current State\nResearch\n Line    State    Last result    Next result    Who and where   Waits on\n"
+                " Item      Value     Note\nWhat Runs Where\n Run   Line   Who   Where   State   Since   Due\n"
+                "Next entry: the blend; Sun Dec 20 9:00 AM PT; expected 0.452\n Metric     Value     Note\n")
+        self.assertEqual(K.blocks_on(text), [("research", "the Research table"),
+                                             ("runs", "the What Runs Where table"),
+                                             ("entry", "the Next entry line"), ("headline", "the headline table")])
+        # no fit shortens what stands before the headline table
+        for block in (("runs", "the What Runs Where table"), ("entry", "the Next entry line"),
+                      ("headline", "the headline table")):
+            moved = {1: (block, [("research", "the Research table")])}
+            self.assertEqual([K.fit_applies(blocks, own, moved) for _w, blocks, own, _m in K.FITS], [False] * 5)
+        self.assertEqual(K.moved_lines([1], {1: (("runs", "the What Runs Where table"),
+                                                 [("research", "the Research table")])}, None),
+                         ["  page 1: the What Runs Where table did not fit and moved to page 2. Page 1 holds the "
+                          "Research table: shorten it, or the text after it"])
 
     def test_the_blocks_of_a_page_are_known_by_their_first_lines(self):
         text = """Demo — Project Status — Rev. 7                                   2 / 9

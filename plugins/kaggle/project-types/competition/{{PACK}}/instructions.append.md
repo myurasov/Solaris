@@ -31,10 +31,11 @@ The owner's answer at creation ({{DATE}}) to running unattended: **{{ANSWER_UNAT
 
 - On yes, the master runs the competition unattended: it decides on its best judgement and records its decisions,
   writes a one-line heads-up into the log before each outward action, and never depends on the owner's help or
-  logins. It writes to the owner only for a decision that is the owner's and for a new best public score. Covered: submissions within the
-  day's limit through the gated submit; private Kaggle notebooks and private datasets a submission needs; jobs on
-  this project's own hosts; paid compute within the daily limits in `{{PACK}}/.memory/config.json`; commits, version
-  bumps and pushes to this project's own private remote.
+  logins. It writes to the owner only for a decision that is the owner's, a new best public score and a verified
+  result of a research line (the kaggle rule's OD55). Covered: submissions within the day's limit through the
+  gated submit; private Kaggle notebooks and private datasets a submission needs; jobs on this project's own
+  hosts; paid compute within the daily limits in `{{PACK}}/.memory/config.json`; commits, version bumps and
+  pushes to this project's own private remote.
 - Reserved for the owner in any case: credentials, the submission limits, budgets, anything public (forum posts,
   public notebooks or datasets, write-ups), rules acceptance, phone verification, teams and merges, the final picks,
   framework or plugin edits, and the guest rules on shared hosts.
@@ -54,24 +55,35 @@ the rules and their evidence. Kaggle commands run from the project root; `<tools
   The `plan-review` wake is the master's turn to write the day's review package and then to start one run of
   each `review-<name>` job on it: the jobs have no trigger of their own. The `next-day-plan` wake writes
   tomorrow's plan and closes the day with the research ledger: what decision changed, what was stopped, what
-  started instead. A new event is a new wake. No session clock runs, and no turn is owed by the hour.
-- **Hard-rules card:** `{{PACK}}/card.md` (at most about 4 KB) holds the rules that must hold on every turn, the
-  objective among them. After a compaction the master reads the card and `{{PACK}}/.memory/context.md` and nothing
-  else (the autocode Start skill's Read step), and opens a rule, the playbook, a skill or this file when the step
-  in hand touches its subject. A new owner direction of that weight joins the card in the same turn.
+  started instead. A new event is a new wake. No session clock runs, and no turn is owed by the hour. Once the
+  dispatcher runs ([Autocode](#autocode)), the `hourly` wake is the dispatcher's, and the master keeps a `stamp`
+  wake that never starts a turn.
+- **Hard-rules card:** `{{PACK}}/card.md` (at most about 5 KB; the hourly check `pack` flags it over its limit)
+  holds the rules that must hold on every turn, the objective among them. After a compaction the master reads
+  the card and `{{PACK}}/.memory/context.md` and nothing else (the autocode Start skill's Read step), and opens
+  a rule, the playbook, a skill or this file when the step in hand touches its subject. The dispatcher reads
+  the card too. A new owner direction of that weight joins the card in the same turn.
 - **Hourly pass:** the check of the `hourly` wake is `sh <tools>/kaggle_hourly_check.sh {{ANSWER_COMPETITION}}`,
   with a check time limit of 5 minutes. It runs the pass (`kaggle_hourly.py {{ANSWER_COMPETITION}} --check`) and
-  lets only a verified quiet pass skip the turn: a quiet hour ends there and costs no turn. When it wakes the
-  master: act on each reason from the receipt it names and make no second pass, run this project's own host and
-  job checks beside it, then close the hour with `python3 <tools>/kaggle_hourly.py {{ANSWER_COMPETITION}} --close`.
-  The close prints what the check found and held, with the STATUS block for the hour's log (not a message to
-  the owner), rebuilds the status page and marks the hour handled: do not rebuild the page by hand at each pass.
-  A wake that is not closed wakes again the next hour. Then rewrite the snapshot in
-  `{{PACK}}/.memory/context.md`. A wake fired by hand skips its check: run the check command once.
-- **Status page:** the master edits `reports/status.json`; `python3 <tools>/kaggle_status.py` builds
-  `reports/status.pdf` and raises the rev. The JSON, the PDF and its HTML stay out of git: they carry machines and
-  spend. The hour-close rebuilds the page at each woken hour; rebuild it by hand in the same turn as any plan
-  change, submission, score, verdict or launch.
+  lets only a verified quiet pass skip the turn: a quiet hour ends there and costs no turn. When it wakes its
+  holder (the dispatcher; the master while the project has none): act on each reason from the receipt it names
+  and make no second pass, run this project's own host and job checks beside it, then close the hour with
+  `python3 <tools>/kaggle_hourly.py {{ANSWER_COMPETITION}} --close`. The close prints what the check found and
+  held, with the STATUS block for the hour's log (not a message to the owner), builds the status page when it
+  is due and marks the hour handled. A wake that is not closed wakes again the next hour. Then the master
+  rewrites the snapshot in `{{PACK}}/.memory/context.md`, and a dispatcher its notes file. A wake fired by hand
+  skips its check: run the check command once.
+- **Status page:** the master edits `reports/status.json` in the same turn as each change (the plan, a
+  submission, score, verdict or launch, a research line's measurement) and builds no page for it. The hour-close
+  builds `reports/status.pdf` with `python3 <tools>/kaggle_status.py` and raises the rev, at most every
+  `kaggle.status_min_hours` hours (default 6). The page opens with a Research table (the JSON's
+  `research.lines`), a What Runs Where table (the open run records) and a Next entry line (the JSON's optional
+  `next_entry`). A last line `layout warning` of a build is no failed build. The JSON, the PDF and its HTML stay
+  out of git: they carry machines and spend.
+- **Run records:** every run of a job, a worker or a script has one, kept with `python3 <tools>/kaggle_runs.py
+  {{ANSWER_COMPETITION}}`. A worker's brief and a job's prompt end with its `done` call, and a worker never
+  waits for a reply: it goes on with the next approved step (the plugin's `kaggle-dispatcher` skill, Run
+  Records).
 - **Slots:** `submissions/PLAN.md` holds the day's plan before its first submission and tomorrow's before the reset,
   every slot with a purpose, a prediction with an interval and the rule its score triggers. The daily allowance
   is a ceiling: every entry answers a question whose answer changes a decision, and a slot with none stays open.
@@ -83,25 +95,27 @@ the rules and their evidence. Kaggle commands run from the project root; `<tools
 - **Research:** `research/ideas.md` is the ranked backlog and `research/discussions.md` the forum log (topic ids and
   actions); the top-teams research track is always running or queued.
 - **Objective:** {{ANSWER_GOAL}}. Today's best entry and the research that can close the gap to that goal are
-  planned apart. From the first week one independent challenger, aimed at the largest measured error the current
-  best cannot fix, runs beside the day's entries; the master keeps it in the `research` block of
-  `reports/status.json` (the target, the error, the challenger with its milestone and evidence, the last decision,
-  a freeze), which the hourly check `research` reads. A stall has four answers: a materially different experiment
-  underway with new evidence, a healthy longer run, a named blocker with its remedy and date, or a recorded
-  freeze; never another setting, threshold, fork, note or renamed task (the kaggle rule's OD57, the playbook's
-  Research That Can Close the Gap).
+  planned apart. From the first week at least one independent challenger, aimed at the largest measured error
+  the current best cannot fix, runs beside the day's entries, and several research lines at once where hardware
+  and budget allow. The master keeps them in the `research` block of `reports/status.json` (the target, the
+  error, the challenger with its milestone and evidence, each line with its last and its next real measurement,
+  the last decision, a freeze), which the hourly checks `research` and `lines` read. A stall has four answers: a
+  materially different experiment underway with new evidence, a healthy longer run, a named blocker with its
+  remedy and date, or a recorded freeze; never another setting, threshold, fork, note or renamed task (the
+  kaggle rule's OD57, the playbook's Research That Can Close the Gap).
 - **Spend:** autocode counts the session's own AI spend, its subagents and jobs included; each cost it does not
   count is one line in `{{PACK}}/.memory/spend.jsonl`
   (`{"day": "YYYY-MM-DD", "category": "cloud GPU", "usd": 1.5, "what": "<what it paid for>"}`); the daily limits,
-  when the owner set them, are `ai.daily_budget_usd` and `brev.daily_limit_usd` in `{{PACK}}/.memory/config.json`,
-  each checked on its own at the hourly pass.
+  when the owner set them, are `ai.daily_budget_usd`, `ai.provider_budgets_usd` (a limit per provider) and
+  `brev.daily_limit_usd` in `{{PACK}}/.memory/config.json`, each checked on its own at the hourly pass.
 - **Compute** (the owner's answer at creation): {{ANSWER_COMPUTE}}.
 - **Cross-family review** (the owner's answer at creation: {{ANSWER_CROSS_REVIEW}}): once set up, models from other
-  vendors review the daily plan and each pre-submit pick, read-only by their job's prompt. Each reviewer is an
-  autocode job (`review-<name>`) set directly on the reviewer's model, never on a cheaper model that starts it,
-  so that autocode counts and caps what a review costs (the kaggle rule's OD56). The jobs are kept as files in
-  `{{PACK}}/jobs/` with `python3 <tools>/kaggle_jobs.py`, and the master starts their runs on the day's review
-  package once it is written (the plugin's `kaggle-reviews` skill).
+  vendors review the daily plan, and a pick before it is sent only when the owner asks for that (the kaggle
+  rule's OD61), read-only by their job's prompt. Each reviewer is an autocode job (`review-<name>`) set directly
+  on the reviewer's model, never on a cheaper model that starts it, so that autocode counts and caps what a
+  review costs (the kaggle rule's OD56). The jobs are kept as files in `{{PACK}}/jobs/` with `python3
+  <tools>/kaggle_jobs.py`, and the master starts their runs on the day's review package once it is written (the
+  plugin's `kaggle-reviews` skill).
 - **Direction IDs:** this project numbers its own directions `L01`, `L02`, ... (the directions log, the card, this
   file). The `ODnn` numbers belong to the kaggle plugin's registry: cite them, never mint one.
 - **Git:** one repo at the project root, on `main`. Commit each related group of changes; once the owner has approved
@@ -120,3 +134,6 @@ The master runs only as an autocode agent, an OpenCode 2 session. The reference 
   agent-ID prefix of `solaris.tools.config get autocode.id_prefix`, or `kaggle:<short name>:master` with none).
 - **Start prompt:** (recorded at the first start).
 - **Wakes and checks of this project:** (the wakes set at the first start, each with its trigger and its check).
+- **Dispatcher:** (set up at the master's first session by the kaggle plugin's `kaggle-dispatcher` skill,
+  Setting It Up: its agent ID, the same as `kaggle.dispatcher` in `{{PACK}}/.memory/config.json`, and the wakes
+  handed to it; none while its test has not passed).

@@ -16,4 +16,7 @@ autocode agent, with the autocode plugin now required; the hourly pass as the ho
 proxy models: each review job set again directly on the reviewer's model, the `plan-review` wake starting the
 runs, and what the retired runner `kaggle_review.py` left removed); `0.13.0.md` (no circling: the status JSON's
 `research` block and the hourly check that reads it, the submission record's decision fields and verdicts, the
-card's objective line, the daily plan wake's close, and the smaller reload after a compaction).
+card's objective line, the daily plan wake's close, and the smaller reload after a compaction); `0.14.0.md` (the
+dispatcher, a second autocode agent that takes the master's routine wakes, set up with one test; the master's
+`stamp` wake; run records kept with `kaggle_runs.py`; the status JSON's `research.lines`; the status page built
+at most every `kaggle.status_min_hours` hours; the card's new lines and its size limit; limits per provider).

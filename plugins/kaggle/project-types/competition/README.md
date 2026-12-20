@@ -24,9 +24,9 @@ only the steps Kaggle reserves for a person and reads one status page.
 | **Best** | none yet |
 | **Updated** | {{DATE}} |
 
-The live state is the status page, `reports/status.pdf`, rebuilt at each hour-close and plan change. It and its
-source, `reports/status.json`, carry private operations data (machines, spend), so they stay out of git and reach
-the owner through file sync.
+The live state is the status page, `reports/status.pdf`, built from `reports/status.json` at most every few
+hours (6 by default). It and its source carry private operations data (machines, spend), so they stay out of git
+and reach the owner through file sync.
 
 ## Recent Changes
 
@@ -51,14 +51,15 @@ The short form of the facts sheet in `{{PACK}}/instructions.md` (Competition Fac
 ## How It Runs
 
 - **The master** (`{{PACK}}/{{PRIMARY}}.agent.md`) plans, decides, reviews and submits; **workers**
-  (`{{PACK}}/worker.agent.md`) each run one bounded job; a read-only **reviewer** (`{{PACK}}/reviewer.agent.md`)
-  attacks every result and kernel before it counts.
+  (`{{PACK}}/worker.agent.md`) each run one bounded job and end it in a run record; a read-only **reviewer**
+  (`{{PACK}}/reviewer.agent.md`) attacks each frozen candidate once before it counts.
 - **Know-how:** the kaggle plugin's playbook and skills (`{{PACK}}/plugins/kaggle/`), plus this project's
   `{{PACK}}/instructions.md`: the facts sheet, the owner's standing grant and rules, the process, the lessons.
 - **Rhythm:** the master runs as an autocode agent, and its wakes bring it a turn for each scheduled event (the
-  reset, the next day's plan, a deadline); an hourly read-only pass (board, public notebooks, forum, submissions,
-  compute, spend) runs as a wake's check and wakes it only when something needs a decision, and the master
-  closes each woken hour; no daemon or outside watcher.
+  reset, the next day's plan, a deadline). A second autocode agent, the dispatcher, holds the hourly read-only
+  pass (board, public notebooks, forum, submissions, compute, spend), which runs as a wake's check: it settles
+  the routine, closes each woken hour and wakes the master only for what needs its decision. No daemon or
+  outside watcher.
 - **Kaggle:** every command goes through the plugin's pinned CLI gateway; each submission passes the pre-submit
   check and the gated submit.
 - **Compute:** {{ANSWER_COMPUTE}}.
@@ -68,7 +69,8 @@ The short form of the facts sheet in `{{PACK}}/instructions.md` (Competition Fac
 - **Web-only steps** stay with the owner, asked with the exact URL: accepting the rules, phone verification, teams and
   merges, the final picks, anything public, and model licence consent.
 - **The master session:** an OpenCode 2 session that runs as an autocode agent. The owner starts it, at the
-  effort the owner chooses, and opens it again after a reboot where autocode cannot start it by itself.
+  effort the owner chooses, and opens it again after a reboot where autocode cannot start it by itself. The
+  master starts the dispatcher's session itself.
 - **Standing grant and limits:** the grant is in `{{PACK}}/instructions.md` (Owner's Standing Grant; the answer at
   creation: {{ANSWER_UNATTENDED}}); the daily limits are in the private `{{PACK}}/.memory/config.json`. Any change is
   the owner's.
@@ -84,5 +86,5 @@ The short form of the facts sheet in `{{PACK}}/instructions.md` (Competition Fac
 | `research/` | The ideas backlog (`ideas.md`), the discussions log, dated notes; the scripts and data behind them in `research/assets/` |
 | `reports/` | The status page (`status.json` and the PDF and HTML built from it, all out of git) and other reports |
 | `tools/` | Project tools, one folder each (`tools/README.md`) |
-| `__data/`, `__out/` | Data, with the saved boards, notebook lists and forum under `__data/kaggle/`, and run outputs; local only, not in git |
+| `__data/`, `__out/` | Data, with the saved boards, notebook lists, forum and run records under `__data/kaggle/`, and run outputs; local only, not in git |
 | `.version` | The project's version (semver) |

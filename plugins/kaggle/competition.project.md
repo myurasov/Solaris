@@ -11,9 +11,9 @@ questions: [{"key": "competition", "ask": "Kaggle competition slug, the path seg
   {"key": "unattended", "ask": "May the master run unattended under your standing grant, deciding and reporting (yes or no)?", "choices": ["yes", "no"], "default": "yes"},
   {"key": "compute", "ask": "Compute: your own hosts, hosts shared by your other projects, cloud GPUs (Brev), or Kaggle's own GPUs only (any mix)?", "default": "Kaggle's own GPUs only"},
   {"key": "data-root", "ask": "Keep the data (__data and __out) on another drive? Give a folder there (empty: inside the project)."},
-  {"key": "ai-budget", "ask": "Daily AI spending limit in USD (empty: none)?"},
+  {"key": "ai-budget", "ask": "Daily AI spending limit in USD, and a limit per provider where you set one (empty: none)?"},
   {"key": "brev-limit", "ask": "Daily cloud-GPU (Brev) limit in USD (empty: none)?"},
-  {"key": "cross-review", "ask": "Set up cross-family reviews now, other vendors' models reviewing the daily plan and each pick (yes, later or no)?", "choices": ["yes", "later", "no"], "default": "yes"},
+  {"key": "cross-review", "ask": "Set up cross-family reviews now, other vendors' models reviewing the daily plan (yes, later or no)?", "choices": ["yes", "later", "no"], "default": "yes"},
   {"key": "timezone", "ask": "Your timezone for owner-facing times and the owner's day, an IANA name such as Europe/London (empty: owner.timezone, else this machine's)?"}]
 ---
 _Rev. 5_
@@ -26,11 +26,12 @@ _Rev. 5_
 
 `kaggle:competition`: one project per Kaggle competition, run by an autonomous agent team - a `master` that plans,
 decides and reviews, `worker` briefs for bounded jobs, and a read-only `reviewer`. The master runs only as an
-autocode agent, an OpenCode 2 session with the `autocode` plugin. `create-project` asks the
-questions above in its first batch, attaches the required plugins, offers the optional ones, copies the overlay
-`project-types/competition/` into the project root, and then runs the Setup Steps below, so the project ends ready
-to compete. The know-how stays in the kaggle plugin: the playbook core (`how-to-kaggle.skill.md`), the kind skills,
-the rule and the tool skills; this file only sets the project up.
+autocode agent, an OpenCode 2 session with the `autocode` plugin; a second autocode agent, the dispatcher, takes
+its routine wakes (the kaggle rule's OD60). `create-project` asks the questions above in its first batch,
+attaches the required plugins, offers the optional ones, copies the overlay `project-types/competition/` into the
+project root, and then runs the Setup Steps below, so the project ends ready to compete. The know-how stays in
+the kaggle plugin: the playbook core (`how-to-kaggle.skill.md`), the kind skills, the rule and the tool skills;
+this file only sets the project up.
 
 ## Structure
 
@@ -44,13 +45,19 @@ The shape of the competition projects this type was drawn from; planning keeps i
   the local-only `__*/` folders, the gated submit's lock files, and the status page with its source
   `reports/status.json`, which carry machines and spend.
 - **Personas:** `master` (the primary) plans, decides, reviews and submits; `worker` runs one bounded job per
-  written brief; `reviewer` attacks every result and kernel before it counts, read-only. All three share
-  `<pack>/instructions.md`; their models and effort follow the kaggle rule. The master runs as an autocode agent
-  (the autocode plugin's rule and Start skill): wakes and their checks are its clock, and no session clock runs.
-  Its agent ID, suggested as `<prefix>:kaggle:<short name>:master` (`<prefix>` is the agent-ID prefix that `uv run
-  --directory <solaris root> -m solaris.tools.config get autocode.id_prefix --dir <project>` prints, `kaggle:<short
-  name>:master` when it prints an empty line; a short name for the competition, such as the project's slug without
-  `kaggle-`), is recorded under "Autocode" in `<pack>/instructions.md` at its first start.
+  written brief and ends it in a run record; `reviewer` attacks each frozen candidate once before it counts,
+  read-only (the kaggle rule's OD61). All three share `<pack>/instructions.md`; their models and effort follow
+  the kaggle rule. The master runs as an autocode agent (the autocode plugin's rule and Start skill): wakes and
+  their checks are its clock, and no session clock runs. Its agent ID, suggested as `<prefix>:kaggle:<short
+  name>:master` (`<prefix>` is the agent-ID prefix that `uv run --directory <solaris root> -m solaris.tools.config
+  get autocode.id_prefix --dir <project>` prints, `kaggle:<short name>:master` when it prints an empty line; a
+  short name for the competition, such as the project's slug without `kaggle-`), is recorded under "Autocode" in
+  `<pack>/instructions.md` at its first start.
+- **The dispatcher:** a second autocode agent in the same folder, on Opus 5.5 at high effort with a short
+  history (the kaggle rule's OD60). It holds the `hourly` wake and the routine, and wakes the master only for an
+  exception. It has no brief in the pack: the `kaggle-dispatcher` skill, the card and its notes file
+  `<pack>/.memory/dispatcher.md` are all it reads. Its ID is the master's with the last part `dispatcher`, kept
+  as `"kaggle.dispatcher"` in `<pack>/.memory/config.json`. The master sets it up at its first session.
 - **Plugins:** `kaggle` (the gateway, the tools, the playbook), `autocode` (the master's wakes, wake checks, idle
   guard, watched jobs and reports to the owner) and `reporting` (renders the status page) are required. The
   compute answer decides which optional ones the project needs: `resource-sharing` for the owner's
@@ -66,13 +73,14 @@ The shape of the competition projects this type was drawn from; planning keeps i
                              the process, Autocode*); spec.md; card.md (the hard-rules card); jobs/ (job
                              definitions); rules, skills, plugins
       .memory/               private: directions, context, config (limits, timezone), schedule, spend ledger,
-                             hosts, the guard's state
+                             hosts, the guard's state, the dispatcher's notes
     source/                  code workspace: experiments, evaluation, submission kernels
     submissions/             README.md*, PLAN.md (the day's slots), <NNN>-<mmdd>-<slug>/ per candidate
     research/                ideas.md*, discussions.md, dated notes; assets/ for the scripts and data behind them
     reports/                 status.json*, status.pdf and html/ (all out of git: machines and spend), other reports
     tools/                   README.md*, one folder per project tool
-    __data/                  data, and the Kaggle stores under __data/kaggle/<competition>/ (local only)
+    __data/                  data, and the Kaggle stores under __data/kaggle/<competition>/, the run records
+                             among them (local only)
     __out/                   run outputs (local only); both are links when the data lives on another drive
   ```
 
@@ -93,7 +101,7 @@ The shape of the competition projects this type was drawn from; planning keeps i
   | `unattended` | `<pack>/instructions.md` (Owner's Standing Grant), `<pack>/spec.md` (Autonomy Grant) |
   | `compute` | the optional plugins, `<pack>/instructions.md`, `README.md`, `reports/status.json` (`resources`) |
   | `data-root` | Step 2: `__data` and `__out` as links to folders on that drive, listed in `<pack>/housekeeping.json` (`linked_roots`); the facts in `<pack>/instructions.md` |
-  | `ai-budget`, `brev-limit` | `<pack>/.memory/config.json` (`ai.daily_budget_usd`, `brev.daily_limit_usd`) |
+  | `ai-budget`, `brev-limit` | `<pack>/.memory/config.json` (`ai.daily_budget_usd`, `ai.provider_budgets_usd`, `brev.daily_limit_usd`) |
   | `cross-review` | `<pack>/instructions.md`, the schedule's daily plan review |
   | `timezone` | `reports/status.json` (`timezone`), `<pack>/.memory/config.json` (`owner.timezone`, the owner's day for the hourly pass) and the `zone` of the schedule's events tied to the owner's day |
 
@@ -101,9 +109,9 @@ The shape of the competition projects this type was drawn from; planning keeps i
   notebook, one-change probes); each later phase has a goal on the board, the owner's goal first, paired with an
   understanding goal, its own plan and a closing conclusion on the status page (the playbook's Phases). The plan is a
   dated list in `reports/status.json` plus the day's slots in `submissions/PLAN.md`. Today's best entry and the
-  research that can close the gap to the goal are planned apart: from the first week one independent challenger
-  runs beside the day's entries, kept in the `research` block of `reports/status.json` (the playbook's Research
-  That Can Close the Gap).
+  research that can close the gap to the goal are planned apart: from the first week at least one independent
+  challenger runs beside the day's entries, and several research lines at once where hardware and budget allow,
+  each kept in the `research` block of `reports/status.json` (the playbook's Research That Can Close the Gap).
 
 ## Setup Steps
 
@@ -253,10 +261,12 @@ steps go on.
      `reports/status.json` (attach `<plugin>` for that compute) and skip its part below. Never call a tool or skill
      of a plugin that is not attached.
    - In `<pack>/.memory/config.json` (keeping the other keys): `"ai.daily_budget_usd"` and `"brev.daily_limit_usd"`,
-     as plain numbers (`50`, not `$50`), when the owner gave them; the hourly pass reads them. A daily cap on the
-     agent in autocode itself is the owner's to set on the autocode server. Leave `daily_budget_usd` out of
-     `reports/status.json` unless the owner names a budget for the whole day: the AI limit shows on the spending
-     chart by itself.
+     as plain numbers (`50`, not `$50`), when the owner gave them; the hourly pass reads them. Limits per provider
+     go into `"ai.provider_budgets_usd"`, an object of provider name to US dollars a day (`{"<provider>": 40}`;
+     the name is the text before the first `/` of a model's ID); each is a limit of the owner, and the hourly
+     `spend` line shows each provider against it. A daily cap on the agent in autocode itself is the owner's to
+     set on the autocode server. Leave `daily_budget_usd` out of `reports/status.json` unless the owner names a
+     budget for the whole day: the AI limit shows on the spending chart by itself.
    - Start the cost ledger, an empty `<pack>/.memory/spend.jsonl`.
    - Per the compute answer, each part only with its plugin attached:
      - own hosts: the `resource-sharing` setup (`<pack>/.memory/hosts.json`, then
@@ -282,19 +292,22 @@ steps go on.
      (the plugin's template `jobs/plan-review.json`, which takes the model from the pool); the master sets
      the jobs at its first session, on the owner's approval. A review runs when the master starts it, on the
      review package the master wrote. Write into `<pack>/instructions.md` what is specific to this project
-     (the reviewers; the daily plan and each pre-submit pick reviewed; where reviews land). This session runs
-     no review: the master's first one shows that the setup works. Models the owner cannot name now make it
-     `later`.
+     (the reviewers; the daily plan reviewed, a pick before it is sent only when the owner asks, as the kaggle
+     rule's OD61 has it; where reviews land). This session runs no review: the master's first one shows that
+     the setup works. Models the owner cannot name now make it `later`.
    - `later`, or any answer but yes or no: an `owner_actions` item in `reports/status.json` (name the reviewing
      models).
    - `no`: nothing more.
 
    The Cross-family review line of `<pack>/instructions.md` keeps the answer as given.
 10. **First status page.** `python3 <tools>/kaggle_status.py` exits 0 with `Rev. 1`; with the reporting plugin
-    attached it renders `reports/status.pdf` and prints the layout check (no half-empty page). A render that cannot
-    find node or Chrome: point the JSON's `render_env` at a shell file that puts them on PATH. Then
-    `git check-ignore reports/status.json reports/status.pdf reports/html/status.html` prints all three paths.
-11. **Wakes, hard-rules card and hourly pass.**
+    attached it renders `reports/status.pdf` and checks the layout. Where a page stays half-empty, the build
+    keeps the layout with the fewest such pages, writes the PDF, exits 0 and ends with one line, `layout warning
+    (the PDF is written, this is not a failed build): ...`, which names what still moved: a layout warning is
+    not a failed build, and no reason to build again in a loop. A render that cannot find node or Chrome: point
+    the JSON's `render_env` at a shell file that puts them on PATH. Then `git check-ignore reports/status.json
+    reports/status.pdf reports/html/status.html` prints all three paths.
+11. **Wakes, the dispatcher, hard-rules card and hourly pass.**
     - Write `<pack>/.memory/schedule.json`, the events the master's wakes are set from: a JSON list, each event
       with a `name`, an `at` (an ISO time with its UTC offset), an `every` in minutes when it repeats, and a `note`
       that says what to do. The autocode plugin's `wakes.py` turns each event into one wake. An event tied to
@@ -332,8 +345,15 @@ steps go on.
       `kaggle_hourly.py <competition> --check` and lets exit 1 through only for a verified quiet pass, so a crashed
       interpreter never reads as a quiet hour. The check does the hourly pass by itself, and a quiet hour costs no
       turn. A woken hour acts on the check's receipt and ends with `python3 <tools>/kaggle_hourly.py <competition>
-      --close`: it prints what the check found and held, rebuilds the status page and marks the hour handled. A
-      wake that is not closed wakes again the next hour.
+      --close`: it prints what the check found and held, builds the status page when it is due (at most every
+      `"kaggle.status_min_hours"` hours, default 6) and marks the hour handled. A wake that is not closed wakes
+      again the next hour.
+    - The dispatcher. The master creates it at its first session, as the `kaggle-dispatcher` skill says (Setting
+      It Up): it starts the dispatcher's session, tests it once, records its ID as `"kaggle.dispatcher"` in
+      `<pack>/.memory/config.json`, hands it the `hourly` wake and the routine, and keeps a cheap `stamp` wake for
+      itself. This session creates no agent: write that task into `<pack>/.memory/context.md` (Step 12); the
+      Dispatcher line under "Autocode" in `<pack>/instructions.md` waits for the master to fill it. If the
+      skill's test fails, the project runs without one and the master keeps the `hourly` wake.
     - On a board of thousands of teams the medal lines' scores move a little in most hours, and by default any
       move of a line that is not below our own place wakes: set `"kaggle.wake_line_move"` in `<pack>/.memory/config.json` to the smallest move, in score
       units, that would change a decision (the `kaggle-checks` skill names the other settings of the check).
@@ -344,8 +364,10 @@ steps go on.
       session sets no wake and starts no session clock: the master sets the wakes when it starts (the autocode
       plugin's `autocode-start.skill.md`, Wakes and the Guard).
     - Write `<pack>/card.md`, the project's hard-rules card, which the master reads again after every compaction
-      (the autocode Start skill's Read step): at most about 4 KB, one line per rule, the rules that must hold on
-      every turn. After a compaction the master reads the card and `<pack>/.memory/context.md` and nothing else,
+      (the autocode Start skill's Read step): at most about 5 KB (the hourly check `pack` flags it over
+      `"kaggle.card_max_bytes"`, default 6000), one line per rule, the rules that must hold on every turn. A rule
+      that needs more than its line points to the section that holds the rest. After a compaction the master
+      reads the card and `<pack>/.memory/context.md` and nothing else, and the dispatcher reads the card too,
       so the card stands alone: it also carries what the kaggle rule and the autocode rule
       (`<pack>/plugins/autocode/autocode.rule.md`) ask of every turn. One line each:
       - the competition, its slots and reset in the owner's time;
@@ -362,9 +384,15 @@ steps go on.
       - the main session never prints agent prompts, model outputs, trajectories or long third-party text
         (workers and counting scripts read them);
       - when unsure, take the option that moves the public board faster, act, then record it;
+      - every granted machine and GPU carries useful, independent work, or has a recorded reason, its next
+        action and the time to look again; a blocker holds only the work that depends on it, the next job is
+        ready before the current one ends, and the smallest real run comes first (the rule's OD58, OD59);
+      - the dispatcher holds the `hourly` wake and the routine and wakes the master only for an exception; it
+        decides no research question, sends no entry, takes no new spending decision and raises no limit; a
+        worker ends its run in a run record and never waits for a reply (the rule's OD60);
       - calls the owner has not reserved are taken and logged, never asked; write to the owner only for a
-        decision that is the owner's and for a new best public score (the rule's OD55); answer the owner first,
-        in about 100 words;
+        decision that is the owner's, a new best public score and a verified result of a research line (the
+        rule's OD55); answer the owner first, in about 100 words, ending with a status list of about 30 words;
       - wakes are the clock; never start `session_clock`;
       - the one wake `guard` (`idle 10m repeat`) with its `guard.py check` stays set; background work is
         OpenCode's own background command, a watched job through `guard.py` or a subagent, never a polling loop
@@ -400,19 +428,25 @@ steps go on.
         "deadline": "<the final submission deadline, YYYY-MM-DD>",
         "target": {"score": "<the score the goal needs on the day-0 board>", "what": "<the goal>"},
         "error": "",
-        "challenger": {"state": "none"}
+        "challenger": {"state": "none"},
+        "lines": []
       }
       ```
 
       `error` stays empty until Phase 0's scores are in: the hourly check `research` then asks for it once a day,
       and the first gap analysis names it. The first challenger is due within the first week
-      (`"kaggle.challenger_by_days"`, default 7), and it brings its other fields with it. `decided` and `freeze`
-      join the block only when there is a decision or a freeze to record. Check the file with `python3 -m
-      json.tool reports/status.json`, then rebuild with `python3 <tools>/kaggle_status.py`.
+      (`"kaggle.challenger_by_days"`, default 7), and it brings its other fields with it. `lines` gets an entry
+      for each research line that runs or waits, the challenger among them, with its last real measurement and
+      its next one with a date (the hourly check `lines` reads it). `decided` and `freeze` join the block only
+      when there is a decision or a freeze to record. The page's top block shows them: a Research table from
+      `research.lines`, a What Runs Where table from the open run records, and a Next entry line from the JSON's
+      optional `next_entry` (`{"what", "when", "expected"}`). Check the file with `python3 -m json.tool
+      reports/status.json`, then build the page with `python3 <tools>/kaggle_status.py`.
     - `<pack>/.memory/context.md`, Session Context: Now, Next actions (the master's first hour: start as an
       autocode agent with the autocode Start skill, which sets the wakes from the schedule, the `hourly` check and
       the guard; read the playbook core and the kind skill; set the review jobs when Step 9 set the review up;
-      build Phase 0's candidates; and whatever earlier steps left there, such as the data download), Open
+      set up the dispatcher by the `kaggle-dispatcher` skill's Setting It Up, with its one test; build Phase 0's
+      candidates; and whatever earlier steps left there, such as the data download), Open
       questions, Decisions.
 13. **Commit.** Commit the setup on `main`, locally, as one imperative line (for example
     `Set up the competition: facts sheet, day-0 survey, first plan`), under the same confirmation as step 2; the status
@@ -439,8 +473,9 @@ Tell the owner, briefly:
   project's primary persona and run as autocode agent `<prefix>:kaggle:<short name>:master`: follow
   `<pack>/plugins/autocode/autocode-start.skill.md`." The master registers, records its agent ID and this prompt
   under "Autocode" in `<pack>/instructions.md`, reads the read-first set, the playbook core and the kind skill,
-  sets the wakes from the schedule (the `hourly` wake with its check) and the guard, and works through
-  `submissions/PLAN.md`; its first hourly check comes within the hour. Stay for its first minutes to answer the
+  sets the wakes from the schedule (the `hourly` wake with its check) and the guard, starts the dispatcher and
+  hands it the `hourly` wake (the `kaggle-dispatcher` skill, Setting It Up), and works through
+  `submissions/PLAN.md`; the first hourly check comes within the hour. Stay for its first minutes to answer the
   permission prompts of the recurring commands (the gateway and the plugin tools, read-only git) and to approve
   the jobs it sets, or allow the commands in OpenCode.
 - **This session stops here:** it starts no competing work of its own.

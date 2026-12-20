@@ -141,8 +141,9 @@ class Hourly(Project):
     def hourly(self, *args):
         return self.tool("kaggle_hourly.py", SLUG, "--gateway", str(self.gateway), *args)
 
-    def autocode(self, agent=None, cost=None, registered=True, code=0, err="", out=None):
-        """Run the pass as an autocode session whose `autocode me --json` answers with this agent and cost."""
+    def autocode(self, agent=None, cost=None, registered=True, code=0, err="", out=None, more=None):
+        """Run the pass as an autocode session whose `autocode me --json` answers with this agent and cost. more:
+        what only the report's own cost object holds beside the agent's sums (today_causes, runs_today)."""
         d = self.tmp / "autocode"
         d.mkdir(exist_ok=True)
         (d / "autocode.py").write_text(FAKE_AUTOCODE)
@@ -152,6 +153,8 @@ class Hourly(Project):
                          "daily_usd": "off", "left_usd": None, **(cost or {})}
         doc = {"registered": registered, "session": "ses_test", **({"agent": agent} if registered else {}),
                "server": {"id": "m", "time": iso(utc()), "timezone": "UTC"}}
+        if more is not None:
+            doc["cost"] = {**agent["cost"], **more}
         (d / "me.json").write_text(json.dumps({"out": json.dumps(doc, indent=2) if out is None else out,
                                                "code": code, "err": err}))
         for env in (self.env, os.environ):
@@ -223,15 +226,30 @@ class PassTests(Hourly):
         self.assertIn(error[:-3].split()[-1], ("for", "details"))
         self.assertTrue(flag.endswith("; 1 score landed: update the records and the plan"), flag)
         self.assertIn("  - kernels: a run ended: check its result, fetch its output, release its lease", out)
-        # the page cannot show the new score yet
-        self.assertIn("  - status: the page was built before the newest score landed (S1: base 0.912): rebuild it "
-                      f"({BUILD} --keep-rev)", out)
+        # the page cannot show the new score yet. It was built ten minutes ago and is built at most every
+        # kaggle.status_min_hours hours: the line says what waits for the next build, and nothing is flagged
+        self.assertRegex(self.line(out, "status"),
+                         r"^status     reports/html/status\.html built 1\d min ago, rev 1; the newest score landed "
+                         r"after it: the next build is due after \d\d:\d\d \(kaggle\.status_min_hours\)$")
+        self.assertNotIn("  - status:", out)
         self.assertIn("stopped:  kernels ended: alice/k1; claims n/a", out)
-        # once it is rebuilt, nothing is new a third time
-        self.status_html.write_text("<html></html>")
+        # nothing is new a third time
         code, out, _ = self.hourly()
         self.assertEqual(code, 0, out)
         self.assertIn("stopped:  kernels ended: none;", out)
+        # a page old enough to be built again is flagged for it
+        old = time.time() - 7 * 3600
+        os.utime(self.status_json, (old - 1, old - 1))
+        os.utime(self.status_html, (old, old))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertIn("  - status: the page was built before the newest score landed (S1: base 0.912): rebuild it "
+                      f"({BUILD} --keep-rev)", out)
+        # once it is rebuilt, the flag is gone
+        self.status_html.write_text("<html></html>")
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "status"), "status     reports/html/status.html built 0 min ago, rev 1")
 
     def test_a_failed_read_is_a_flag_and_keeps_what_the_last_pass_saw(self):
         self.subs([(55, "S1: base", "PENDING", "")])
@@ -369,17 +387,52 @@ class SourceTests(Hourly):
         os.utime(page, (old, old))
         os.utime(status, (old + 2, old + 2))
         self.assertNotIn("FLAG", self.line(self.hourly()[1], "status"))
+        # the JSON changed after a build of ten minutes ago: the page is built at most every 6 hours
+        # (kaggle.status_min_hours), so the line says what waits for the next build and when it is due: no flag
         os.utime(status, None)
         code, out, _ = self.hourly()
-        self.assertEqual(code, 10)
-        self.assertIn(f"  - status: the status JSON changed after the last build: rebuild the page ({BUILD})\n", out)
-        stale = time.time() - 3 * 3600
-        os.utime(status, (stale - 60, stale - 60))
+        self.assertEqual(code, 0, out)
+        due = datetime.fromtimestamp(old + 6 * 3600).astimezone().strftime("%H:%M")
+        self.assertEqual(self.line(out, "status"),
+                         "status     reports/html/status.html built 10 min ago, rev 3; the status JSON changed after "
+                         f"it: the next build is due after {due} (kaggle.status_min_hours)")
+        # the same change behind a page that old is a flag
+        stale = time.time() - 7 * 3600
         os.utime(page, (stale, stale))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10)
+        self.assertEqual(self.line(out, "status"), "status     FLAG reports/html/status.html built 7.0 h ago, rev 3")
+        self.assertIn(f"  - status: the status JSON changed after the last build: rebuild the page ({BUILD})\n", out)
+        # and so is the age alone: older than those hours
+        os.utime(status, (stale - 60, stale - 60))
         out = self.hourly()[1]
         # the age is in the line, so the flag's text stays the same while the page stays old
-        self.assertEqual(self.line(out, "status"), "status     FLAG reports/html/status.html built 3.0 h ago, rev 3")
+        self.assertEqual(self.line(out, "status"), "status     FLAG reports/html/status.html built 7.0 h ago, rev 3")
+        self.assertIn(f"  - status: the page is over 6 hours old: rebuild it ({BUILD} --keep-rev)\n", out)
+        # a page of three hours is young: it was stale when the page was built every two hours
+        young = time.time() - 3 * 3600
+        os.utime(status, (young - 60, young - 60))
+        os.utime(page, (young, young))
+        code, out, _ = self.hourly()
+        self.assertEqual((code, self.line(out, "status")),
+                         (0, "status     reports/html/status.html built 3.0 h ago, rev 3"))
+        # the pack sets the hours; a value that is no positive number is a settings flag, and the default holds
+        config = self.root / "aipack" / ".memory" / "config.json"
+        config.parent.mkdir()
+        config.write_text(json.dumps({"kaggle.status_min_hours": 2, "kaggle.flag_repeat_hours": 0}))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
         self.assertIn(f"  - status: the page is over 2 hours old: rebuild it ({BUILD} --keep-rev)\n", out)
+        for bad in (0, -1, "often", True):
+            config.write_text(json.dumps({"kaggle.status_min_hours": bad, "kaggle.flag_repeat_hours": 0}))
+            code, out, _ = self.hourly()
+            self.assertEqual(code, 10, out)
+            self.assertNotIn("  - status:", out)
+            self.assertIn("  - settings: kaggle.status_min_hours in aipack/.memory/config.json must be a positive "
+                          "number: fix it\n", out)
+        config.unlink()
+        os.utime(status, (stale - 60, stale - 60))
+        os.utime(page, (stale, stale))
         # with the reporting plugin attached the PDF is the page the owner reads
         assets = self.root / "aipack" / "plugins" / "reporting" / "assets"
         assets.mkdir(parents=True)
@@ -1020,6 +1073,154 @@ class AutocodeTests(Hourly):
         self.config({})
         self.assertNotIn("  - spend:", self.hourly()[1])
 
+    def test_the_spend_says_what_started_the_turns(self):
+        causes = [{"cause": "wake", "turns": 31, "steps": 90, "usd": 9.5, "reload_usd": 5.0},
+                  {"cause": "owner", "turns": 12, "steps": 173, "usd": 21.25, "subagents_usd": 13.4},
+                  {"cause": "job", "turns": 1, "usd": 3.0}, {"cause": "compaction", "turns": 2, "usd": 0.94},
+                  {"cause": "message", "turns": 0, "usd": 0.5}, {"cause": "retry", "turns": 3, "usd": 0.25},
+                  # under half a cent, no cause, no amount, no object: left out
+                  {"cause": "warming", "turns": 4, "usd": 0.004}, {"cause": "", "turns": 1, "usd": 1.0},
+                  {"cause": "resume", "turns": 2}, {"cause": "odd", "usd": "a lot"}, "owner", None]
+        self.autocode(cost={"today_usd": 35.44}, more={"today_causes": causes, "runs_today": []})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        # largest first, at most five, the word "turns" once
+        said = ("autocode $35.44 today (no daily budget set; its runs $0.50); by what started the turn: owner $21.25 "
+                "in 12 turns, wake $9.50 in 31, job $3.00 in 1, compaction $0.94 in 2, message $0.50 (+1 more); no "
+                "cost ledger (spend.jsonl)")
+        self.assertEqual(self.line(out, "spend"), "spend      " + said)
+        self.assertEqual(block_of(out)["spend"], said)
+        # one turn, and a cause without turns first
+        for rows, text in (([{"cause": "owner", "turns": 1, "usd": 2}], "owner $2.00 in 1 turn"),
+                           ([{"cause": "run", "usd": 3}, {"cause": "wake", "turns": 2, "usd": 1.5}],
+                            "run $3.00, wake $1.50 in 2 turns")):
+            self.autocode(more={"today_causes": rows})
+            self.assertIn(f"(no daily budget set; its runs $0.50); by what started the turn: {text}; no cost ledger",
+                          self.line(self.hourly()[1], "spend"))
+        # none named, or a report without the field: the line is as it was
+        for more in ({"today_causes": []}, {"today_causes": "none"}, {"runs_today": []}, None):
+            self.autocode(more=more)
+            self.assertEqual(self.line(self.hourly()[1], "spend"), "spend      autocode $2.00 today (no daily budget "
+                                                                   "set; its runs $0.50); no cost ledger (spend.jsonl)")
+        # an autocode that keeps the causes with the agent's cost is read too
+        self.autocode(cost={"today_causes": [{"cause": "owner", "turns": 4, "usd": 2.0}]})
+        self.assertIn("; by what started the turn: owner $2.00 in 4 turns; ", self.line(self.hourly()[1], "spend"))
+
+    def test_each_provider_against_the_owners_limit(self):
+        day = str(self.day)
+        runs = [{"id": "r1", "job": "demo:master:review", "state": "done", "model": "openai/gpt-6.1-sol",
+                 "variant": None, "started": iso(utc(2)), "ended": iso(utc(1)), "today_usd": 7.0, "cost": 7.0,
+                 "run_usd": None},
+                {"id": "r2", "job": "demo:master:build", "state": "running", "model": "anthropic/claude-sonnet-5-5",
+                 "variant": "high", "started": iso(utc(1)), "ended": None, "today_usd": 3.0, "cost": 3.0, "run_usd": 5},
+                # a run autocode recorded no model for, one that cost nothing today, and what is no run
+                {"id": "r3", "job": "demo:master:test", "state": "done", "model": None, "today_usd": 2.0, "cost": 2.0},
+                {"id": "r4", "job": "demo:master:review", "state": "done", "model": "openai/gpt-6.1-sol",
+                 "today_usd": 0, "cost": 4.0}, "odd"]
+        self.autocode(cost={"today_usd": 30.0, "runs_today_usd": 12.0}, more={"runs_today": runs})
+        (self.mem / "spend.jsonl").write_text("".join(json.dumps(x) + "\n" for x in (
+            {"day": day, "category": "review calls", "usd": 4, "what": "an entry's own calls", "provider": "OpenAI"},
+            {"day": day, "category": "cloud GPU", "usd": 3, "what": "a rental"},
+            {"day": day, "category": "tools", "usd": 1.5, "what": "a paid API", "provider": "google"},
+            {"day": str(self.day - timedelta(days=1)), "category": "review calls", "usd": 50, "what": "old",
+             "provider": "openai"})) + "not json\n")
+        self.config({"ai.provider_budgets_usd": {"anthropic": 25, "openai": 10}})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        # the master's own $18 (its $30 less its runs' $12) and r2 under anthropic; r1 and the ledger's line under
+        # openai, in any case; google has no limit; r3 names no provider and counts against none
+        self.assertEqual(self.line(out, "spend"),
+                         "spend      FLAG autocode $30.00 today (no daily budget set; its runs $12.00); ledger today: "
+                         "review calls $4.00, cloud GPU $3.00, tools $1.50 (1 line unreadable); by provider: anthropic "
+                         "$21.00 of $25.00, openai $11.00 of $10.00, google $1.50 (no limit), provider unknown $2.00 "
+                         "(1 job run with no model that names a provider)")
+        flag = ("  - spend: openai spent $11.00 of its $10.00 a day (the owner's limit): stop what bills it or ask "
+                "the owner, naming the amount that frees the work\n")
+        self.assertIn(flag, out)
+        # the limit stays passed while the spend grows: the same flag, held back as unchanged
+        runs[0]["today_usd"] = 9.5
+        self.autocode(cost={"today_usd": 32.5, "runs_today_usd": 14.5}, more={"runs_today": runs})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertIn("(unchanged) autocode $32.50 today", self.line(out, "spend"))
+        self.assertIn("openai $13.50 of $10.00", self.line(out, "spend"))
+        # a second provider reaches its limit exactly: a new flag, each provider named
+        self.config({"ai.provider_budgets_usd": {"anthropic": 21, "openai": 10}})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertIn("  - spend: anthropic spent $21.00 of its $21.00 a day (the owner's limit): stop what bills it "
+                      "or ask the owner, naming the amount that frees the work; openai spent $13.50 of its $10.00 a "
+                      "day (the owner's limit): stop what bills it or ask the owner, naming the amount that frees the "
+                      "work\n", out)
+        # under the limits there is no flag; the pack's daily budget is checked on its own
+        self.config({"ai.provider_budgets_usd": {"anthropic": 50, "openai": 50, "nvidia": 5},
+                     "ai.daily_budget_usd": 100})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.line(out, "spend").endswith(
+            "by provider: anthropic $21.00 of $50.00, openai $13.50 of $50.00, nvidia $0.00 of $5.00, google $1.50 (no "
+            "limit), provider unknown $2.00 (1 job run with no model that names a provider)"), out)
+
+    def test_a_new_check_that_fails_inside_says_so_on_its_line_and_the_pass_goes_on(self):
+        H = self.module("kaggle_hourly")
+        self.autocode()
+        self.config({"ai.provider_budgets_usd": {"anthropic": 25}})
+        (self.root / "aipack" / "card.md").write_text("a card\n")
+        boom = RuntimeError("boom")
+        out = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            for name in ("lines_check", "runs_check", "pack_line", "providers_part"):
+                stack.enter_context(mock.patch.object(H, name, side_effect=boom))
+            stack.enter_context(contextlib.redirect_stdout(out))
+            code = H.main([SLUG, "--gateway", str(self.gateway)])
+        out = out.getvalue()
+        # no flag, no failed pass: each line says that its check failed, and every other line is there
+        self.assertEqual(code, 0, out)
+        for check in ("lines", "runs", "pack"):
+            self.assertEqual(self.line(out, check), f"{check:<10} n/a: the check failed (RuntimeError: boom)")
+        self.assertTrue(self.line(out, "spend").endswith("; by provider: n/a (the count failed: RuntimeError: boom)"),
+                        out)
+        self.assertIn("\nbrowsers   none running\nFLAGS: none: nothing needs a decision\n", out)
+
+    def test_the_providers_part_says_what_it_cannot_count(self):
+        self.config({"ai.provider_budgets_usd": {"anthropic": 25}})
+        # a master whose model names no provider: its spend is under none
+        self.autocode({"model": "claude-opus-5-5"}, cost={"today_usd": 9.0, "runs_today_usd": 0})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.line(out, "spend").endswith(
+            "; by provider: anthropic $0.00 of $25.00, provider unknown $9.00 (the master's model names no provider)"),
+            out)
+        # a report that lists no runs: the whole figure is the master's
+        self.autocode(cost={"today_usd": 30.0, "runs_today_usd": 12.0})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertTrue(self.line(out, "spend").endswith("; by provider: anthropic $30.00 of $25.00"), out)
+        # outside an autocode session, and for a job's run, only the ledger counts, and the line says so
+        (self.mem / "spend.jsonl").write_text(json.dumps({"day": str(self.day), "category": "calls", "usd": 4,
+                                                          "what": "x", "provider": "anthropic"}) + "\n")
+        self.autocode({"description": "run of job demo:master:review"})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.line(out, "spend").endswith(
+            "ledger today: calls $4.00; by provider: anthropic $4.00 of $25.00 (autocode n/a)"), out)
+        for env in (self.env, os.environ):
+            del env["AUTOCODE_SESSION"]
+        self.assertTrue(self.line(self.hourly()[1], "spend").endswith(
+            "; by provider: anthropic $4.00 of $25.00 (autocode n/a)"))
+        # a setting that is no object of positive numbers is a flag, and nothing is counted; an empty one sets none
+        for bad in (25, ["anthropic"], {"anthropic": "a lot"}, {"anthropic": 0}, {"": 5}, {"anthropic": True}):
+            self.config({"ai.provider_budgets_usd": bad, "kaggle.flag_repeat_hours": 0})
+            code, out, _ = self.hourly()
+            self.assertEqual(code, 10, bad)
+            self.assertNotIn("by provider", self.line(out, "spend"))
+            self.assertIn("  - spend: ai.provider_budgets_usd in aipack/.memory/config.json must be an object of "
+                          "provider names, each with a positive number of US dollars a day: fix it\n", out)
+        self.config({"ai.provider_budgets_usd": {}})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("by provider", self.line(out, "spend"))
+
 
 class ReuseTests(Hourly):
     def presubmit(self, *args):
@@ -1226,8 +1427,12 @@ class ResearchTests(Hourly):
               "state": "running", "started": self.day(-1), "milestone": "recall on the fold",
               "milestone_by": self.day(3), "latest_start": self.day(9), "evidence": "runs/challenger/state.json",
               **(challenger or {})}
+        # the challenger is listed as a research line, with its next real measurement: nothing for the lines check
+        lines = [{"name": ch["name"], "state": "running", "who": "master", "started": self.day(-1),
+                  "next": {"what": "recall on the fold", "by": self.day(3)}}]
         return {"deadline": self.day(30), "target": {"score": "0.445", "what": "gold on the public board"},
-                "error": "answers missing from the candidate list: 31% of the rows", "challenger": ch, **more}
+                "error": "answers missing from the candidate list: 31% of the rows", "challenger": ch,
+                "lines": lines, **more}
 
     def state(self):
         return json.loads(self.store("hourly", "last.json").read_text())
@@ -1294,7 +1499,7 @@ class ResearchTests(Hourly):
         self.assertEqual(code, 0, out)
         self.assertNotIn("own-line", out)
         line = (f"retriever running: evidence 3.0 h old; recall on the fold by {self.day(3)}; newest own-work gain: "
-                "entry 201, 10.0 days ago; needs +0.034 to 0.445; the last 2 steps gained +0.01")
+                "entry 201, 10.0 days ago; needs +0.034 to 0.445; the best of the last 2 steps gained +0.006")
         self.assertEqual(self.line(out, "research"), "research   " + line)
         block = block_of(out)
         self.assertEqual(list(block), ["pick", "score", "rank", "outlook", "progress", "tracks", "research",
@@ -1318,8 +1523,8 @@ class ResearchTests(Hourly):
         code, out, _ = self.hourly()
         self.assertEqual(code, 10, out)
         why = 'no evidence file ("runs/challenger/state.json" is not found)'
-        tail = ("; newest own-work gain: entry 201, 10.0 days ago; needs +0.034 to 0.445; the last 2 steps gained "
-                "+0.01")
+        tail = ("; newest own-work gain: entry 201, 10.0 days ago; needs +0.034 to 0.445; the best of the last 2 "
+                "steps gained +0.006")
         self.assertEqual(self.line(out, "research"),
                          f"research   FLAG {why}; stalled 0.0 days, told 1 time{tail}")
         self.assertIn(f"  - research: {why}; stalled 0.0 days, told 1 time: {CLEARS}\n", out)
@@ -1755,6 +1960,73 @@ class TreeTests(TreeHourly):
         code, out, _ = self.hourly()
         self.assertEqual((code, self.line(out, "peers")), (0, "peers      guest: no guard check recorded"))
 
+    def test_a_peer_silent_for_over_a_day_is_closed_or_parked(self):
+        P = self.module("kaggle_presubmit")
+        mem = self.peer("guest")
+        self.write(self.mem / "resource-sharing.json", {"share_with": ["guest"]})
+        self.write(self.mem / "config.json", {"kaggle.flag_repeat_hours": 0})
+        # silent for 23 hours: it looks stopped, and the owner is told
+        checked, logged = self.guard(mem, 23 * 60), self.log(mem, 23 * 60 + 30)
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertIn(f"  - peers: guest's master looks stopped: its guard last checked {P.local(checked)} and its log "
+                      f"was last written {P.local(logged)}, over 90 minutes ago: tell the owner", out)
+        # over 24 hours: closed or parked, said with its length and never flagged (the owner was told while it was
+        # shorter)
+        checked, logged = self.guard(mem, 36 * 60), self.log(mem, 37 * 60)
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "peers"),
+                         f"peers      guest: guard checked {P.local(checked)}, log written {P.local(logged)}; silent "
+                         "for 1.5 days: closed or parked")
+        self.assertNotIn("looks stopped", out)
+        # the newest of the three counts: a log line of an hour ago makes it a working peer again
+        logged = self.log(mem, 60)
+        code, out, _ = self.hourly()
+        self.assertEqual((code, self.line(out, "peers")),
+                         (0, f"peers      guest: guard checked {P.local(checked)}, log written {P.local(logged)}"))
+        # a classifier stop is told all the same, also for a peer that is closed or parked
+        self.log(mem, 37 * 60)
+        now = real_now()
+        self.last_at(now - timedelta(minutes=10))
+        self.write(mem / "alerts.jsonl", json.dumps({"ts": iso(now - timedelta(minutes=5)), "kind": "classifier-stop",
+                                                     "session": "g1", "detail": "refused"}) + "\n")
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertIn("silent for 1.5 days: closed or parked; 1 classifier stop since ", self.line(out, "peers"))
+        self.assertIn("  - peers: guest's master looks stopped: a safety-classifier stop ", out)
+
+    def test_a_peer_whose_competition_ended_is_said_and_never_flagged(self):
+        P = self.module("kaggle_presubmit")
+        mem = self.peer("guest")
+        root = mem.parents[1]
+        self.write(self.mem / "resource-sharing.json", {"share_with": ["guest"]})
+        self.write(self.mem / "config.json", {"kaggle.flag_repeat_hours": 0})
+        checked, logged = self.guard(mem, 180), self.log(mem, 170)
+        stopped = f"  - peers: guest's master looks stopped: its guard last checked {P.local(checked)} and its log "
+        day = datetime.now().astimezone().date()
+        # the deadline of its status JSON's research block has passed: the day before today, or a time an hour ago
+        for deadline in (str(day - timedelta(days=1)), iso(real_now() - timedelta(hours=1))):
+            self.write(root / "reports" / "status.json", {"rev": 1, "research": {"deadline": deadline}})
+            code, out, _ = self.hourly()
+            self.assertEqual((code, self.line(out, "peers")),
+                             (0, f"peers      guest: its competition ended {deadline}"), deadline)
+        # a deadline that holds through today, one ahead, one that is no date, no research block, no status JSON: the
+        # silence is judged as ever
+        for doc in ({"research": {"deadline": str(day)}}, {"research": {"deadline": str(day + timedelta(days=9))}},
+                    {"research": {"deadline": "soon"}}, {"research": "none"}, {"rev": 1}, "not json"):
+            self.write(root / "reports" / "status.json", doc)
+            code, out, _ = self.hourly()
+            self.assertEqual(code, 10, doc)
+            self.assertIn(stopped, out, doc)
+        (root / "reports" / "status.json").unlink()
+        self.assertIn(stopped, self.hourly()[1])
+        # a peer paused on purpose says so first
+        self.write(root / "reports" / "status.json", {"research": {"deadline": str(day - timedelta(days=1))}})
+        self.write(mem / "handover-2026-10-17-1200.md", "# Handover\nnext steps\n", hours_ago=1)
+        code, out, _ = self.hourly()
+        self.assertEqual((code, self.line(out, "peers")), (0, "peers      guest: paused (handover-2026-10-17-1200.md)"))
+
     def test_the_slug_scan_skips_archived_projects(self):
         # an archived project of the same slug sorts first and stopped long ago; the live one idles
         archived = self.sol / "projects" / "my" / "_archive" / "guest" / "aipack"
@@ -1922,6 +2194,10 @@ class CheckTests(Checked):
         self.next_hour()
         self.subs([(55, "S1: base", "COMPLETE", "0.912")])
         self.account([("alice/k1", "COMPLETE", 1)])
+        # the page is old enough to be built again (kaggle.status_min_hours)
+        stale = time.time() - 7 * 3600
+        os.utime(self.status_json, (stale - 60, stale - 60))
+        os.utime(self.status_html, (stale, stale))
         code, out, err = self.check()
         self.assertEqual((code, err), (0, ""), out)
         slot = self.slot()
@@ -1934,8 +2210,8 @@ class CheckTests(Checked):
         self.assertEqual(rows[3], NEXT)
         # the page cannot show the new score yet: the close this wake asks for rebuilds it, so that flag is held
         self.assertEqual(rows[4], "since the last turn (held, not woken for):")
-        self.assertRegex(rows[5], r"^- this pass: status: reports/html/status\.html built 1\d min ago, rev 1: --close "
-                                  r"rebuilds the page$")
+        self.assertEqual(rows[5], "- this pass: status: reports/html/status.html built 7.0 h ago, rev 1: --close "
+                                  "rebuilds the page")
         self.assertEqual(len(rows), 6)
         doc = self.receipt()
         self.assertEqual((doc["status"], doc["code"], doc["flags"], len(doc["reasons"]), doc["again"]),
@@ -2384,9 +2660,21 @@ class GuardTests(Checked):
         self.assertEqual(code, 1, out)
         self.assertTrue(out.startswith(f"quiet: {SLUG} {self.slot()}: this slot's pass was closed "), out)
 
+    def cut_short(self, text, at=60000):
+        """text cut off part way, as a copy that stopped leaves it: the first cut from `at` characters on that does
+        not compile. A cut can fall where what is left still compiles (at the end of a statement), and such a file
+        runs nothing and exits 0: that is not the case this test is about."""
+        while at < len(text):
+            try:
+                compile(text[:at], "cut", "exec")
+            except SyntaxError:
+                return text[:at]
+            at += 1
+        self.fail("no cut of the tool file fails to compile")
+
     def test_a_tool_file_that_does_not_compile_wakes(self):
         whole = self.tool_file.read_text()
-        for broken in (whole[:60000], "<<<<<<< HEAD\n" + whole):
+        for broken in (self.cut_short(whole), "<<<<<<< HEAD\n" + whole):
             self.tool_file.write_text(broken)
             # Python's own exit for it is 1 with nothing on standard output: a quiet pass, by the exit code alone
             code, out, err = self.tool("kaggle_hourly.py", SLUG, "--check")
@@ -3014,14 +3302,14 @@ class CloseTests(Checked):
         P = self.module("kaggle_presubmit")
         self.assertEqual(self.check()[0], 1)
         self.next_hour()
-        # the page is three hours old and nothing else is: held, since the close rebuilds it
-        stale = time.time() - 3 * 3600
+        # the page is seven hours old and nothing else is: held, since the close rebuilds it
+        stale = time.time() - 7 * 3600
         os.utime(self.status_json, (stale - 60, stale - 60))
         os.utime(self.status_html, (stale, stale))
         code, out, _ = self.check()
         self.assertEqual(code, 1, out)
         doc = self.receipt()
-        self.assertEqual(doc["held"], ["status: reports/html/status.html built 3.0 h ago, rev 1: --close rebuilds the "
+        self.assertEqual(doc["held"], ["status: reports/html/status.html built 7.0 h ago, rev 1: --close rebuilds the "
                                        "page"])
         before = {k: v for k, v in self.outside_state().items() if not k.startswith("reports/")}
         calls = len(self.calls())
@@ -3038,7 +3326,7 @@ class CloseTests(Checked):
         # a turn that another wake started closes the hour: the news no wake printed is printed here, in full
         self.assertEqual(rows[3:5], ["closed with it, in full (reasons, then held news):",
                                      f"- {P.local(doc['at'], '%b %d %H:%M')}, held: status: reports/html/status.html "
-                                     "built 3.0 h ago, rev 1: --close rebuilds the page"])
+                                     "built 7.0 h ago, rev 1: --close rebuilds the page"])
         # the block is the pass's, and says so
         self.assertEqual(rows[5], f"STATUS as of {P.local(doc['at'])} (for the hour's log)")
         self.assertEqual(block_of(out), doc["block"])
@@ -3061,6 +3349,9 @@ class CloseTests(Checked):
         self.assertEqual(len(self.calls()), calls)
         code, out, _ = self.close()
         self.assertEqual(code, 0, out)
+        # the page was built a moment ago: a second close leaves it
+        self.assertRegex(out.splitlines()[1], r"^page:     status page: built 0\.0 h ago, next build after \d\d:\d\d "
+                                              r"\(kaggle\.status_min_hours 6; --rebuild builds it now\)$")
         self.assertRegex(out.splitlines()[2], r" \(quiet, the pass of .+\) was closed ")
         self.assertNotIn("closed with it", out)
         # the next hour's pass has nothing held
@@ -3073,26 +3364,89 @@ class CloseTests(Checked):
         self.config({"kaggle.wake_on": ["status"]})
         self.assertEqual(self.check()[0], 1)
         self.next_hour()
-        stale = time.time() - 3 * 3600
+        stale = time.time() - 7 * 3600
         os.utime(self.status_json, (stale - 60, stale - 60))
         os.utime(self.status_html, (stale, stale))
         code, out, _ = self.check()
         self.assertEqual(code, 0, out)
-        self.assertIn(f"- status: the page is over 2 hours old: rebuild it ({BUILD} --keep-rev)\n", out)
+        self.assertIn(f"- status: the page is over 6 hours old: rebuild it ({BUILD} --keep-rev)\n", out)
+
+    def test_the_close_builds_the_page_at_most_every_status_min_hours(self):
+        self.assertEqual(self.check()[0], 1)
+        log = self.store("hourly", "status-build.log")
+
+        def age(hours, changed=False):
+            # the page built this long ago; changed: the status JSON was edited after that build
+            t = time.time() - hours * 3600
+            os.utime(self.status_html, (t, t))
+            os.utime(self.status_json, None if changed else (t - 60, t - 60))
+            return t
+
+        # the status JSON changed after a build of two hours ago: the check holds nothing for it and flags nothing
+        built = age(2, changed=True)
+        self.next_hour()
+        code, out, _ = self.check()
+        self.assertEqual(code, 1, out)
+        doc = self.receipt()
+        self.assertEqual((doc["held"], [c["flag"] for c in doc["checks"] if c["check"] == "status"]), ([], [None]))
+        due = datetime.fromtimestamp(built + 6 * 3600).astimezone().strftime("%H:%M")
+        self.assertIn({"check": "status", "flag": None,
+                       "line": "reports/html/status.html built 2.0 h ago, rev 1; the status JSON changed after it: the "
+                               f"next build is due after {due} (kaggle.status_min_hours)"}, doc["checks"])
+        # and the close leaves the page as it is: no build ran, the receipt is closed all the same
+        code, out, err = self.close()
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(out.splitlines()[1], f"page:     status page: built 2.0 h ago, next build after {due} "
+                                              "(kaggle.status_min_hours 6; --rebuild builds it now)")
+        self.assertFalse(log.exists())
+        self.assertAlmostEqual(self.status_html.stat().st_mtime, built, delta=1)
+        self.assertTrue(self.receipt()["handled"])
+        # --rebuild builds it now, whatever its age
+        code, out, _ = self.close("--rebuild")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out.splitlines()[1], r"^page:     rebuilt offline in \d+ s \(the build's output: ")
+        self.assertLess(time.time() - self.status_html.stat().st_mtime, 60)
+        self.assertEqual(log.read_text().splitlines()[1], "exit 0")
+        # the pack sets the hours: with one hour between builds, the page of two hours ago is built at the close
+        self.config({"kaggle.status_min_hours": 1})
+        age(2)
+        log.unlink()
+        code, out, _ = self.close()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out.splitlines()[1], r"^page:     rebuilt offline in ")
+        self.assertTrue(log.exists())
+        # a setting that is no positive number: the default of 6 hours holds
+        self.config({"kaggle.status_min_hours": "never"})
+        age(2)
+        self.assertIn("\npage:     status page: built 2.0 h ago, next build after ", self.close()[1])
+        age(6.1)
+        self.assertIn("\npage:     rebuilt offline in ", self.close()[1])
+        # a page that does not exist is built, and --rebuild goes with --close only
+        self.status_html.unlink()
+        self.assertIn("\npage:     rebuilt offline in ", self.close()[1])
+        self.assertTrue(self.status_html.is_file())
+        for args in (["--rebuild"], ["--rebuild", "--json"]):
+            code, _out, err = self.hourly(*args)
+            self.assertEqual(code, 2, err)
+            self.assertIn("--rebuild goes with --close", err)
+        # under --check a wrong call wakes, as ever
+        code, out, _ = self.check("--rebuild")
+        self.assertEqual(code, 0, out)
+        self.assertIn("wake: kaggle_hourly.py --check was called wrongly", out)
 
     def test_a_page_that_needs_only_the_rebuild_is_held_and_the_close_cures_it(self):
         # S1 scored before the first pass: its score landed at its submission time, 2026-10-01 01:00 UTC
         self.subs([(55, "S1: base", "COMPLETE", "0.912")])
         self.assertEqual(self.check()[0], 1)
         self.next_hour()
-        # the status JSON was edited after the last build, and nothing else is new
-        built = time.time() - 600
+        # the status JSON was edited after the last build, seven hours ago, and nothing else is new
+        built = time.time() - 7 * 3600
         os.utime(self.status_html, (built, built))
         os.utime(self.status_json, None)
         code, out, _ = self.check()
         self.assertEqual(code, 1, out)
         doc = self.receipt()
-        self.assertEqual(doc["held"], ["status: reports/html/status.html built 10 min ago, rev 1: --close rebuilds "
+        self.assertEqual(doc["held"], ["status: reports/html/status.html built 7.0 h ago, rev 1: --close rebuilds "
                                        "the page"])
         self.assertIn(f"the status JSON changed after the last build: rebuild the page ({BUILD})",
                       [c["flag"] for c in doc["checks"]])
@@ -3126,7 +3480,7 @@ class CloseTests(Checked):
         self.subs([(55, "S1: base", "COMPLETE", "0.912")])
         self.assertEqual(self.check()[0], 1)
         self.next_hour()
-        built = time.time() - 600
+        built = time.time() - 7 * 3600
         os.utime(self.status_html, (built, built))
         os.utime(self.status_json, None)
         code, out, _ = self.check()
@@ -3151,7 +3505,7 @@ class CloseTests(Checked):
         self.next_hour()
         # git no longer ignores the page, and the status JSON changed after the last build: no rebuild cures the first
         gitignore.write_text("")
-        built = time.time() - 600
+        built = time.time() - 7 * 3600
         os.utime(self.status_html, (built, built))
         os.utime(self.status_json, None)
         code, out, _ = self.check()
@@ -3171,7 +3525,8 @@ class CloseTests(Checked):
                      "wake_on": frozenset(wake_on)}
             return H.check_reasons([*fine, ("status", "the page", flag)], set(), extra)
 
-        cured = [f"the page is over 2 hours old: rebuild it ({BUILD} --keep-rev)",
+        cured = [f"the page is over 6 hours old: rebuild it ({BUILD} --keep-rev)",
+                 f"the page is over 2.5 hours old: rebuild it ({BUILD} --keep-rev)",
                  f"the status JSON changed after the last build: rebuild the page ({BUILD})",
                  f"the page was built before the newest score landed (S1: base (v2); x 0.912): rebuild it ({BUILD} "
                  "--keep-rev)",
@@ -3210,6 +3565,9 @@ class CloseTests(Checked):
         self.assertNotIn("STATUS", out)
         self.assertEqual(self.check()[0], 1)
         self.status_json.write_text("{not json")
+        # the page is due for a build (kaggle.status_min_hours), and the build fails on that JSON
+        stale = time.time() - 7 * 3600
+        os.utime(self.status_html, (stale, stale))
         code, out, _ = self.close()
         self.assertEqual(code, 1, out)
         self.assertRegex(out.splitlines()[1], rf"^page:     rebuild FAILED \(exit 2, \d+ s\): .+: its output is in "
@@ -3219,6 +3577,13 @@ class CloseTests(Checked):
         self.assertTrue(self.receipt()["handled"])
         self.assertIn("\nclosed with it: nothing woke and nothing was held\nSTATUS as of ", out)
         self.assertRegex(out, r"\nSTATUS as of .+ \(for the hour's log\)\npick: ")
+        # a page too young to be built again is left, so no build fails and the close is done; a forced build fails
+        # as the due one did
+        os.utime(self.status_html, None)
+        code, out, _ = self.close()
+        self.assertEqual(code, 0, out)
+        self.assertIn("\npage:     status page: built 0.0 h ago, next build after ", out)
+        self.assertEqual(self.close("--rebuild")[0], 1)
         # a task folder's pass, without a status JSON: nothing to rebuild
         self.status_json.unlink()
         code, out, _ = self.close()
@@ -3241,8 +3606,12 @@ class CloseTests(Checked):
 class ResearchWake(Checked):
     def test_a_research_stall_wakes_once_a_day_and_the_close_prints_its_row(self):
         # a block that names no error, in a project past its first week: a stall
-        start = str(datetime.now().astimezone().date() - timedelta(days=10))
-        self.team(start=start, research={"target": {"score": "0.95"}, "challenger": {"state": "none"}})
+        today = datetime.now().astimezone().date()
+        start = str(today - timedelta(days=10))
+        # (its research line is listed in order: the lines check has nothing to say)
+        self.team(start=start, research={"target": {"score": "0.95"}, "challenger": {"state": "none"}, "lines": [
+            {"name": "retriever", "state": "running", "started": str(today - timedelta(days=1)),
+             "next": {"what": "recall on the fold", "by": str(today + timedelta(days=2))}}]})
         said = "name the largest measured error the current best cannot fix; stalled 0.0 days, told 1 time"
         code, out, _ = self.check()
         self.assertEqual(code, 0, out)
@@ -3453,6 +3822,23 @@ class HelperTests(unittest.TestCase):
         # another vendor's model never gains the Claude prefix
         self.assertFalse(self.H.model_ok("openai/gpt-6.1-sol", ("claude-*",), "Opus 5.5"))
         self.assertTrue(self.H.model_ok("openai/gpt-6.1-sol", ("gpt-6.1-*",)))
+
+    def test_a_dot_and_a_dash_are_one_spelling_of_a_model(self):
+        ok, allowed = self.H.model_ok, self.H.ALLOWED_MODELS
+        # a route that writes the version with a dot names the model the list has with a dash
+        for model in ("nvor/anthropic/claude-opus-5.5", "claude-opus-5.5", "claude-sonnet-5.5[1m]",
+                      "hub/anthropic/claude-haiku-4.5-20251001"):
+            self.assertTrue(ok(model, allowed), model)
+        self.assertTrue(ok("nvor/anthropic/claude-opus-5.5", ("claude-opus-5-5",)))
+        self.assertIn("claude-opus-5-5", self.H.model_names("nvor/anthropic/claude-opus-5.5"))
+        # and a pattern with a dot matches an ID with a dash, a pattern with a star too
+        self.assertTrue(ok("anthropic/claude-opus-5-5", ("claude-opus-5.5",)))
+        self.assertTrue(ok("claude-agent/fable-5-2", ("fable-5.*",)))
+        self.assertTrue(ok("openai/gpt-6-1-sol", ("gpt-6.1-*",)))
+        # another version, or another family, is still another model
+        for model in ("nvor/anthropic/claude-opus-5.4", "nvor/anthropic/claude-fable-5.5", "claude-opus-55"):
+            self.assertFalse(ok(model, allowed), model)
+        self.assertFalse(ok("anthropic/claude-opus-5-4", ("claude-opus-5.5",)))
 
     def test_jump_arguments(self):
         self.assertEqual(self.H.jump_arg("2%"), ("%", 2.0))
@@ -3725,7 +4111,7 @@ class ResearchCheckTests(unittest.TestCase):
             self.assertEqual((r["flag"], r["stalled"], r["reason"]), (None, False, None), d)
             self.assertEqual(r["line"], "retriever running: evidence 2.0 h old; the fold's score after the long run "
                                         f"by {self.day(8)}; newest own-work gain: entry 201, {10.5 + d:.1f} days "
-                                        "ago; needs +0.04 to 0.445; the last 1 step gained +0.004")
+                                        "ago; needs +0.04 to 0.445; the last step gained +0.004")
             self.assertEqual(sorted(self.last["research"]), ["challenger_at", "evidence_at", "milestone_by"])
             # the own-line check would have flagged the drought
             self.assertIsNotNone(self.H.own_line(self.P, st, {}, now, 3.0)["flag"])
@@ -4042,16 +4428,23 @@ class ResearchCheckTests(unittest.TestCase):
         def st(score="0.445", rows=lineage):
             return {"research": {"target": {"score": score, "what": "gold on the public board"}}, "lineage": rows}
 
-        # the newest five entries; a gain that is no number adds nothing
-        self.assertEqual(gap(self.P, st()), "needs +0.034 to 0.445; the last 5 steps gained +0.011")
+        # the newest five entries: the best single gain among them, never their sum (each was measured against its
+        # own reference); a gain that is no number is passed over
+        self.assertEqual(gap(self.P, st()), "needs +0.034 to 0.445; the best of the last 5 steps gained +0.006")
         self.assertEqual(gap(self.P, st(0.445, lineage[-2:])),
-                         "needs +0.034 to 0.445; the last 2 steps gained +0.006")
-        self.assertEqual(gap(self.P, st(rows=lineage[-1:])), "needs +0.034 to 0.445; the last 1 step gained +0.006")
+                         "needs +0.034 to 0.445; the best of the last 2 steps gained +0.006")
+        self.assertEqual(gap(self.P, st(rows=lineage[-1:])), "needs +0.034 to 0.445; the last step gained +0.006")
         self.assertEqual(gap(self.P, st(rows=[{"entry": "009", "score": 0.405, "gain": "level"}])),
                          "needs +0.04 to 0.445")
-        # a metric where lower is better
+        # a metric where lower is better: the best gain is the one furthest down, a step that went up is not it
         self.assertEqual(gap(self.P, st("0.10", [{"score": "0.12", "gain": "-0.01 vs 3"}])),
-                         "needs -0.02 to 0.10; the last 1 step gained -0.01")
+                         "needs -0.02 to 0.10; the last step gained -0.01")
+        down = [{"score": "0.16", "gain": "-0.02"}, {"score": "0.13", "gain": "-0.03 vs 1"},
+                {"score": "0.135", "gain": "+0.005 (worse)"}, {"score": "0.12", "gain": "-0.015"}]
+        self.assertEqual(gap(self.P, st("0.10", down)),
+                         "needs -0.02 to 0.10; the best of the last 4 steps gained -0.03")
+        self.assertEqual(gap(self.P, st("0.10", down[2:])),
+                         "needs -0.02 to 0.10; the best of the last 2 steps gained -0.015")
         # no gap without both numbers
         for doc in (st("gold"), st(None), st(True), st(rows=[]), st(rows=[{"entry": "1", "score": "n/a"}]),
                     {"lineage": lineage}, {"research": {"target": "0.445"}, "lineage": lineage}, None):
@@ -4064,10 +4457,11 @@ class ResearchCheckTests(unittest.TestCase):
         rows = [dict(lineage[1], origin="own", date=self.day(-2)), *lineage[2:]]
         self.assertEqual(self.said({**self.block(), "lineage": rows}), (
             None, f"retriever running: evidence 60 min old; recall on the fold by {self.day(2)}; newest own-work "
-                  "gain: entry 005, 2.5 days ago; needs +0.034 to 0.445; the last 5 steps gained +0.011"))
+                  "gain: entry 005, 2.5 days ago; needs +0.034 to 0.445; the best of the last 5 steps gained "
+                  "+0.006"))
         self.assertEqual(self.said({**self.block(error=""), "lineage": lineage[-1:]})[1], (
             "name the largest measured error the current best cannot fix; stalled 0.0 days, told 1 time; no own-work "
-            "gain in the lineage, seen for 0.0 days; needs +0.034 to 0.445; the last 1 step gained +0.006"))
+            "gain in the lineage, seen for 0.0 days; needs +0.034 to 0.445; the last step gained +0.006"))
 
     def test_the_evidence_is_a_file_or_a_folder_inside_the_project(self):
         when, now = self.H.evidence_time, self.noon
@@ -4135,6 +4529,821 @@ class ResearchCheckTests(unittest.TestCase):
                                   evidence=lambda path: seen.append(path) or at(4))
         self.assertEqual((seen, r["line"]), (["anywhere/x"], "retriever running: evidence 4.0 h old; recall on the "
                                                              f"fold by {self.day(2)}"))
+
+
+class PackTests(Hourly):
+    """The pack line: the sizes of the three files every session loads, each against its pack setting."""
+
+    def setUp(self):
+        super().setUp()
+        self.pack = self.root / "aipack"
+        self.mem = self.pack / ".memory"
+        self.mem.mkdir()
+
+    def write(self, card=None, context=None, instructions=None):
+        # card and instructions: their size in bytes; context: its number of lines
+        for path, text in ((self.pack / "card.md", None if card is None else "x" * card),
+                           (self.mem / "context.md", None if context is None else "a line\n" * context),
+                           (self.pack / "instructions.md", None if instructions is None else "y" * instructions)):
+            if text is not None:
+                path.write_text(text)
+
+    def test_no_line_without_the_files_and_a_part_for_each_one_there(self):
+        self.assertNotIn("\npack ", self.hourly()[1])
+        self.write(card=1234)
+        code, out, _ = self.hourly()
+        self.assertEqual((code, self.line(out, "pack")), (0, "pack       card 1.2 KB"))
+        self.write(context=3, instructions=61499)
+        # a last line without its line end counts too
+        (self.mem / "context.md").write_text("one\ntwo\nthree\nfour")
+        code, out, _ = self.hourly()
+        self.assertEqual((code, self.line(out, "pack")),
+                         (0, "pack       card 1.2 KB, context.md 4 lines, instructions.md 61 KB"))
+        # the line stands after the other lines of the pack
+        checks = [x.split()[0] for x in out[:out.index("\nFLAGS")].splitlines()[2:]]
+        self.assertEqual(checks[-4:], ["agents", "spend", "pack", "browsers"])
+        (self.pack / "card.md").unlink()
+        (self.pack / "instructions.md").write_text("")
+        (self.mem / "context.md").write_text("one\n")
+        self.assertEqual(self.line(self.hourly()[1], "pack"), "pack       context.md 1 line, instructions.md 0 KB")
+        # --json has the check with the others
+        doc = json.loads(self.hourly("--json")[1])
+        self.assertIn({"check": "pack", "line": "context.md 1 line, instructions.md 0 KB", "flag": None},
+                      doc["checks"])
+
+    def test_a_file_over_its_setting_is_a_flag_that_names_the_limit_not_the_size(self):
+        # at its limit a file is not over it
+        self.write(card=6000, context=200, instructions=80000)
+        code, out, _ = self.hourly()
+        self.assertEqual((code, self.line(out, "pack")),
+                         (0, "pack       card 6.0 KB, context.md 200 lines, instructions.md 80 KB"))
+        self.write(card=6400, context=201, instructions=81000)
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertEqual(self.line(out, "pack"),
+                         "pack       FLAG card 6.4 KB, context.md 201 lines, instructions.md 81 KB")
+        flag = ("  - pack: the card is over 6 KB: keep one line per rule and point to the section that holds the "
+                "rest; context.md is over 200 lines: it holds the state, not the history; instructions.md is over 80 "
+                "KB: move dated lessons into topic files opened on demand and remove superseded rules\n")
+        self.assertIn(flag, out)
+        # the files grow: the sizes are on the line and the flag's text is the same, so it is held back as unchanged
+        self.write(card=7500, context=260, instructions=99000)
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "pack"),
+                         "pack       (unchanged) card 7.5 KB, context.md 260 lines, instructions.md 99 KB")
+        self.assertIn("\nunchanged: 1 flag (pack)\n", out)
+        # one file back under its limit: another flag, in full
+        self.write(context=150)
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertIn("  - pack: the card is over 6 KB: keep one line per rule and point to the section that holds "
+                      "the rest; instructions.md is over 80 KB: move dated lessons into topic files opened on demand "
+                      "and remove superseded rules\n", out)
+
+    def test_the_pack_sets_the_limits(self):
+        self.write(card=6400, context=201, instructions=81000)
+        config = self.mem / "config.json"
+        config.write_text(json.dumps({"kaggle.card_max_bytes": 8000, "kaggle.context_max_lines": 300,
+                                      "kaggle.instructions_max_kb": 100}))
+        code, out, _ = self.hourly()
+        self.assertEqual((code, self.line(out, "pack")),
+                         (0, "pack       card 6.4 KB, context.md 201 lines, instructions.md 81 KB"))
+        # <pack>/defaults.json sets them where the private config does not
+        config.unlink()
+        (self.pack / "defaults.json").write_text(json.dumps({"kaggle.card_max_bytes": 2500,
+                                                             "kaggle.context_max_lines": 300,
+                                                             "kaggle.instructions_max_kb": 100}))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertIn("  - pack: the card is over 2.5 KB: keep one line per rule and point to the section that holds "
+                      "the rest\n", out)
+        # a value of the wrong type is a settings flag, and the default holds
+        (self.pack / "defaults.json").unlink()
+        config.write_text(json.dumps({"kaggle.card_max_bytes": "small", "kaggle.context_max_lines": 0,
+                                      "kaggle.instructions_max_kb": [80], "kaggle.flag_repeat_hours": 0}))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertEqual(self.line(out, "settings"), "settings   FLAG 3 settings not valid, the default used")
+        self.assertIn("  - settings: " + "; ".join(
+            f"kaggle.{key} in aipack/.memory/config.json must be a positive number: fix it"
+            for key in ("card_max_bytes", "context_max_lines", "instructions_max_kb")) + "\n", out)
+        self.assertIn("  - pack: the card is over 6 KB: ", out)
+        self.assertIn("context.md is over 200 lines: ", out)
+
+    def test_a_file_that_cannot_be_read_is_said_and_never_fails_the_pass(self):
+        H, P = self.module("kaggle_hourly"), self.module("kaggle_presubmit")
+        self.assertIsNone(H.pack_line(P, self.pack))
+        # a folder where the card should be
+        (self.pack / "card.md").mkdir()
+        self.write(context=2)
+        line, flag = H.pack_line(P, self.pack)
+        self.assertRegex(line, r"^card not read \(.+\), context\.md 2 lines$")
+        self.assertIsNone(flag)
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(self.line(out, "pack"), r"^pack       card not read \(.+\), context\.md 2 lines$")
+        # limits given by the caller, the defaults for the rest
+        self.assertEqual(H.pack_line(P, self.pack, {"kaggle.context_max_lines": 1})[1],
+                         "context.md is over 1 lines: it holds the state, not the history")
+
+
+STANDIN_RUNS = """\
+import json
+from pathlib import Path
+
+
+def runs_line(folder, now, ready_minutes):
+    Path(folder).parent.joinpath("runs-call.json").write_text(json.dumps(
+        {"folder": str(folder), "now": now.isoformat(), "zone": str(now.tzinfo), "ready": ready_minutes}))
+    return RESULT
+"""
+
+
+class RunsTests(Hourly):
+    """The runs line: what the sibling kaggle_runs.py's runs_line says of the run records."""
+
+    def sibling(self, result=None, body=None):
+        # a stand-in kaggle_runs.py beside the tool: its runs_line returns result, or the file is body
+        (self.tools / "kaggle_runs.py").write_text(body if body is not None
+                                                   else STANDIN_RUNS.replace("RESULT", repr(result)))
+
+    def record(self, rid, **fields):
+        # a run record by the schema of the run records: <root>/__data/kaggle/<slug>/runs/<id>.json
+        now = real_now()
+        doc = {"id": rid, "what": "a run", "line": "retriever", "owner": "a job", "where": "gpu-1", "input": "",
+               "state": "ready", "waits_on": "", "ready_at": iso(now), "started_at": None, "first_result_at": None,
+               "ended_at": None, "updated_at": iso(now), "deadline": None, "ran": None, "test": None, "launch": "n/a",
+               "result": "", "evidence": "", "next": "", "needs": "none", "measured": False, **fields}
+        path = self.store("runs", f"{rid}.json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(doc))
+
+    def test_the_line_and_the_flag_are_the_siblings(self):
+        flag = "build-b has been ready for over 30 minutes and nobody started it"
+        self.sibling(("2 open: 1 running, 0 waiting, 1 ready;   3 done today", flag))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertEqual(self.line(out, "runs"), "runs       FLAG 2 open: 1 running, 0 waiting, 1 ready; 3 done today")
+        self.assertIn(f"  - runs: {flag}\n", out)
+        # it is asked about the records' folder of this competition, at the pass's time, with the default minutes
+        call = json.loads(self.store("runs-call.json").read_text())
+        self.assertEqual((call["folder"], call["ready"], call["zone"]), (str(self.store("runs")), 30.0, "UTC"))
+        self.assertLess(abs((datetime.fromisoformat(call["now"]) - real_now()).total_seconds()), 120)
+        # the line stands after the status JSON's lines, before the pack's
+        checks = [x.split()[0] for x in out[:out.index("\nFLAGS")].splitlines()[2:]]
+        self.assertEqual(checks[checks.index("status") + 1:checks.index("agents")], ["runs"])
+        # the same exception at the next pass is held back as unchanged
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.line(out, "runs").startswith("runs       (unchanged) 2 open: "), out)
+        # the pack sets the minutes; a value that is no positive number is a settings flag
+        mem = self.root / "aipack" / ".memory"
+        mem.mkdir()
+        (mem / "config.json").write_text(json.dumps({"kaggle.run_ready_minutes": 45}))
+        self.sibling(("no run records", None))
+        code, out, _ = self.hourly()
+        self.assertEqual((code, self.line(out, "runs")), (0, "runs       no run records"))
+        self.assertEqual(json.loads(self.store("runs-call.json").read_text())["ready"], 45.0)
+        (mem / "config.json").write_text(json.dumps({"kaggle.run_ready_minutes": "soon"}))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertIn("  - settings: kaggle.run_ready_minutes in aipack/.memory/config.json must be a positive number: "
+                      "fix it\n", out)
+        self.assertEqual(json.loads(self.store("runs-call.json").read_text())["ready"], 30.0)
+
+    def test_a_missing_or_failing_sibling_is_said_and_never_flagged(self):
+        (self.tools / "kaggle_runs.py").unlink(missing_ok=True)
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "runs"), "runs       n/a: no kaggle_runs.py beside this tool")
+        said = {
+            "def runs_line(folder, now, ready_minutes):\n    raise ValueError('boom')\n":
+                r"n/a: kaggle_runs\.py failed \(ValueError: boom\)",
+            "def runs_line(folder, now, ready_minutes:\n":
+                r"n/a: kaggle_runs\.py failed \(HourlyError: cannot load .+kaggle_runs\.py: .+\)",
+            "x = 1\n": r"n/a: kaggle_runs\.py failed \(AttributeError: .+\)",
+            "def runs_line(folder, now, ready_minutes):\n    return None\n":
+                r"n/a: kaggle_runs\.py failed \(TypeError: .+\)",
+            "def runs_line(folder, now, ready_minutes):\n    return 5, None\n":
+                r"n/a: kaggle_runs\.py's runs_line gave no line",
+            "def runs_line(folder, now, ready_minutes):\n    return 'no run records', ['a list']\n":
+                r"n/a: kaggle_runs\.py's runs_line gave no line"}
+        for body, line in said.items():
+            self.sibling(body=body)
+            code, out, _ = self.hourly()
+            # the pass goes on, with every other line, and nothing is flagged
+            self.assertEqual(code, 0, out)
+            self.assertRegex(self.line(out, "runs"), "^runs       " + line + "$")
+            self.assertIn("\nbrowsers   none running\n", out)
+
+    @unittest.skipUnless((TOOLS / "kaggle_runs.py").is_file(), "kaggle_runs.py is not in the plugin yet")
+    def test_the_real_sibling_reads_the_run_records(self):
+        # no record yet: said, never flagged
+        code, out, _ = self.hourly()
+        self.assertEqual((code, self.line(out, "runs")), (0, "runs       no run records"))
+        now = real_now()
+        self.record("train-a", state="running", started_at=iso(now - timedelta(hours=1)))
+        self.record("eval-c", state="waiting", waits_on="train-a's checkpoint (its owner: the job train)")
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(self.line(out, "runs"), r"^runs       2 open: 1 running, 1 waiting, 0 ready; \d done today$")
+        # a record ready for two hours that nobody started is an exception: a flag
+        self.record("build-b", ready_at=iso(now - timedelta(hours=2)), updated_at=iso(now - timedelta(hours=2)))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertRegex(self.line(out, "runs"),
+                         r"^runs       FLAG 3 open: 1 running, 1 waiting, 1 ready; \d done today$")
+        flag = next(x for x in out.splitlines() if x.startswith("  - runs: "))
+        self.assertIn("build-b has been ready for", flag)
+        self.assertIn("nobody started it", flag)
+        # the pack allows a longer wait
+        mem = self.root / "aipack" / ".memory"
+        mem.mkdir()
+        (mem / "config.json").write_text(json.dumps({"kaggle.run_ready_minutes": 180}))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("FLAG", self.line(out, "runs"))
+
+class LinesTests(unittest.TestCase):
+    """lines_check as a function of the status JSON's research lines, the clock and the passes that found the
+    challenger blocked."""
+
+    H = load(TOOLS / "kaggle_hourly.py", "test_hourly_lines")
+    P = load(TOOLS / "kaggle_presubmit.py", "test_hourly_lines_p")
+    WHAT_NEXT = ": say what is measured next and by when, or drop the line"
+
+    def setUp(self):
+        # noon today in this machine's zone: a date of a line is a day in that zone
+        self.noon = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
+
+    def day(self, n=0):
+        return str((self.noon + timedelta(days=n)).date())
+
+    def at(self, t):
+        # a time as the status JSON writes it
+        return iso(t.astimezone(timezone.utc))
+
+    def row(self, name="retriever", state="running", **more):
+        # a line in order: started two days ago, measured today, its next real measurement two days ahead
+        row = {"name": name, "state": state, "who": "the job train", "where": "gpu-1", "waits_on": "",
+               "started": self.day(-2), "next": {"what": "recall on the fold", "by": self.day(2)},
+               "last": {"at": self.day(0), "what": "recall on 40 games", "result": "+0.012 vs the base, 40 games",
+                        "evidence": "runs/retriever"}, **more}
+        return {k: v for k, v in row.items() if v is not None}
+
+    def check(self, lines, now=None, **more):
+        return self.H.lines_check(self.P, {"research": {"error": "x", "lines": lines}}, now or self.noon, **more)
+
+    def test_without_a_research_block_there_is_no_line(self):
+        for st in (None, {}, {"lineage": []}, {"research": None}, {"research": "a challenger"},
+                   {"research": [{"lines": []}]}):
+            self.assertIsNone(self.H.lines_check(self.P, st, self.noon), st)
+
+    def test_the_line_counts_the_lines_by_state_and_names_the_newest_result(self):
+        lines = [self.row(last={"at": self.day(-1), "what": "recall", "result": "+0.01"}),
+                 self.row("distill", "blocked", waits_on="the GPU of gpu-2 (its owner: the landlord)"),
+                 self.row("pool", "Waiting", waits_on="distill's checkpoint", last=None),
+                 # a line that ended is counted and never judged, however old it is
+                 self.row("old", "done", started=self.day(-40), last={"at": self.day(-30)},
+                          next={"what": "x", "by": self.day(-20)}),
+                 self.row("dead", "dropped", started=self.day(-40), last=None, next=None)]
+        self.assertEqual(self.check(lines), (
+            f"5 lines: 1 running, 1 blocked, 1 waiting, 1 done, 1 dropped; newest result: distill {self.day(0)}",
+            None))
+        # one line; a time is as good as a date; no line has a result yet
+        at = self.at(self.noon - timedelta(hours=3))
+        self.assertEqual(self.check([self.row(last={"at": at})]),
+                         (f"1 line: 1 running, 0 blocked, 0 waiting; newest result: retriever {at}", None))
+        self.assertEqual(self.check([self.row(last=None), self.row("pool", last={"what": "no date"})]),
+                         ("2 lines: 2 running, 0 blocked, 0 waiting; no result yet", None))
+        # another state is counted under its name, a line without one as unset; a plain text is a line's name, as
+        # on the status page; what is neither is said
+        self.assertEqual(self.check([self.row(state="paused"), self.row(state=None), "a plain text", 5, None, ""]), (
+            "3 lines: 0 running, 0 blocked, 0 waiting, 1 paused, 2 unset (3 more not read: no object or text); "
+            f"newest result: retriever {self.day(0)}", None))
+
+    def test_a_line_with_no_real_measurement_for_days_is_flagged_with_its_date(self):
+        said = self.H.lines_check
+        # measured three days ago: that day ended 2.5 days ago; four days ago is over the 3 days
+        self.assertIsNone(self.check([self.row(last={"at": self.day(-3)})])[1])
+        flag = f"retriever has had no real measurement since {self.day(-4)}{self.WHAT_NEXT}"
+        for state in ("running", "blocked", "waiting"):
+            self.assertEqual(self.check([self.row(state=state, waits_on="x", last={"at": self.day(-4)})])[1], flag)
+        # the flag names the date, never an age: it is the same text hours and days on
+        for hours in (1, 30, 300):
+            row = self.row(last={"at": self.day(-4)}, next={"what": "recall on the fold", "by": self.day(30)})
+            self.assertEqual(self.check([row], self.noon + timedelta(hours=hours))[1], flag)
+        # with no measurement yet the days count from its start
+        self.assertIsNone(self.check([self.row(last=None, started=self.day(-3))])[1])
+        self.assertEqual(self.check([self.row(last=None, started=self.day(-5))])[1],
+                         f"retriever has had no real measurement since {self.day(-5)}{self.WHAT_NEXT}")
+        self.assertEqual(self.check([self.row(last={"what": "a build, no date"}, started=self.day(-5))])[1],
+                         f"retriever has had no real measurement since {self.day(-5)}{self.WHAT_NEXT}")
+        # a time counts from that time
+        fresh, old = self.at(self.noon - timedelta(hours=71)), self.at(self.noon - timedelta(hours=73))
+        self.assertIsNone(self.check([self.row(last={"at": fresh})])[1])
+        self.assertEqual(self.check([self.row(last={"at": old})])[1],
+                         f"retriever has had no real measurement since {old}{self.WHAT_NEXT}")
+        # the pack's days (kaggle.research_measure_days)
+        self.assertIsNone(self.check([self.row(last={"at": self.day(-4)})], days=5)[1])
+        self.assertEqual(self.check([self.row(last={"at": self.day(-2)})], days=1)[1],
+                         f"retriever has had no real measurement since {self.day(-2)}{self.WHAT_NEXT}")
+        # a line that names neither date cannot be judged, and says so
+        for more in ({"last": None, "started": None}, {"last": {"at": "last week"}, "started": "in November"}):
+            self.assertEqual(self.check([self.row(**more)])[1],
+                             f"retriever has no start date and no real measurement{self.WHAT_NEXT}")
+        # a line without a name is "?"
+        self.assertEqual(said(self.P, {"research": {"lines": [self.row(name=None, last={"at": self.day(-9)})]}},
+                              self.noon)[1], f"? has had no real measurement since {self.day(-9)}{self.WHAT_NEXT}")
+
+    def test_a_next_measurement_whose_date_passed_is_flagged(self):
+        def flag(by, at):
+            return self.check([self.row(next={"what": "recall on the fold", "by": by},
+                                        last=None if at is None else {"at": at})])[1]
+
+        due = f"retriever's next measurement was due {self.day(-1)}"
+        # due yesterday, the last measurement before it, or none at all
+        self.assertEqual(flag(self.day(-1), self.day(-2)), due)
+        self.assertEqual(flag(self.day(-1), None), due)
+        # a date holds through its day; a measurement on the due day or after it answers it
+        self.assertIsNone(flag(self.day(0), self.day(-1)))
+        self.assertIsNone(flag(self.day(-1), self.day(-1)))
+        self.assertIsNone(flag(self.day(-2), self.day(-1)))
+        # times: due an hour ago
+        hour, two, half = (self.at(self.noon - timedelta(minutes=m)) for m in (60, 120, 30))
+        self.assertEqual(flag(hour, two), f"retriever's next measurement was due {hour}")
+        self.assertIsNone(flag(hour, half))
+        self.assertIsNone(flag(self.at(self.noon + timedelta(hours=1)), two))
+        # no next measurement named, or one with no date: nothing to be late
+        for nxt in (None, {}, {"what": "recall"}, {"what": "recall", "by": "soon"}, "recall by Friday"):
+            self.assertIsNone(self.check([self.row(next=nxt)])[1], nxt)
+        # a stale line that is also late says both
+        self.assertEqual(flag(self.day(-1), self.day(-5)),
+                         f"retriever has had no real measurement since {self.day(-5)}{self.WHAT_NEXT}; {due}")
+
+    def test_a_line_that_waits_says_on_what(self):
+        for state in ("blocked", "waiting"):
+            for waits in (None, "", "   ", 0):
+                self.assertEqual(self.check([self.row("distill", state, waits_on=waits)])[1],
+                                 "distill waits and does not say on what", (state, waits))
+            self.assertIsNone(self.check([self.row("distill", state, waits_on="the GPU of gpu-2")])[1])
+        self.assertIsNone(self.check([self.row(waits_on=None)])[1])
+        # each line's flags, in the order of the lines
+        lines = [self.row("a", "waiting"), self.row("b"), self.row("c", "blocked", last={"at": self.day(-9)})]
+        self.assertEqual(self.check(lines)[1],
+                         f"a waits and does not say on what; c has had no real measurement since {self.day(-9)}"
+                         f"{self.WHAT_NEXT}; c waits and does not say on what")
+
+    def test_a_research_block_without_lines_is_flagged_once_the_challenger_is_due(self):
+        missing = ("no research lines in the status JSON", "list each research line with its next real measurement")
+        self.assertEqual(missing[1], self.H.LINES_MISSING)
+        for lines in (None, [], "retriever", {"name": "retriever"}, [5, None, ""]):
+            self.assertEqual(self.check(lines), missing, lines)
+        self.assertEqual(self.H.lines_check(self.P, {"research": {}}, self.noon), missing)
+        # a new project: until the day its first challenger is due the block has no line to list
+        young = self.H.due_after(self.P, self.day(-6), 7.0, self.noon)
+        self.assertEqual(self.check([], young=young),
+                         (f"no research lines in the status JSON yet: due with the challenger by {self.day(1)}", None))
+        self.assertEqual(self.check([], now=self.noon + timedelta(days=2), young=young), missing)
+        # lines that are listed are judged from the first day
+        self.assertEqual(self.check([self.row("a", "waiting")], young=young)[1],
+                         "a waits and does not say on what")
+
+    def test_a_challenger_blocked_in_most_passes_is_circling(self):
+        row = [self.row()]
+        base = f"1 line: 1 running, 0 blocked, 0 waiting; newest result: retriever {self.day(0)}"
+        circling = ("the challenger was blocked in most passes of the last two days: a blocker that keeps changing is "
+                    "circling (OD57): start the smallest real run that measures it")
+        self.assertEqual(circling, self.H.LINES_CIRCLING)
+        # the count is on the line; never blocked, no part
+        self.assertEqual(self.check(row, blocked=(0, 12)), (base, None))
+        self.assertEqual(self.check(row, blocked=(3, 12)),
+                         (base + "; the challenger was blocked in 3 of the last 12 passes", None))
+        self.assertEqual(self.check(row, blocked=(1, 1)),
+                         (base + "; the challenger was blocked in 1 of the last 1 pass", None))
+        # more than half of at least 8 passes is a flag, whose text names no count
+        for hit, seen, flagged in ((4, 8, False), (5, 8, True), (7, 7, False), (21, 35, True), (17, 35, False)):
+            line, flag = self.check(row, blocked=(hit, seen))
+            self.assertEqual(line, base + f"; the challenger was blocked in {hit} of the last {seen} passes")
+            self.assertEqual(flag, circling if flagged else None, (hit, seen))
+        # it joins the lines' own flags, and a block without lines has it too
+        self.assertEqual(self.check([self.row("a", "waiting")], blocked=(9, 9))[1],
+                         f"a waits and does not say on what; {circling}")
+        self.assertEqual(self.check(None, blocked=(9, 9)),
+                         ("no research lines in the status JSON; the challenger was blocked in 9 of the last 9 passes",
+                          f"list each research line with its next real measurement; {circling}"))
+
+    def test_the_blocked_passes_are_counted_over_the_receipts_of_two_days(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+
+        def receipt(hours_ago, line=None, **doc):
+            slot = self.H.slot_of(now - timedelta(hours=hours_ago))
+            checks = [{"check": "review", "line": "blocked: not the research line", "flag": None}]
+            if line is not None:
+                checks.append({"check": "research", "line": line, "flag": None})
+            (d / f"{slot}.json").write_text(json.dumps({"slot": slot, "checks": checks, **doc}))
+
+        self.assertEqual(self.H.blocked_passes(self.P, d, now), (0, 0))
+        receipt(0, "blocked: no GPU; remedy by 2026-12-22")
+        receipt(1, "retriever running: evidence 2.0 h old; recall on the fold by 2026-12-22")
+        receipt(2, "blocked with no remedy and date; stalled 0.0 days, told 1 time")
+        # a pass that did not finish has no checks, and one without a research block no research line
+        receipt(3, checks=None, status="running")
+        receipt(4)
+        receipt(5, "the remedy date has passed (remedy by 2026-12-01); stalled 2.0 days, told 3 times")
+        # the last 48 hours: the slot of 47 hours ago is in, the one of 48 hours ago is out
+        receipt(47, "blocked: waiting for the data")
+        receipt(48, "blocked: waiting for the data")
+        receipt(200, "blocked: long ago")
+        # a slot ahead of now, a file that is no JSON and one that is no receipt's name are passed over
+        receipt(-1, "blocked: tomorrow's")
+        (d / f"{self.H.slot_of(now - timedelta(hours=6))}.json").write_text("{not json")
+        (d / "last.json").write_text(json.dumps({"checks": [{"check": "research", "line": "blocked: x"}]}))
+        self.assertEqual(self.H.blocked_passes(self.P, d, now), (3, 5))
+
+
+class LinesPassTests(Checked):
+    """The lines check through the hourly check: what wakes, and what is told once."""
+
+    def setUp(self):
+        super().setUp()
+        self.today = datetime.now().astimezone().date()
+        self.config({"kaggle.flag_repeat_hours": 0})
+
+    def day(self, n=0):
+        return str(self.today + timedelta(days=n))
+
+    def research(self, lines=None, **more):
+        # a block in order, of a project past its first week: a recorded freeze, so the research check is quiet
+        block = {"freeze": {"at": self.day(-1), "why": "the final picks only", "owner": "freeze it (the owner)"},
+                 **({} if lines is None else {"lines": lines}), **more}
+        self.team(start=self.day(-10), research=block)
+
+    def lines_of(self, doc):
+        return next((c["line"], c["flag"]) for c in doc["checks"] if c["check"] == "lines")
+
+    def test_a_block_without_lines_wakes_once_and_a_stale_line_at_every_repeat(self):
+        self.research()
+        code, out, _ = self.check()
+        self.assertEqual(code, 0, out)
+        doc = self.receipt()
+        self.assertEqual(doc["reasons"], ["lines: list each research line with its next real measurement"])
+        self.assertEqual(self.lines_of(doc), ("no research lines in the status JSON",
+                                              "list each research line with its next real measurement"))
+        self.assertEqual(self.close()[0], 0)
+        # told once: printed again unchanged it is held, also where every flag prints in full each pass
+        for _hour in range(2):
+            self.next_hour()
+            code, out, _ = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertEqual(self.receipt()["held"],
+                             ["lines: no research lines in the status JSON (told before, unchanged)"])
+        # the plain pass still shows it
+        self.assertIn("lines      FLAG no research lines in the status JSON", self.hourly()[1])
+        # the lines are listed, one of them with no real measurement for a week: that wakes, and wakes again at the
+        # next repeat (it is not told once: the line still needs its measurement)
+        stale = {"name": "retriever", "state": "running", "started": self.day(-9),
+                 "last": {"at": self.day(-7), "what": "recall on 40 games", "result": "+0.012"},
+                 "next": {"what": "recall on the fold", "by": self.day(2)}}
+        self.research([stale])
+        reason = (f"lines: retriever has had no real measurement since {self.day(-7)}: say what is measured next and "
+                  "by when, or drop the line")
+        for _hour in range(2):
+            self.next_hour()
+            code, out, _ = self.check()
+            self.assertEqual(code, 0, out)
+            self.assertEqual(self.receipt()["reasons"], [reason])
+            self.assertEqual(self.lines_of(self.receipt())[0],
+                             f"1 line: 1 running, 0 blocked, 0 waiting; newest result: retriever {self.day(-7)}")
+            self.assertEqual(self.close()[0], 0)
+        # with the default repeat time the same flag is held back as unchanged for six hours
+        self.config({})
+        self.next_hour()
+        code, out, _ = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.receipt()["unchanged"], ["lines"])
+        # the line is measured: nothing is left
+        self.research([dict(stale, last={"at": self.day(0), "what": "recall on the fold", "result": "+0.02"})])
+        self.next_hour()
+        code, out, _ = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.lines_of(self.receipt()),
+                         (f"1 line: 1 running, 0 blocked, 0 waiting; newest result: retriever {self.day(0)}", None))
+
+    def test_a_challenger_blocked_pass_after_pass_is_counted_from_the_receipts(self):
+        line = {"name": "retriever", "state": "blocked", "waits_on": "a GPU of the landlord's",
+                "started": self.day(-1), "next": {"what": "recall on the fold", "by": self.day(2)}}
+        self.team(start=self.day(-10), research={
+            "error": "answers missing from the candidate list: 31% of the rows", "lines": [line],
+            "challenger": {"name": "retriever", "state": "blocked", "blocker": "no GPU is free",
+                           "remedy": "the landlord frees gpu-2", "remedy_by": self.day(2)}})
+        base = "1 line: 0 running, 1 blocked, 0 waiting; no result yet"
+        # the first pass has no receipt before it
+        code, out, _ = self.check()
+        self.assertEqual(code, 1, out)
+        doc = self.receipt()
+        self.assertEqual(self.lines_of(doc), (base, None))
+        self.assertTrue(next(c["line"] for c in doc["checks"] if c["check"] == "research").startswith("blocked: "))
+        # the next one counts it
+        self.next_hour()
+        code, out, _ = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.lines_of(self.receipt()),
+                         (base + "; the challenger was blocked in 1 of the last 1 pass", None))
+        # eight blocked passes in the last two days: the challenger is circling, and that wakes
+        d = self.store("hourly")
+        doc = self.receipt()
+        slot = datetime.strptime(doc["slot"], "%Y%m%dT%HZ")
+        for hours in range(2, 8):
+            earlier = (slot - timedelta(hours=hours)).strftime("%Y%m%dT%HZ")
+            (d / f"{earlier}.json").write_text(json.dumps(dict(doc, slot=earlier)))
+        self.next_hour()
+        code, out, _ = self.check()
+        self.assertEqual(code, 0, out)
+        doc = self.receipt()
+        self.assertEqual(self.lines_of(doc)[0], base + "; the challenger was blocked in 8 of the last 8 passes")
+        self.assertEqual(doc["reasons"], [
+            "lines: the challenger was blocked in most passes of the last two days: a blocker that keeps changing is "
+            "circling (OD57): start the smallest real run that measures it"])
+
+class DispatcherTests(Hourly):
+    """The master's stamp (--stamp) and the pass a dispatcher runs: the agents and spend lines name both agents."""
+
+    def setUp(self):
+        super().setUp()
+        self.zone, self.start, self.day = noon_zone()
+        self.mem = self.root / "aipack" / ".memory"
+        self.mem.mkdir()
+        self.config({})
+        self.path = self.store("hourly", "master.json")
+
+    def config(self, settings):
+        # the owner's day always starts about 12 hours ago; the project's dispatcher is demo:dispatcher
+        (self.mem / "config.json").write_text(json.dumps({"owner.timezone": self.zone,
+                                                          "kaggle.dispatcher": "demo:dispatcher", **settings}))
+
+    def stamp(self, *args):
+        return self.tool("kaggle_hourly.py", SLUG, "--stamp", *args)
+
+    def master(self, agent=None, cost=None, **more):
+        # the master's session, on a model of its own
+        self.autocode({"model": "claude-agent/fable", "model_name": "Fable 5.2", "effort": "xhigh", **(agent or {})},
+                      cost={"today_usd": 12.0, **(cost or {})}, **more)
+
+    def dispatcher(self, agent=None, cost=None, **more):
+        self.autocode({"id": "demo:dispatcher", "description": "Dispatches the demo competition.", **(agent or {})},
+                      cost={"today_usd": 3.0, **(cost or {})}, **more)
+
+    def stamped(self, hours_ago=None, **changes):
+        # the stamp as written, moved back in time or changed
+        doc = json.loads(self.path.read_text())
+        if hours_ago is not None:
+            doc["at"] = iso(real_now() - timedelta(hours=hours_ago))
+        doc.update(changes)
+        self.path.write_text(json.dumps(doc))
+        return self.module("kaggle_presubmit").local(doc["at"], "%H:%M")
+
+    def test_the_stamp_keeps_the_masters_model_effort_and_spend_and_never_wakes(self):
+        causes = [{"cause": "owner", "turns": 12, "steps": 173, "usd": 21.25, "reload_usd": 9.0},
+                  {"cause": "wake", "turns": 3, "steps": 9, "usd": 2.0}, "odd"]
+        self.master(cost={"today_usd": 23.25, "daily_usd": 60, "left_usd": 36.75, "context": 229244,
+                          "compact_at": 500000}, more={"today_causes": causes, "runs_today": []})
+        code, out, err = self.stamp()
+        # exit 1, as a wake's check that starts no turn
+        self.assertEqual((code, err), (1, ""), out)
+        self.assertEqual(out, f"stamp: __data/kaggle/{SLUG}/hourly/master.json written: demo:master on "
+                              "claude-agent/fable (Fable 5.2), effort xhigh, $23.25 today\n")
+        doc = json.loads(self.path.read_text())
+        at = datetime.strptime(doc.pop("at"), ISO).replace(tzinfo=timezone.utc)
+        self.assertLess(abs((at - real_now()).total_seconds()), 120)
+        self.assertEqual(doc, {"id": "demo:master", "model": "claude-agent/fable", "model_name": "Fable 5.2",
+                               "effort": "xhigh", "today_usd": 23.25, "daily_usd": 60,
+                               "causes": [{"cause": "owner", "turns": 12, "usd": 21.25},
+                                          {"cause": "wake", "turns": 3, "usd": 2.0}],
+                               "context": 229244, "compact_at": 500000})
+        # one read of the session's agent, no Kaggle read, nothing else written
+        self.assertEqual(self.autocode_calls(), [{"args": ["me", "--json"], "session": "ses_test"}])
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(sorted(p.name for p in self.store("hourly").iterdir()), ["master.json"])
+        # a report without the parts only a newer autocode has: those fields are null or empty
+        self.autocode()
+        self.assertEqual(self.stamp()[0], 1)
+        doc = json.loads(self.path.read_text())
+        self.assertEqual((doc["id"], doc["today_usd"], doc["daily_usd"], doc["causes"], doc["context"]),
+                         ("demo:master", 2.0, "off", [], None))
+        # a project without a dispatcher may stamp too: nothing reads it
+        (self.mem / "config.json").write_text("{}")
+        self.assertEqual(self.stamp()[0], 1)
+
+    def test_a_stamp_that_is_not_written_says_why_and_still_exits_1(self):
+        # outside an autocode session
+        self.assertEqual(self.stamp(), (1, "stamp: not written: not an autocode session (no AUTOCODE_SESSION)\n", ""))
+        # the command fails; a job's run; the dispatcher's own session
+        self.autocode(code=1, out="", err="refused\n")
+        self.assertEqual(self.stamp()[:2], (1, "stamp: not written: `autocode me --json` gave no report (exit 1): "
+                                               "refused\n"))
+        self.autocode({"id": "demo:master:review:2026-11-22T10:07", "description": "run of job demo:master:review"})
+        self.assertEqual(self.stamp()[:2], (1, "stamp: not written: this session is an autocode job run, not the "
+                                               "master\n"))
+        self.dispatcher()
+        self.assertEqual(self.stamp()[:2], (1, "stamp: not written: this session is the dispatcher "
+                                               "(kaggle.dispatcher): the stamp is the master's to write\n"))
+        self.assertFalse(self.path.exists())
+        # a wrong call is no usage error's exit 2, which autocode would take for a failed check
+        self.master()
+        for args in (["--check"], ["--close"], ["--json"], ["--no-such-option"], ["--rebuild"]):
+            code, out, err = self.stamp(*args)
+            self.assertEqual(code, 1, args)
+            self.assertIn("stamp: not written: kaggle_hourly.py --stamp was called wrongly (exit 2; the usage error "
+                          "is above or below)", out)
+            self.assertIn("usage: kaggle_hourly.py", err)
+        self.assertEqual(self.tool("kaggle_hourly.py", "--stamp")[0], 1)
+        self.assertEqual(self.tool("kaggle_hourly.py", "not a slug", "--stamp")[0], 1)
+        self.assertFalse(self.path.exists())
+        # --help is the one exit 0
+        code, out, _ = self.stamp("--help")
+        self.assertEqual(code, 0)
+        self.assertIn("--stamp", out)
+        # a state folder that cannot be written
+        self.store().mkdir(parents=True)
+        self.store("hourly").write_text("a file where the folder should be")
+        code, out, _ = self.stamp()
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"^stamp: not written \(\w+: .+\)\n$")
+
+    def test_a_pass_the_dispatcher_runs_names_both_agents(self):
+        self.master()
+        self.assertEqual(self.stamp()[0], 1)
+        at = self.stamped()
+        self.dispatcher(cost={"runs_today_usd": 0.5})
+        code, out, _ = self.hourly()
+        # the master's model is judged from the stamp, as it is from `autocode me` in the master's own pass
+        self.assertEqual(code, 10, out)
+        self.assertEqual(self.line(out, "agents"),
+                         "agents     FLAG dispatcher demo:dispatcher: anthropic/claude-opus-5-5 (Opus 5.5) high; "
+                         "master: claude-agent/fable (Fable 5.2) xhigh (stamp 0.0 h old); workers: not read")
+        self.assertIn("  - agents: the master runs on claude-agent/fable (Fable 5.2), outside the allowed list "
+                      "(kaggle.allowed_models): tell the owner, who chooses the model or names it in the list\n", out)
+        # the spend names both figures and sums them
+        spend = ("spend      autocode $15.00 today (no daily budget set; master $12.00 as of "
+                 f"{at}; dispatcher $3.00; its runs $0.50); no cost ledger (spend.jsonl)")
+        self.assertEqual(self.line(out, "spend"), spend)
+        self.assertEqual(block_of(out)["spend"], spend[len("spend      "):])
+        # each effort against its own setting
+        self.config({"kaggle.allowed_models": ["claude-opus-5-5", "claude-fable-*"], "kaggle.master_effort": "xhigh",
+                     "kaggle.dispatcher_effort": "High"})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "agents"),
+                         "agents     dispatcher demo:dispatcher: anthropic/claude-opus-5-5 (Opus 5.5) high, expected "
+                         "High; master: claude-agent/fable (Fable 5.2) xhigh, expected xhigh (stamp 0.0 h old); "
+                         "workers: not read")
+        self.config({"kaggle.allowed_models": ["claude-fable-*"], "kaggle.master_effort": "max",
+                     "kaggle.dispatcher_effort": "medium"})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertIn("  - agents: the dispatcher runs on anthropic/claude-opus-5-5 (Opus 5.5), outside the allowed "
+                      "list (kaggle.allowed_models): tell the owner, who chooses the model or names it in the list; "
+                      "the dispatcher runs at effort high, not the pack's kaggle.dispatcher_effort (medium): tell the "
+                      "owner, whose choice the effort is; the master runs at effort xhigh, not the pack's "
+                      "kaggle.master_effort (max): tell the owner, whose choice the effort is\n", out)
+        # without its setting the dispatcher's effort is not judged, and a stamp without an effort neither
+        self.config({"kaggle.master_effort": "max", "kaggle.allowed_models": ["claude-*", "Fable 5.2"]})
+        self.dispatcher({"effort": "max"})
+        self.stamped(effort=None)
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertIn("(Opus 5.5) max; master: claude-agent/fable (Fable 5.2) effort not recorded, expected max "
+                      "(stamp 0.0 h old)", self.line(out, "agents"))
+
+    def test_an_old_stamp_is_said_and_a_missing_one_is_a_flag(self):
+        self.config({"kaggle.allowed_models": ["claude-opus-5-5", "claude-fable-*"], "kaggle.flag_repeat_hours": 0})
+        self.master()
+        self.assertEqual(self.stamp()[0], 1)
+        self.dispatcher()
+        # two hours old is fine; over that the line says so, and the master is still judged from it
+        self.stamped(hours_ago=1.9)
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertIn("master: claude-agent/fable (Fable 5.2) xhigh (stamp 1.9 h old); workers",
+                      self.line(out, "agents"))
+        at = self.stamped(hours_ago=3.2, model="hub/openai/gpt-6.1-sol", model_name="GPT 6.1 Sol")
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertEqual(self.line(out, "agents"),
+                         "agents     FLAG dispatcher demo:dispatcher: anthropic/claude-opus-5-5 (Opus 5.5) high; "
+                         "master: hub/openai/gpt-6.1-sol (GPT 6.1 Sol) xhigh (stamp 3.2 h old, over 2 hours: look at "
+                         "the master's `stamp` wake); workers: not read")
+        self.assertEqual(next(x for x in out.splitlines() if x.startswith("  - agents: ")),
+                         "  - agents: the master runs on hub/openai/gpt-6.1-sol (GPT 6.1 Sol), outside the allowed "
+                         "list (kaggle.allowed_models): tell the owner, who chooses the model or names it in the list")
+        # its spend still counts: it is of today
+        self.assertIn(f"autocode $15.00 today (no daily budget set; master $12.00 as of {at}; dispatcher $3.00; ",
+                      self.line(out, "spend"))
+        # no stamp: said on both lines, and a flag
+        for broken in (None, "{not json", json.dumps(["a list"]), json.dumps({"id": "demo:master", "at": "soon"})):
+            self.path.unlink()
+            if broken is not None:
+                self.path.write_text(broken)
+            code, out, _ = self.hourly()
+            self.assertEqual(code, 10, broken)
+            self.assertEqual(self.line(out, "agents"),
+                             "agents     FLAG dispatcher demo:dispatcher: anthropic/claude-opus-5-5 (Opus 5.5) high; "
+                             "no master stamp: set the master's `stamp` wake; workers: not read")
+            self.assertIn("  - agents: no master stamp: set the master's `stamp` wake (a wake of the master's own "
+                          "whose check is kaggle_hourly.py <slug> --stamp)\n", out)
+            self.assertIn("autocode $3.00 today (no daily budget set; master n/a: no master stamp; dispatcher $3.00; "
+                          "its runs $0.50)", self.line(out, "spend"))
+            self.path.write_text("{}")
+
+    def test_the_daily_budget_is_checked_against_the_sum_of_both(self):
+        self.config({"kaggle.allowed_models": ["claude-opus-5-5", "claude-fable-*"], "ai.daily_budget_usd": 14,
+                     "kaggle.flag_repeat_hours": 0})
+        causes = [{"cause": "owner", "turns": 12, "usd": 9.75}, {"cause": "wake", "turns": 3, "usd": 2.25}]
+        self.master(cost={"daily_usd": 40}, more={"today_causes": causes, "runs_today": []})
+        self.assertEqual(self.stamp()[0], 1)
+        at = self.stamped()
+        self.dispatcher(more={"today_causes": [{"cause": "wake", "turns": 20, "usd": 2.5},
+                                               {"cause": "job", "turns": 4, "usd": 0.5}], "runs_today": []})
+        code, out, _ = self.hourly()
+        # neither alone reaches $14; together they do
+        self.assertEqual(code, 10, out)
+        self.assertEqual(self.line(out, "spend"),
+                         f"spend      FLAG autocode $15.00 today of $14.00 (master $12.00 as of {at}, its autocode cap "
+                         "$40.00; dispatcher $3.00; its runs $0.50); the master by what started the turn: owner $9.75 "
+                         "in 12 turns, wake $2.25 in 3; the dispatcher by what started the turn: wake $2.50 in 20 "
+                         "turns, job $0.50 in 4; no cost ledger (spend.jsonl)")
+        self.assertIn("  - spend: autocode spend reached the pack's daily budget ($15.00 of $14.00): economize and "
+                      "tell the owner\n", out)
+        self.config({"kaggle.allowed_models": ["claude-opus-5-5", "claude-fable-*"], "ai.daily_budget_usd": 16})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertIn("autocode $15.00 today of $16.00 (master $12.00 as of ", self.line(out, "spend"))
+        # a stamp written before the owner's day began is yesterday's figure: said, and not counted
+        self.config({"kaggle.allowed_models": ["claude-opus-5-5", "claude-fable-*"], "ai.daily_budget_usd": 14})
+        doc = json.loads(self.path.read_text())
+        early = self.start - timedelta(hours=1)
+        doc["at"] = iso(early)
+        self.path.write_text(json.dumps(doc))
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        when = self.module("kaggle_presubmit").local(early, "%b %d %H:%M")
+        self.assertIn(f"autocode $3.00 today of $14.00 (master n/a: its stamp is of {when}, before today; dispatcher "
+                      "$3.00; its runs $0.50); the dispatcher by what started the turn: wake $2.50 in 20 turns, job "
+                      "$0.50 in 4; no cost ledger", self.line(out, "spend"))
+        # a stamp that names no spend
+        self.stamped(hours_ago=0.5, today_usd=None)
+        self.assertIn("(master n/a: its stamp names no spend; dispatcher $3.00; ", self.line(self.hourly()[1], "spend"))
+
+    def test_the_providers_count_the_master_under_its_own_model(self):
+        self.config({"kaggle.allowed_models": ["claude-opus-5-5", "claude-fable-*"],
+                     "ai.provider_budgets_usd": {"claude-agent": 10, "anthropic": 10}})
+        self.master()
+        self.assertEqual(self.stamp()[0], 1)
+        self.dispatcher(more={"runs_today": [{"id": "r1", "job": "demo:dispatcher:build", "state": "done",
+                                              "model": "claude-agent/fable", "today_usd": 1.0, "cost": 1.0}]})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        # the master's $12 and the run's $1 under claude-agent, the dispatcher's own $2 under anthropic
+        self.assertTrue(self.line(out, "spend").endswith(
+            "; by provider: claude-agent $13.00 of $10.00, anthropic $2.00 of $10.00"), out)
+        self.assertIn("  - spend: claude-agent spent $13.00 of its $10.00 a day (the owner's limit): stop what bills "
+                      "it or ask the owner, naming the amount that frees the work\n", out)
+        # without the stamp the count lacks the master, and says so
+        self.path.unlink()
+        out = self.hourly()[1]
+        self.assertTrue(self.line(out, "spend").endswith(
+            "; by provider: claude-agent $1.00 of $10.00, anthropic $2.00 of $10.00 (the master's spend n/a)"), out)
+
+    def test_a_session_that_is_not_the_dispatcher_reads_as_before(self):
+        # the master's own pass in a project with a dispatcher: its line and spend, and the stamp is not read
+        self.master()
+        self.assertEqual(self.stamp()[0], 1)
+        self.stamped(model="hub/openai/gpt-6.1-sol", today_usd=99.0)
+        self.config({"kaggle.allowed_models": ["claude-fable-*"], "ai.daily_budget_usd": 50})
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.line(out, "agents"), "agents     master demo:master on claude-agent/fable (Fable 5.2), "
+                                                   "effort xhigh; workers: not read")
+        self.assertEqual(self.line(out, "spend"), "spend      autocode $12.00 today of $50.00 (its runs $0.50); no "
+                                                  "cost ledger (spend.jsonl)")
+        # a job's run in such a project is n/a, as ever
+        self.autocode({"id": "demo:dispatcher:review:1", "description": "run of job demo:dispatcher:review"})
+        self.assertIn("agents     n/a: this session is an autocode job run (demo:dispatcher:review:1), not the master",
+                      self.hourly()[1])
+        # settings of the wrong type are flags, and name no dispatcher
+        (self.mem / "config.json").write_text(json.dumps({"kaggle.dispatcher": ["demo:dispatcher"],
+                                                          "kaggle.dispatcher_effort": 3}))
+        self.dispatcher()
+        code, out, _ = self.hourly()
+        self.assertEqual(code, 10, out)
+        self.assertTrue(self.line(out, "agents").startswith("agents     FLAG master demo:dispatcher on "), out)
+        self.assertIn("  - agents: kaggle.dispatcher in aipack/.memory/config.json must be an autocode agent ID: fix "
+                      "it; kaggle.dispatcher_effort in aipack/.memory/config.json must be an effort level, as "
+                      "autocode names it: fix it\n", out)
 
 
 if __name__ == "__main__":
