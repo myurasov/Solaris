@@ -3,6 +3,16 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.18.0: a small start after a compaction (the rule's OD63). The notes, `context.md`, hold the current state in
+  about 50 lines, with older detail in an archive, and the hourly check `pack` flags them over 60 lines (it was
+  200). The first turn after a compaction reads the card, the notes, the messages that wait and one resume
+  summary: the new `kaggle_resume.py` says in about twenty lines what changed in the run records and the
+  research lines since the checkpoint the master saved with its notes: what needs a decision, what is blocked,
+  what runs and what ended. A result the master verified itself can be pinned with its evidence files, and the
+  summary says whether each pin still holds; a pin never stands for a check that is required each time. A tool
+  is asked for what the step needs, about 1,000 tokens a call. A new competition's default goal is a gold place
+  that holds on the private board. The dispatcher reads each job's runs at a time and how many run now in its
+  own job list (autocode 1.6.2). Steps for a project: `migrations/0.18.0.md`.
 - 0.17.0: a live dashboard, `kaggle_dash.py`: one screen of text drawn from the research lines and the run
   records with no model call, redrawn when a file changes, each track with its ID and the time its next real
   answer is due. Run records say who ran them (`run`, `model`, `effort`, filled in when a job's run calls

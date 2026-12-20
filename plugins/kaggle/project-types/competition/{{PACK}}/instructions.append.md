@@ -60,9 +60,12 @@ the rules and their evidence. Kaggle commands run from the project root; `<tools
   wake that never starts a turn.
 - **Hard-rules card:** `{{PACK}}/card.md` (at most about 5 KB; the hourly check `pack` flags it over its limit)
   holds the rules that must hold on every turn, the objective among them. After a compaction the master reads
-  the card and `{{PACK}}/.memory/context.md` and nothing else (the autocode Start skill's Read step), and opens
-  a rule, the playbook, a skill or this file when the step in hand touches its subject. The dispatcher reads
-  the card too. A new owner direction of that weight joins the card in the same turn.
+  the card and `{{PACK}}/.memory/context.md` (the current state in about 50 lines, older detail in
+  `{{PACK}}/.memory/archive/`), takes the messages that wait and runs `<tools>/kaggle_resume.py
+  {{ANSWER_COMPETITION}}` once (the kaggle rule's OD63), and opens a rule, the playbook, a skill, a record or
+  this file only when the next decision needs it. Each time the notes are rewritten, the master saves
+  `<tools>/kaggle_resume.py {{ANSWER_COMPETITION}} checkpoint`. The dispatcher reads the card too. A new owner
+  direction of that weight joins the card in the same turn.
 - **Hourly pass:** the check of the `hourly` wake is `sh <tools>/kaggle_hourly_check.sh {{ANSWER_COMPETITION}}`,
   with a check time limit of 5 minutes. It runs the pass (`kaggle_hourly.py {{ANSWER_COMPETITION}} --check`) and
   lets only a verified quiet pass skip the turn: a quiet hour ends there and costs no turn. When it wakes its

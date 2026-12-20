@@ -3,7 +3,7 @@ name: kaggle-dispatcher
 triggers: ["dispatcher", "run record", "kaggle_runs", "stamp wake"]
 summary: The dispatcher of a Kaggle project, a second autocode agent beside the master - its whole brief, the run records of kaggle_runs.py, and how the master sets it up and tests it once.
 ---
-_Rev. 5_
+_Rev. 6_
 
 # Skill: kaggle-dispatcher - The Dispatcher and the Run Records <!-- omit in toc -->
 
@@ -99,7 +99,10 @@ of the master's would wake the master with every result.
 - **Several runs of one job** (autocode 1.6.0; the rule's OD62). A job's `max_runs` is how many of its runs
   may work at the same time, one unless set. When ready work waits on a busy job, the dispatcher sets the job
   again with a higher `max_runs` and starts the run: its own call, no question to the master. The number is
-  kept in the job's file, since a job set again without it has one run at a time again. Each run is its own:
+  kept in the job's file, since a job set again without it has one run at a time again. The dispatcher's own
+  job list (`autocode_me action=jobs`, autocode 1.6.2) ends each job's line with its runs at a time and how
+  many run now: it reads them there before a start. A run can start right after the list was read, so a start
+  may still be refused at the limit. Each run is its own:
   its session, its time limit, its `run_usd`, its result and its run record. The runs share the job's folder,
   so each run's text names the files that are its own, its record and its output folder among them. At the
   limit a start is refused and names the runs that work; nothing is queued, so the record stays `ready` and
@@ -224,7 +227,12 @@ waiting on nothing named, a broken file.
 - At a session start and after a compaction it reads this skill, the card and that file, and nothing else.
 - Its compaction follows autocode's own settings (`agent.compact_at`, the owner's): this skill sets no size of
   its own.
-- It reads receipts and records, not logs.
+- It reads receipts and records, not logs, and asks a tool for what the step needs (the rule's OD63): about
+  1,000 tokens a call, `kaggle_runs.py <slug> list` and `show <id>` in place of the record files, 20 to 40 lines
+  or the error lines of anything longer. More when correctness needs it.
+- A check whose result is on record is not run again while its record and its input are unchanged: the
+  dispatcher names the record. When the input changed (another build, another file), the check runs again. A
+  review or a check the rule requires each time is run each time.
 
 ## Setting It Up
 

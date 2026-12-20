@@ -1,9 +1,9 @@
 ---
 name: kaggle-checks
-triggers: ["presubmit", "pre-submit check", "pre-submit review", "hourly check", "hourly pass", "gated submit", "dashboard", "kaggle_dash"]
+triggers: ["presubmit", "pre-submit check", "pre-submit review", "hourly check", "hourly pass", "gated submit", "dashboard", "kaggle_dash", "resume summary", "kaggle_resume"]
 summary: The checks around a Kaggle submission - kaggle_presubmit.py shows what is new since the last pre-submit review (the forum with host posts first, the competition pages, the public notebooks, the board; it reuses a young hourly pass's board and notebook reads and passes by a board read marked unreliable) with a TRIGGERS block, and --ack records the review; kaggle_submit.py makes one gated submit from a submission record (refused without a complete record, which names the entry's kind, its question and what its score decides, a fresh acked check, a finished kernel run and a one-line review; an experiment refused after two inconclusive entries of its mechanism unless new evidence is named; a submit Kaggle refuses is recorded with Kaggle's reason; never retried blindly; --landed records an unclear attempt that the submissions list shows); kaggle_watch.py waits for one score as a watched background job; kaggle_hourly.py is the hourly pass of the read-only checks, run as the check of the hourly autocode wake through its guard kaggle_hourly_check.sh (--check, one pass per hour with a receipt, a quiet hour takes no turn, a wake that is not closed wakes again), as the hour-close of the turn it woke (--close, the status page rebuilt offline at most every kaggle.status_min_hours hours, every receipt since the last close marked handled, their reasons and held news printed in full, the status block), as the master's stamp where a dispatcher runs the pass (--stamp) and as a plain pass by hand, with a line per check, flagging what needs a decision (board jumps, errored submissions with Kaggle's error text, unpushed commits, a master off its allowed models or at another effort than the pack sets, spend limits and a provider over the owner's limit, a stopped peer master, an older plugin copy, a pack file over its size, a stalled own line or, once the status JSON holds the research block, stalled research and a research line with no real measurement, a run record that needs somebody, HTTP 429 as one line; an unchanged flag held back for hours), then a status block for the hour's log, not a message to the owner (outlook, progress, tracks, machine health).
 ---
-_Rev. 15_
+_Rev. 16_
 
 # Skill: kaggle-checks - Pre-Submit Check, Gated Submit, Hourly Pass <!-- omit in toc -->
 
@@ -22,6 +22,7 @@ _Rev. 15_
   - [The Run Records](#the-run-records)
   - [The Dispatcher](#the-dispatcher)
 - [The Live Dashboard](#the-live-dashboard)
+- [The Resume Summary](#the-resume-summary)
 - [The Status Page](#the-status-page)
 
 ## When to Use
@@ -66,6 +67,8 @@ Run from the project root or task folder:
 | `kaggle_hourly.py <slug> --close [--rebuild] [--status FILE]` | The hour-close: the status page rebuilt offline when it is due (at most every `"kaggle.status_min_hours"` hours; `--rebuild`: now), every receipt since the last close marked handled, their reasons and held news in full, the status block. | 0 closed, 1 a rebuild failed or no receipt to close |
 | `kaggle_hourly.py <slug> --stamp` | Writes the master's stamp, `hourly/master.json` (its model, effort and spend from `autocode me --json`), for the passes a dispatcher runs: the check of the master's own `stamp` wake. | 1 always, so the wake starts no turn (0 for `--help`) |
 | `kaggle_dash.py <slug> [--details] [--width N] [--height N] [--watch [SECONDS]] [--json]` | The live dashboard: the research lines and the run records as one screen of text, drawn from files alone (The Live Dashboard). | 0 drawn, 2 bad usage or no project folder, 3 the records cannot be read |
+| `kaggle_resume.py <slug> [--page N] [--lines N] [--pins]` | The resume summary: what changed in the run records and the research lines since the checkpoint, in about twenty lines (The Resume Summary). Writes nothing. | 0 shown, 2 bad usage or no project folder, 3 the records or the checkpoint cannot be read |
+| `kaggle_resume.py <slug> checkpoint` \| `pin <id> [FILE ...]` \| `unpin <id> ...` | Saves the state of now as the checkpoint; pins a result the master verified with its evidence files; removes a pin. | 0 done, 2 bad usage or a pin that is refused, 3 a file cannot be read, or a checkpoint that would replace runs with none |
 | `kaggle_hourly.py <slug> [--vs SCORE] [--status FILE] [--jump N%\|N] [--json]` | The plain pass: a line per check, FLAG where a decision is needed, then the status block. | 0 nothing new (or only unchanged flags), 10 a flag printed in full, 1 an error, or another pass held the lock |
 | `kaggle_status.py [--keep-rev] [--offline] [--no-render] [--out FILE]` | Builds the status page from `reports/status.json` (see The Status Page). | 0 built, 1 render failed, 2 a status JSON that does not build |
 
@@ -484,7 +487,7 @@ to 30 seconds for a running pass, then exits 1 and makes no Kaggle read. Read th
 | `spend` | The day's spend, each figure against its own limit: autocode with what started the turns, the cost ledger, Brev, and each provider where the pack sets limits (Spend, below). | A limit reached, a provider's among them; with a Brev limit set, a running instance the ledger notes in a way the tool cannot count. |
 | `peers` | The masters of the projects this one shares machines with (Peers, below). No peer, no line. | A peer that looks stopped, or a new classifier stop. |
 | `plugins` | Each attached plugin with a version (a linked one aside) against the same plugin in the Solaris checkout above the project. No checkout, no line. | An older copy, with both versions and the update: install-plugin's "update plugin <name> in <project>", which the owner runs at the Solaris root. |
-| `pack` | The size of the three pack files every session loads: `card N.N KB, context.md N lines, instructions.md N KB` (`<pack>/card.md`, `<pack>/.memory/context.md`, `<pack>/instructions.md`; a KB is 1,000 bytes). A file the pack does not have gives no part; none of the three, no line. | One over its setting: `the card is over N KB: keep one line per rule and point to the section that holds the rest` (`"kaggle.card_max_bytes"`, default 6000), `context.md is over N lines: it holds the state, not the history` (`"kaggle.context_max_lines"`, 200), `instructions.md is over N KB: move dated lessons into topic files opened on demand and remove superseded rules` (`"kaggle.instructions_max_kb"`, 80). |
+| `pack` | The size of the three pack files every session loads: `card N.N KB, context.md N lines, instructions.md N KB` (`<pack>/card.md`, `<pack>/.memory/context.md`, `<pack>/instructions.md`; a KB is 1,000 bytes). A file the pack does not have gives no part; none of the three, no line. | One over its setting: `the card is over N KB: keep one line per rule and point to the section that holds the rest` (`"kaggle.card_max_bytes"`, default 6000), `context.md is over N lines: keep the current state and move older detail to the archive` (`"kaggle.context_max_lines"`, 60), `instructions.md is over N KB: move dated lessons into topic files opened on demand and remove superseded rules` (`"kaggle.instructions_max_kb"`, 80). |
 | `own-line` | Only while the status JSON has no `research` block. A line only with its flag, at most once a day. | No own-work gain in the status JSON's `lineage` for `"kaggle.own_stall_days"` days (default 3): plan an own step, give it compute, record the decision (the playbook core, Research and Ideas). In a competition over `"kaggle.challenger_by_days"` days old (default 7) the flag also says to record the `research` block (The Research Check, below). |
 | `research` | Only with the status JSON's `research` block, in place of the `own-line` flag: the challenger's state, its evidence's age and its milestone, the newest own-work gain and its age, and the gap to the target (The Research Check, below). | A stall, at most once a day while it lasts: no error named, no challenger underway, a block with no remedy and date or with a date that passed or moved with no new evidence, a running challenger with no new evidence or a milestone that passed or moved with none, a freeze that is not valid. |
 | `lines` | Only with the status JSON's `research` block: its research lines (`research.lines`) by state, the newest result, and in how many passes of the last 48 hours the challenger was blocked (The Research Lines, below). | A running, blocked or waiting line with no real measurement for `"kaggle.research_measure_days"` days (default 3); a next measurement whose date passed; a line that waits and does not say on what; the challenger blocked in most passes of the last two days; a research block that lists no lines (told once). |
@@ -615,7 +618,7 @@ value of the wrong type is a FLAG that names the key and its file, and the defau
 | `"kaggle.dispatcher_effort"` | The effort the dispatcher is checked against. | none: not checked |
 | `"ai.provider_budgets_usd"` | An object, provider name to US dollars a day: each is a limit of the owner (`spend`). | none |
 | `"kaggle.card_max_bytes"` | The card above this many bytes is flagged (`pack`). | 6000 |
-| `"kaggle.context_max_lines"` | `context.md` above this many lines is flagged (`pack`). | 200 |
+| `"kaggle.context_max_lines"` | `context.md` above this many lines is flagged (`pack`): the notes hold the current state in about 50 (the rule's OD63). | 60 |
 | `"kaggle.instructions_max_kb"` | `instructions.md` above this many KB is flagged (`pack`). | 80 |
 
 **The status block.** The plain pass ends with a STATUS block, and `--close` prints the one of the receipt's
@@ -925,6 +928,55 @@ keep their records, and `--watch` draws again when one of those files changes.
 
 The screen is only as good as the files. A track with no ID, a waiting run that does not say on what, or a
 `next.by` nobody moved shows there as it is.
+
+## The Resume Summary
+
+`kaggle_resume.py <slug>` tells a master where the work stands after a compaction, in about twenty short lines
+(the rule's OD63). It compares the run records and the research lines of the status JSON with the checkpoint
+the master saved with its notes, and prints what matters now. No model call and no network; the summary itself
+writes nothing.
+
+```sh
+python3 <tools>/kaggle_resume.py <slug>                       # after a compaction, once
+python3 <tools>/kaggle_resume.py <slug> checkpoint            # when the notes are rewritten and current
+python3 <tools>/kaggle_resume.py <slug> pin <id> [FILE ...]   # a result you verified yourself
+```
+
+- **The head** says when the checkpoint was saved, how many items there are and on which page, how many pinned
+  results still hold, and the next answer that is due (the dashboard's line).
+- **DECIDE:** a pin that no longer holds; a run the checkpoint had that has no record now; a file that is no
+  record, or a status JSON that cannot be read (the research lines are then not compared); an ended run that
+  waits for a decision of the master or the owner and is not acked; a run that failed, whose check said no or
+  whose next step is held, since the checkpoint; an open run past its deadline.
+- **BLOCKED:** each waiting run with what it waits on, and each blocked research line.
+- **WORKING:** the running runs, then the ready ones.
+- **NEW:** the runs that ended since the checkpoint and are no problem; the research lines that changed or
+  left the list.
+- **PINNED** (with `--pins`): the pinned results that hold.
+- **Size:** one item is one line of at most 180 characters, and a record or a line is told once, in the first
+  part it fits. A page has 20 items (`--lines N`), and its last line names the next page (`--page N`).
+  `kaggle_runs.py <slug> show <id>` prints one record whole.
+- **Without a checkpoint** it shows the open work and the decisions that wait, and says so.
+- **Times** are in the owner's zone (`"owner.timezone"`).
+
+**The checkpoint** is `__data/kaggle/<slug>/resume.json`: a fingerprint of each run record and each research
+line, not their text. An ack alone changes no fingerprint. Save it when the notes are rewritten and agree with
+the records, at a milestone and before a compaction; saved before the notes are current, it hides what the
+notes do not say yet. It is refused when no run record is found and the last checkpoint had some: that is the
+wrong machine or folder.
+
+**A pin** records a result the master verified itself: the record as it is, and the sha256 of each file the
+check rested on (the record's `evidence` when that is a file inside the project, and each FILE or folder named,
+a relative one from the working directory). The record must be `done` or `failed`, and a pin with no file is
+refused. The tool checks nothing about the result. From then on the summary says whether the pin holds, which it
+does while the record and every pinned file are unchanged. One that does not hold stands under DECIDE with its
+reason: check the result again, then pin it again. The next checkpoint drops a pin that does not hold, and
+`unpin <id>` removes one. Pin the small files that carry the verdict (a receipt, an evaluation's output, the
+input manifest), not weights: a file over 100 MB is refused.
+
+The summary is for finding the way, never a check. A run's state, a line of the summary or a pin that holds
+allows no launch, no submit and no release, and stands for no review the rule requires each time: those are
+made fresh.
 
 ## The Status Page
 

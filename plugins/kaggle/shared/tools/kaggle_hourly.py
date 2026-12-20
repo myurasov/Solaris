@@ -1,4 +1,4 @@
-# rev. 13
+# rev. 14
 
 """kaggle_hourly: the hourly pass of the read-only Kaggle checks, as an autocode wake check or by hand.
 
@@ -306,7 +306,7 @@ The plain pass (neither flag) prints every line, then the status block:
              <pack>/.memory/context.md, <pack>/instructions.md; a KB is 1,000
              bytes). A file the pack lacks gives no part; none, no line. FLAG:
              one over its setting, "kaggle.card_max_bytes" (default 6000),
-             "kaggle.context_max_lines" (200), "kaggle.instructions_max_kb"
+             "kaggle.context_max_lines" (60), "kaggle.instructions_max_kb"
              (80). The flag names the limit, not the size
   own-line   from the status JSON's "lineage": no own-work gain for
              "kaggle.own_stall_days" days (default 3). An entry's gain time is
@@ -723,7 +723,7 @@ BUILD_LOG = "status-build.log"
 # instructions in KB of 1,000 bytes
 CARD_KEY, CONTEXT_KEY, INSTRUCTIONS_KEY = "kaggle.card_max_bytes", "kaggle.context_max_lines", \
     "kaggle.instructions_max_kb"
-PACK_LIMITS = {CARD_KEY: 6000.0, CONTEXT_KEY: 200.0, INSTRUCTIONS_KEY: 80.0}
+PACK_LIMITS = {CARD_KEY: 6000.0, CONTEXT_KEY: 60.0, INSTRUCTIONS_KEY: 80.0}
 # ---- the lines check: a research line with no real measurement for this many days is flagged (the pack's
 # MEASURE_KEY); the challenger's blocked passes are counted over the receipts of the last BLOCKED_HOURS, and a flag
 # needs at least BLOCKED_PASSES of them
@@ -1256,7 +1256,8 @@ def pack_line(P, pack, limits=None):
             rows = data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
             parts.append(f"context.md {plural(rows, 'line')}")
             if rows > limit:
-                flags.append(f"context.md is over {limit:g} lines: it holds the state, not the history")
+                flags.append(f"context.md is over {limit:g} lines: keep the current state and move older detail to "
+                             "the archive")
         else:
             parts.append(f"instructions.md {len(data) / 1000:.0f} KB")
             if len(data) > limit * 1000:

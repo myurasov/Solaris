@@ -3,7 +3,7 @@ name: how-to-kaggle
 triggers: ["kaggle competition", "compete on kaggle", "new kaggle competition", "kaggle playbook", "how to kaggle"]
 summary: Core of the playbook for competing on Kaggle with an autonomous agent team, read at a session's start and when a phase opens (after a compaction the card and context.md stand for it, and a section is opened when the step in hand needs it) - the first hour and the competition facts sheet, Kaggle access, the kinds of contest and their skills, compute, phases, the research that can close the gap to the goal, honest validation, daily submission discipline, agent organization, research, the base to stack changes on, a pitfalls log, and the settled decisions, each rule with the evidence behind it told as a generic example. The kind skills (kaggle-kind-*), kaggle-kernels (read before building a submission) and the tool skills hold the rest; Kaggle commands go through the kaggle-cli skill's gateway.
 ---
-_Rev. 37_
+_Rev. 38_
 
 # Skill: how-to-kaggle - Competing on Kaggle With an Autonomous Agent Team <!-- omit in toc -->
 
@@ -37,8 +37,8 @@ every write to Kaggle follows `kaggle.rule.md`. Project facts (the facts sheet, 
 evidence from the project's own competition) live in the project, not here.
 
 **What to read when:** this core at a session's start and when a phase opens; after a compaction the card
-(`<pack>/card.md`) and `<pack>/.memory/context.md` stand for it, and a section is opened when the step in hand
-needs it; the skill for the competition's kind ([Kinds of Contest](#kinds-of-contest)) once the kind is known and
+(`<pack>/card.md`), `<pack>/.memory/context.md` and one `tools/kaggle_resume.py <slug>` stand for it, and a
+section is opened when the decision in hand needs it; the skill for the competition's kind ([Kinds of Contest](#kinds-of-contest)) once the kind is known and
 recorded in the facts sheet; `kaggle-kernels.skill.md` before building a submission; the tool skills when using
 their tools (`kaggle-cli`, `kaggle-leaderboard`, `kaggle-discussions`, `kaggle-sharing`, `kaggle-checks`,
 `kaggle-reviews`, `kaggle-dispatcher`), and `kaggle-scout` when choosing the next competition
@@ -301,7 +301,9 @@ started and checked apart from the day's entries, and a stall has four answers, 
   starting point, not a mandate: which one, and what to vary, is the team's choice.
 - **One objective:** the owner's goal, the same in the card, the daily plan, the worker briefs and the checks (the
   status JSON's `research.target`). Plan two things apart: today's best entry, and the research able to close the
-  gap to the goal. A public-board goal chooses what is submitted, not what is researched. Each daily plan compares
+  gap to the goal. A new project's default goal is a place that holds on the private board: the public board is
+  then evidence only as far as the local test agrees with it, and the final picks are chosen for the private
+  board. A public-board goal chooses what is submitted, not what is researched. Each daily plan compares
   the realistic upside of its steps with the gap, and a plan that cannot bridge it says so and changes: one weekly
   review put the needed gain at +0.034 while its steps gained +0.001 to +0.002 each, and still ranked three
   changes to the same base.
@@ -608,14 +610,36 @@ started and checked apart from the day's entries, and a stall has four answers, 
   the subagents rule apply; after a restart, the autocode rule's Notices and restarts come first (the wakes and
   the watched jobs). Kaggle runs and scores server-side; the recovery runbook also checks Kaggle and the
   dashboard.
-- **Keep what a compaction hands over small** (owner direction): `<pack>/.memory/context.md` holds the state, what
-  runs, what comes next and where the notes are, in under about 150 lines and with no history (history lives in
-  the plan and the records). A superseded direction is removed from `<pack>/instructions.md`, not marked as
-  superseded. After a compaction the master reads the card and `context.md` and starts work, with no reload of
-  the read-first set. In one project each compaction's first step took 42,000 to 68,000 tokens and about 58,000
-  tokens of files were then read again (the brief, every rule, the playbook, the skills): about 40% of the
-  working room, 13 times in four days and five times within two hours on one of them, on a model with a small
-  affordable window.
+- **Keep what a compaction hands over small** (owner direction; the rule's OD63). `<pack>/.memory/context.md`
+  holds the current state in about 50 lines: the objective, the decisions that stand, what runs (by ID), the
+  blockers, the deadlines, the next steps and the paths of the evidence. It holds no history and no tool output:
+  before the notes are replaced, older detail moves to `<pack>/.memory/archive/`, and the plan and the records
+  keep the rest. The hourly check `pack` flags it over `"kaggle.context_max_lines"` lines (default 60). A
+  superseded direction is removed from `<pack>/instructions.md`, not marked as superseded.
+  - **The first turn after a compaction:** read the card and the notes, take the messages that wait, and run
+    `tools/kaggle_resume.py <slug>` once. It says in about twenty lines what changed since the checkpoint: what
+    needs a decision, what is blocked, what runs and what ended. Choose the next decision, then open what that
+    decision needs. No reload of the read-first set, no scan of the archive, the playbook or the records. Go
+    deeper for a discrepancy, for safety or correctness, for a required review, or when the owner asks.
+  - **The checkpoint:** each time the notes are rewritten (at a milestone, before a compaction) and agree with
+    the records, the master saves `tools/kaggle_resume.py <slug> checkpoint`. A checkpoint saved before the notes
+    are current hides what the notes do not yet say.
+  - **A result you verified yourself:** `tools/kaggle_resume.py <slug> pin <id> [FILE ...]` records the run's
+    record and the files your check rested on (the receipt, the evaluation output, the input manifest; small
+    files, not weights). After a compaction the summary says whether each pin still holds. One that holds saves
+    reading the evidence again to know where the work stands; one that does not is checked again. A run's state
+    alone is never verified evidence, and a pin never stands for a check that is required each time: the fresh
+    independent review, a permission, the checks before a launch or a submit.
+  - **Tool output:** ask for what the step needs, about 1,000 tokens a call. Start with 20 to 40 lines around
+    the place, 5 to 10 matches, the fields of a JSON file or the error lines with their context; `kaggle_runs.py
+    <slug> show <id>` for one record. Take more when correctness needs it, never cut a required verification
+    short, and keep the full evidence in its file.
+
+  In one project each compaction's first step took 42,000 to 68,000 tokens and about 58,000 tokens of files were
+  then read again (the brief, every rule, the playbook, the skills): about 40% of the working room, 13 times in
+  four days and five times within two hours on one of them, on a model with a small affordable window. In
+  another, with a larger window, the first turn after a compaction passed 100,000 tokens through records and
+  logs read whole; its notes then went from 149 lines to 49.
 - **Keep every queue deeper than the next check can drain:** an autopilot that tops lanes up only while run targets
   are unmet lets every lane go idle once the targets are reached. Set each target above what the lanes can run before
   the next check, keep a minimum queue depth per lane, and stage each new candidate on every host of its lane group

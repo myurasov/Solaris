@@ -4574,18 +4574,19 @@ class PackTests(Hourly):
 
     def test_a_file_over_its_setting_is_a_flag_that_names_the_limit_not_the_size(self):
         # at its limit a file is not over it
-        self.write(card=6000, context=200, instructions=80000)
+        self.write(card=6000, context=60, instructions=80000)
         code, out, _ = self.hourly()
         self.assertEqual((code, self.line(out, "pack")),
-                         (0, "pack       card 6.0 KB, context.md 200 lines, instructions.md 80 KB"))
-        self.write(card=6400, context=201, instructions=81000)
+                         (0, "pack       card 6.0 KB, context.md 60 lines, instructions.md 80 KB"))
+        self.write(card=6400, context=61, instructions=81000)
         code, out, _ = self.hourly()
         self.assertEqual(code, 10, out)
         self.assertEqual(self.line(out, "pack"),
-                         "pack       FLAG card 6.4 KB, context.md 201 lines, instructions.md 81 KB")
+                         "pack       FLAG card 6.4 KB, context.md 61 lines, instructions.md 81 KB")
         flag = ("  - pack: the card is over 6 KB: keep one line per rule and point to the section that holds the "
-                "rest; context.md is over 200 lines: it holds the state, not the history; instructions.md is over 80 "
-                "KB: move dated lessons into topic files opened on demand and remove superseded rules\n")
+                "rest; context.md is over 60 lines: keep the current state and move older detail to the archive; "
+                "instructions.md is over 80 KB: move dated lessons into topic files opened on demand and remove "
+                "superseded rules\n")
         self.assertIn(flag, out)
         # the files grow: the sizes are on the line and the flag's text is the same, so it is held back as unchanged
         self.write(card=7500, context=260, instructions=99000)
@@ -4595,7 +4596,7 @@ class PackTests(Hourly):
                          "pack       (unchanged) card 7.5 KB, context.md 260 lines, instructions.md 99 KB")
         self.assertIn("\nunchanged: 1 flag (pack)\n", out)
         # one file back under its limit: another flag, in full
-        self.write(context=150)
+        self.write(context=50)
         code, out, _ = self.hourly()
         self.assertEqual(code, 10, out)
         self.assertIn("  - pack: the card is over 6 KB: keep one line per rule and point to the section that holds "
@@ -4630,7 +4631,7 @@ class PackTests(Hourly):
             f"kaggle.{key} in aipack/.memory/config.json must be a positive number: fix it"
             for key in ("card_max_bytes", "context_max_lines", "instructions_max_kb")) + "\n", out)
         self.assertIn("  - pack: the card is over 6 KB: ", out)
-        self.assertIn("context.md is over 200 lines: ", out)
+        self.assertIn("context.md is over 60 lines: ", out)
 
     def test_a_file_that_cannot_be_read_is_said_and_never_fails_the_pass(self):
         H, P = self.module("kaggle_hourly"), self.module("kaggle_presubmit")
@@ -4646,7 +4647,7 @@ class PackTests(Hourly):
         self.assertRegex(self.line(out, "pack"), r"^pack       card not read \(.+\), context\.md 2 lines$")
         # limits given by the caller, the defaults for the rest
         self.assertEqual(H.pack_line(P, self.pack, {"kaggle.context_max_lines": 1})[1],
-                         "context.md is over 1 lines: it holds the state, not the history")
+                         "context.md is over 1 lines: keep the current state and move older detail to the archive")
 
 
 STANDIN_RUNS = """\

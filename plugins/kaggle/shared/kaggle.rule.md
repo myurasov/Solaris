@@ -1,4 +1,4 @@
-_Rev. 21_
+_Rev. 22_
 
 # Rule: Kaggle (Always-On) <!-- omit in toc -->
 
@@ -8,9 +8,10 @@ when no skill was triggered. The how-to lives in `kaggle-cli.skill.md`.
 In a competition, read the playbook core (`how-to-kaggle.skill.md`) at every session start, the
 kind skill (`kaggle-kind-*.skill.md`) once the facts sheet records the kind, and
 `kaggle-kernels.skill.md` before building a submission. After a compaction read the card
-(`<pack>/card.md`) and `<pack>/.memory/context.md`, and open the playbook or the kind skill when
-the step in hand needs it. A dispatcher (OD60) reads its skill (`kaggle-dispatcher.skill.md`), the
-card and its own notes file instead.
+(`<pack>/card.md`) and `<pack>/.memory/context.md`, take the messages that wait, run
+`tools/kaggle_resume.py <slug>` once and choose the next decision; open the playbook, the kind
+skill or a record only when that decision needs it (OD63). A dispatcher (OD60) reads its skill
+(`kaggle-dispatcher.skill.md`), the card and its own notes file instead.
 
 A Kaggle project's master runs only as an autocode agent (the `autocode` plugin, which this plugin requires). Its
 rule `autocode.rule.md` and its Start skill `autocode-start.skill.md` hold the wakes and their checks, the guard,
@@ -175,6 +176,23 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   (autocode 1.6.0), on its own initiative; on an older server it sets a second job of the same kind under
   another name. Runs of one job share its folder: each run's text names the files that are its own. Never two
   reviews of one build to get the better answer. <!-- OD62 -->
+- A small start after a compaction (owner, 2026-12-20). The notes, `<pack>/.memory/context.md`, hold the
+  current state in about 50 lines: the objective, the decisions that stand, what runs (by ID), the blockers,
+  the deadlines, the next steps and the paths of the evidence. Older detail moves to `<pack>/.memory/archive/`
+  before the notes are replaced, and no tool output is pasted into them. The first turn after a compaction
+  reads the card and the notes, takes the messages that wait and runs `tools/kaggle_resume.py <slug>` once: it
+  says in about twenty lines what changed since the notes were saved, what needs a decision, what is blocked
+  and what runs. Then the next decision is chosen, and a rule, a skill, a record or the archive is opened only
+  when that decision needs it. When the notes are rewritten and agree with the records, the master saves the
+  checkpoint (`tools/kaggle_resume.py <slug> checkpoint`), so the next summary shows only what came after. A
+  result the master verified itself is relied on later only while its record and its evidence files are
+  unchanged (`tools/kaggle_resume.py <slug> pin <id> [FILE ...]`); when one of them changed, it is checked
+  again. A summary, a run's state and a pin are for finding the way: the fresh independent review, a
+  permission and the checks before a launch or a submit are made each time. Ask a tool for what the step
+  needs, about 1,000 tokens a call: 20 to 40 lines around the place, 5 to 10 matches, the fields or the error
+  lines; more when correctness needs it, and a required verification is never cut short. The full evidence
+  stays in its file. This changes no compaction setting: those are autocode's and the owner's. The how-to is
+  the `kaggle-checks` skill (The Resume Summary). <!-- OD63 -->
 - Run browsers headless by default, and close every browser you start. <!-- OD09 -->
 - Track spend (AI, cloud GPUs, other paid services) and show it with each status (the status page, the hour's
   block): autocode counts the session's own AI spend, its subagents and jobs included, and each cost it does

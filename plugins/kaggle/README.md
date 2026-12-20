@@ -7,6 +7,7 @@
   - [Submitting an Entry](#submitting-an-entry)
   - [The Status Page](#the-status-page)
   - [The Live Dashboard](#the-live-dashboard)
+  - [Picking Up After a Compaction](#picking-up-after-a-compaction)
 - [Research and Run Records](#research-and-run-records)
 - [The Phases of a Competition](#the-phases-of-a-competition)
 - [Tools](#tools)
@@ -102,6 +103,23 @@ with its ID, the runs at work on it, what is verified so far, what it waits on, 
 is due. It is drawn from the status file and the run records alone, with no model call, and it redraws when
 one of them changes.
 
+### Picking Up After a Compaction
+
+An agent that runs for days has its history shortened from time to time (a compaction), and must then find
+out where the work stands. The plugin keeps that start small:
+
+- **The notes are short:** the master keeps the current state in about 50 lines, and older detail goes to an
+  archive.
+- **One summary replaces a search:** `kaggle_resume.py <slug>` says in about twenty lines what changed since
+  the notes were saved: what needs a decision, what is blocked, what is running and what has finished.
+- **A checked result is relied on only while nothing under it has changed:** the master can pin a result it
+  verified together with its evidence files, and the summary says whether each pin still holds.
+- **Tool output stays small:** an agent asks a tool for what the step needs, and for more when correctness
+  requires it.
+
+None of this replaces a required check: an independent review, a permission and the checks before a launch or
+a submission are made fresh each time.
+
 ## Research and Run Records
 
 Today's best entry and the research that can close the gap to the goal are planned separately. From the first
@@ -155,6 +173,7 @@ All in `shared/tools/`. None needs an install of its own: the wrapper installs K
 | `kaggle_runs.py` | Run records: creates and lists them, and reports the ones that need attention. |
 | `kaggle_status.py` | Builds the status page from the status file and live figures. |
 | `kaggle_dash.py` | Draws the live dashboard in a terminal from the status file and the run records. |
+| `kaggle_resume.py` | Tells an agent where the work stands after a compaction: what changed since its notes were saved, and whether the results it pinned still hold. |
 | `kaggle_jobs.py` | Keeps the project's autocode jobs as files, with how many runs of each may work at once, and creates one from a template. |
 | `kaggle_scout.py` | Lists the open competitions, with a first look at one. |
 | `kaggle_output.py` | Fetches named files from a very large notebook output. |
@@ -170,7 +189,7 @@ The instruction files the agents read.
 | `kaggle-kind-*` (simulation, tabular, llm-agents, ranking) | Once the kind of contest is known. |
 | [`kaggle-kernels`](shared/kaggle-kernels.skill.md) | Before building a submission. |
 | [`kaggle-cli`](shared/kaggle-cli.skill.md) | For any Kaggle command: the wrapper and sign-in. |
-| [`kaggle-checks`](shared/kaggle-checks.skill.md) | Around a submission and every hour, and for the status page. |
+| [`kaggle-checks`](shared/kaggle-checks.skill.md) | Around a submission and every hour, for the status page, and after a compaction. |
 | [`kaggle-dispatcher`](shared/kaggle-dispatcher.skill.md) | For the dispatcher (its jobs, wake-ups and messages) and the run records. |
 | [`kaggle-leaderboard`](shared/kaggle-leaderboard.skill.md) | To follow the leaderboard and the notebooks' scores. |
 | [`kaggle-discussions`](shared/kaggle-discussions.skill.md) | To watch the forum. |
@@ -196,7 +215,7 @@ A project's settings, all optional: `<pack>/.memory/config.json`, with `<pack>/d
 | `kaggle.status_plan_days` | 3 | How many days of plan items the page lists in full. |
 | `kaggle.research_measure_days` | 3 | A research line this long without a measurement is flagged. |
 | `kaggle.run_ready_minutes` | 30 | A run ready this long and not started needs attention. |
-| `kaggle.card_max_bytes`, `kaggle.context_max_lines`, `kaggle.instructions_max_kb` | 6000, 200, 80 | A larger card, `context.md` or `instructions.md` is flagged. |
+| `kaggle.card_max_bytes`, `kaggle.context_max_lines`, `kaggle.instructions_max_kb` | 6000, 60, 80 | A larger card, `context.md` or `instructions.md` is flagged. |
 | `ai.daily_budget_usd`, `ai.provider_budgets_usd` | none | The daily AI limit, in total and per provider. |
 | `brev.daily_limit_usd` | none | The daily limit for rented cloud GPUs. |
 
@@ -221,9 +240,9 @@ The whole list is in `kaggle.rule.md`.
 ## Install and Requirements
 
 - **The plugin needs** `python3`, `uv` and the `autocode` plugin (OpenCode 2.3.0 or later, connected to an
-  autocode server; several runs of one job at once need autocode 1.6.0 or later). Optional plugins are
-  `reporting` (the status page as a PDF), `resource-sharing` (shared machines), `nvidia-brev` (cloud GPUs) and
-  `browserctl` (forum pages the client cannot list).
+  autocode server; several runs of one job at once need autocode 1.6.0 or later, and an agent's job list shows
+  them from 1.6.2). Optional plugins are `reporting` (the status page as a PDF), `resource-sharing` (shared
+  machines), `nvidia-brev` (cloud GPUs) and `browserctl` (forum pages the client cannot list).
 - **For a new competition,** use `create-project` with the type `kaggle:competition`
   ([`competition.project.md`](competition.project.md)).
 - **For an existing project,** say "install plugin kaggle to `<project>`" (a copy) or "link plugin kaggle to
