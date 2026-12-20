@@ -3,6 +3,8 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.14.2: the dispatcher's compaction follows autocode's own settings (`agent.compact_at`, the owner's). The
+  `kaggle-dispatcher` skill no longer names a size at which the dispatcher compacts itself. No project steps.
 - 0.14.1: the README is rewritten for a first reader: what the plugin is, how the team works, a day in a
   competition, research and run records, the phases, then the tools, the skills and the settings as short
   tables, what stays with the owner, and how to install it. Its five pictures are PNG files drawn by

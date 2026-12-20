@@ -3,7 +3,7 @@ name: kaggle-dispatcher
 triggers: ["dispatcher", "run record", "kaggle_runs", "stamp wake"]
 summary: The dispatcher of a Kaggle project, a second autocode agent beside the master - its whole brief, the run records of kaggle_runs.py, and how the master sets it up and tests it once.
 ---
-_Rev. 1_
+_Rev. 2_
 
 # Skill: kaggle-dispatcher - The Dispatcher and the Run Records <!-- omit in toc -->
 
@@ -124,8 +124,8 @@ waiting on nothing named, a broken file.
 - Its state is in the run records and in `<pack>/.memory/dispatcher.md`, at most 60 lines: the master's ID, its
   wakes, what it watches, what waits and on what. A settled item leaves the file.
 - At a session start and after a compaction it reads this skill, the card and that file, and nothing else.
-- When `autocode_me action=status` shows its context above 80,000 tokens at a turn's end, it calls `autocode_me
-  action=compact`.
+- Its compaction follows autocode's own settings (`agent.compact_at`, the owner's): this skill sets no size of
+  its own.
 - It reads receipts and records, not logs.
 
 ## Setting It Up
@@ -175,9 +175,9 @@ The master does this once; nothing here needs the owner's hand.
 7. **The other agents.** The dispatcher tells the other agents the project deals with (a fleet or host
    manager, sharing peers), one message each: routine matters about hosts, leases and schedules go to it;
    anything for the owner or about a decision goes to the master as before.
-8. **History.** The dispatcher compacts itself as Keeping Its History Short says. An agent cannot change its
-   own compaction threshold: that setting is the owner's. The owner can set one for every dispatcher at once
-   (`autocode settings set agent.compact_at <tokens> --match '*:dispatcher'`); the skill does not depend on it.
+8. **History.** The dispatcher's compaction follows autocode's settings, like every agent's. The threshold
+   (`agent.compact_at`) is the owner's, for one agent or for every dispatcher at once (`autocode settings set
+   agent.compact_at <tokens> --match '*:dispatcher'`); the dispatcher sets no limit of its own.
 9. **Two agents in one folder share its files:** autocode keeps their sessions apart, not their work. The
    dispatcher writes only the run records, its own notes file, the hourly receipts, its messages and the built
    status page. It never edits the plan, the status JSON, the code, an entry or the pack's instructions; when

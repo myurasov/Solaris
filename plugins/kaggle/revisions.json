@@ -345,12 +345,16 @@
       ]
     },
     "shared/kaggle-dispatcher.skill.md": {
-      "rev": 1,
-      "hash": "976ebe17cd8ec698990b4b8923f3a058592db3bd6626041ac41b5f9ad2cf7e37",
+      "rev": 2,
+      "hash": "96bed3befc965dfb71921c8157c60fcc41db28c97edbbc8c3335331ef96a128e",
       "history": [
         {
           "rev": 1,
           "hash": "976ebe17cd8ec698990b4b8923f3a058592db3bd6626041ac41b5f9ad2cf7e37"
+        },
+        {
+          "rev": 2,
+          "hash": "96bed3befc965dfb71921c8157c60fcc41db28c97edbbc8c3335331ef96a128e"
         }
       ]
     },
