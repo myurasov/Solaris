@@ -35,7 +35,7 @@ decisions.
 
 ## How the Team Works
 
-<p align="center"><img src="docs/team.png" alt="Who does what: the owner, the master and the dispatcher, with outside reviewers, jobs, scheduled checks, the fleet manager, the status page and Kaggle around them; the master tells the dispatcher what to run, and the dispatcher passes on to the master only what needs a decision, in one bundle." width="65%"></p>
+<p align="center"><img src="docs/team.png" alt="Who does what: the owner, the planner, the master and the dispatcher, with outside reviewers, jobs, scheduled checks, the fleet manager, the status page and Kaggle around them; the planner puts daily suggestions to the owner and passes on to the master only what the owner approved; the master tells the dispatcher what to run, and the dispatcher passes on to the master only what needs a decision, in one bundle." width="65%"></p>
 
 The master and the dispatcher are agents of the `autocode` plugin, which starts them on a schedule or when a
 message arrives. The master plans, decides and submits. The dispatcher is optional: without one the master does
@@ -56,6 +56,17 @@ both parts. With one, the dispatcher handles the routine:
 
 The master writes to the owner for three things only: a question it may not decide itself, a new best public
 score, and a confirmed research result.
+
+A project may also have a planner, a third agent that only advises. The owner decides whether a project gets one:
+
+- **It reviews the competition once a day** from the project's records and puts at most three suggestions to the
+  owner, each with the reason, the expected effect, the cost and the risk.
+- **The owner approves, rejects or discusses each suggestion.** An approved one goes to the master with the
+  owner's answer, and the master decides how and when to carry it out.
+- **It is where the owner talks about the direction of the project.** The master keeps its own three kinds of
+  message to the owner.
+- **It decides nothing and runs nothing.** Decisions stay with the owner, then with the master.
+- **It starts no exchange with the master,** and it writes to the dispatcher only when the owner asks.
 
 ## A Day in a Competition
 
@@ -191,6 +202,7 @@ The instruction files the agents read.
 | [`kaggle-cli`](shared/kaggle-cli.skill.md) | For any Kaggle command: the wrapper and sign-in. |
 | [`kaggle-checks`](shared/kaggle-checks.skill.md) | Around a submission and every hour, for the status page, and after a compaction. |
 | [`kaggle-dispatcher`](shared/kaggle-dispatcher.skill.md) | For the dispatcher (its jobs, wake-ups and messages) and the run records. |
+| [`kaggle-planner`](shared/kaggle-planner.skill.md) | For the planner: its daily review, its suggestions to the owner, and how it is set up. |
 | [`kaggle-leaderboard`](shared/kaggle-leaderboard.skill.md) | To follow the leaderboard and the notebooks' scores. |
 | [`kaggle-discussions`](shared/kaggle-discussions.skill.md) | To watch the forum. |
 | [`kaggle-sharing`](shared/kaggle-sharing.skill.md) | Before a notebook run: reserving the account's sessions. |
@@ -205,6 +217,7 @@ A project's settings, all optional: `<pack>/.memory/config.json`, with `<pack>/d
 |---|---|---|
 | `kaggle.dispatcher` | none | The dispatcher's agent ID, such as `team:dispatcher`. |
 | `kaggle.dispatcher_bundle_minutes` | 5 | The least minutes between two messages from the dispatcher to the master. |
+| `kaggle.planner` | none | The planner's agent ID, such as `team:planner`. |
 | `kaggle.master_effort`, `kaggle.dispatcher_effort` | none | The effort each agent is expected to run at. |
 | `kaggle.allowed_models` | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-*` | The models an agent may run on without a flag. |
 | `kaggle.review.pool` | none | The outside reviewers and their models. |

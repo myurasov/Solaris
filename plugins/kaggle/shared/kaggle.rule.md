@@ -1,4 +1,4 @@
-_Rev. 22_
+_Rev. 23_
 
 # Rule: Kaggle (Always-On) <!-- omit in toc -->
 
@@ -11,7 +11,8 @@ kind skill (`kaggle-kind-*.skill.md`) once the facts sheet records the kind, and
 (`<pack>/card.md`) and `<pack>/.memory/context.md`, take the messages that wait, run
 `tools/kaggle_resume.py <slug>` once and choose the next decision; open the playbook, the kind
 skill or a record only when that decision needs it (OD63). A dispatcher (OD60) reads its skill
-(`kaggle-dispatcher.skill.md`), the card and its own notes file instead.
+(`kaggle-dispatcher.skill.md`), the card and its own notes file instead, and a planner (OD64) reads
+`kaggle-planner.skill.md`, the card and its own notes file.
 
 A Kaggle project's master runs only as an autocode agent (the `autocode` plugin, which this plugin requires). Its
 rule `autocode.rule.md` and its Start skill `autocode-start.skill.md` hold the wakes and their checks, the guard,
@@ -193,6 +194,22 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   lines; more when correctness needs it, and a required verification is never cut short. The full evidence
   stays in its file. This changes no compaction setting: those are autocode's and the owner's. The how-to is
   the `kaggle-checks` skill (The Resume Summary). <!-- OD63 -->
+- The planner (owner, 2026-12-20: "it will be used for solely planning strategic improvements and next steps so
+  master agent can focus on excution and tactical steps"; "ultimate authority for decisions still stays with
+  owner and master agent (in that order), so planner is more like an advisor and consultant"). On the owner's
+  word a project runs a third autocode agent, the planner, on Fable at xhigh effort unless the owner names
+  another model; its agent ID is the pack's `"kaggle.planner"`. It plans and advises and decides nothing:
+  decisions are the owner's, then the master's. Once a day it reviews how the competition goes, from the
+  project's records, and puts at most three suggestions to the owner for approval, each with what to do, why,
+  the expected effect, the cost and the risk. It is the owner's main point of contact for where the project
+  goes. It writes to the master only what the owner approved, what the owner asked it to pass on, and the
+  answer to a question the master asked, and it writes nothing to the dispatcher unless the owner asks (owner:
+  "it should not actively message with master/dispatcher, in fact never to dispatcher unless owner asks"). An
+  approved suggestion reaches the master with the owner's answer in his words and their time: it is the owner's
+  direction, the master logs it and decides how and when it is carried out, and tells the owner when it sees a
+  reason against it. The master's own messages to the owner (OD55) stay as they are: the planner is no relay
+  between them. The planner runs nothing, sends no entry, spends nothing and edits no file of the project but
+  its own notes. The how-to is the `kaggle-planner` skill. <!-- OD64 -->
 - Run browsers headless by default, and close every browser you start. <!-- OD09 -->
 - Track spend (AI, cloud GPUs, other paid services) and show it with each status (the status page, the hour's
   block): autocode counts the session's own AI spend, its subagents and jobs included, and each cost it does

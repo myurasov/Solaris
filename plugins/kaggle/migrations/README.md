@@ -24,4 +24,5 @@ at most every `kaggle.status_min_hours` hours; the card's new lines and its size
 the wakes handed to the dispatcher; several runs of one job at a time with `max_runs`); `0.17.0.md` (the live
 dashboard `kaggle_dash.py`, run records that say who ran them and when they really started, briefs as files,
 YAGNI switched on, models by job); `0.18.0.md` (notes of about 50 lines with an archive, the resume summary
-`kaggle_resume.py` with its checkpoint and pins, the card's line on what is read after a compaction).
+`kaggle_resume.py` with its checkpoint and pins, the card's line on what is read after a compaction); `0.19.0.md`
+(the planner, an optional third agent that advises: set up only on the owner's word).

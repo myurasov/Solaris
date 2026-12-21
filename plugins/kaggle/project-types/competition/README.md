@@ -70,7 +70,9 @@ The short form of the facts sheet in `{{PACK}}/instructions.md` (Competition Fac
   merges, the final picks, anything public, and model licence consent.
 - **The master session:** an OpenCode 2 session that runs as an autocode agent. The owner starts it, at the
   effort the owner chooses, and opens it again after a reboot where autocode cannot start it by itself. The
-  master starts the dispatcher's session itself.
+  master starts the dispatcher's session itself. On the owner's word the project gets a third agent, the
+  planner, which only advises: once a day it reviews how the competition goes and puts suggestions to the
+  owner for approval.
 - **Standing grant and limits:** the grant is in `{{PACK}}/instructions.md` (Owner's Standing Grant; the answer at
   creation: {{ANSWER_UNATTENDED}}); the daily limits are in the private `{{PACK}}/.memory/config.json`. Any change is
   the owner's.

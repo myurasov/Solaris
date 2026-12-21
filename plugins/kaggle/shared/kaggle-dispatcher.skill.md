@@ -3,7 +3,7 @@ name: kaggle-dispatcher
 triggers: ["dispatcher", "run record", "kaggle_runs", "stamp wake"]
 summary: The dispatcher of a Kaggle project, a second autocode agent beside the master - its whole brief, the run records of kaggle_runs.py, and how the master sets it up and tests it once.
 ---
-_Rev. 6_
+_Rev. 7_
 
 # Skill: kaggle-dispatcher - The Dispatcher and the Run Records <!-- omit in toc -->
 
@@ -49,7 +49,9 @@ autocode, and the master's from the stamp.
    inside what this skill gives the dispatcher (the jobs, the wakes, the run records, the dashboard, the
    machines) it carries out: it logs his words, dated, in `<pack>/.memory/directions.md`, acts, and tells the
    master in its next message. The agent that got the order logs it; the other does not log it again. Anything
-   else of his (research, an entry, a budget, a model) goes to the master at once, in his words.
+   else of his (research, an entry, a budget, a model) goes to the master at once, in his words. A planner (the
+   rule's OD64) writes to the dispatcher only when the owner asked it to, and quotes him: that quote is his word
+   to the dispatcher. The dispatcher sends the planner nothing on its own.
 
 At every wake: start what may start, each with its run record, before any message is written; send the master
 at most one message; bring the notes file up to date; end the turn. Never sleep or poll inside a turn.

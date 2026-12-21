@@ -3,6 +3,13 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.19.0: a planner (the rule's OD64), an optional third agent of a project that plans and advises and decides
+  nothing. Once a day it reviews how the competition goes, from the project's records, and puts at most three
+  suggestions to the owner for approval; an approved one goes to the master with the owner's answer, and the
+  master decides how and when it is carried out. It is the owner's point of contact for the direction of the
+  project, starts no exchange with the master, and writes to the dispatcher only when the owner asks. Its brief
+  is the new `kaggle-planner` skill, and its agent ID is the pack's `"kaggle.planner"`. A project gets a planner
+  only on the owner's word. Steps for a project: `migrations/0.19.0.md`.
 - 0.18.1: `kaggle_resume.py pin` takes evidence under a top-level link the pack declares (`"linked_roots"` in
   `<pack>/housekeeping.json`: a `__data` or `__out` kept on another drive), which it refused as outside the
   project. A pin remembers where such a link pointed, and no longer holds when the link points elsewhere or a

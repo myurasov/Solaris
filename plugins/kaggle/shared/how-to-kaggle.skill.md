@@ -3,7 +3,7 @@ name: how-to-kaggle
 triggers: ["kaggle competition", "compete on kaggle", "new kaggle competition", "kaggle playbook", "how to kaggle"]
 summary: Core of the playbook for competing on Kaggle with an autonomous agent team, read at a session's start and when a phase opens (after a compaction the card and context.md stand for it, and a section is opened when the step in hand needs it) - the first hour and the competition facts sheet, Kaggle access, the kinds of contest and their skills, compute, phases, the research that can close the gap to the goal, honest validation, daily submission discipline, agent organization, research, the base to stack changes on, a pitfalls log, and the settled decisions, each rule with the evidence behind it told as a generic example. The kind skills (kaggle-kind-*), kaggle-kernels (read before building a submission) and the tool skills hold the rest; Kaggle commands go through the kaggle-cli skill's gateway.
 ---
-_Rev. 38_
+_Rev. 39_
 
 # Skill: how-to-kaggle - Competing on Kaggle With an Autonomous Agent Team <!-- omit in toc -->
 
@@ -552,6 +552,12 @@ started and checked apart from the day's entries, and a stall has four answers, 
   them, starts their runs and gets their results, and the master says in plain words what to run. So are the
   wakes, apart from the master's idle guard, its `stamp` and its own turns by the calendar. Its whole brief is the
   `kaggle-dispatcher` skill.
+- **The planner,** an optional third autocode agent on Fable at xhigh effort (the rule's OD64), plans and advises
+  and decides nothing: once a day it reviews how the competition goes and puts suggestions to the owner for
+  approval, and it is the owner's main point of contact. The master gets from it only what the owner approved or
+  asked it to pass on, logs that as the owner's direction, and decides how and when it is carried out. The
+  master sends the planner nothing but a question it wants advice on. Its whole brief is the `kaggle-planner`
+  skill.
 - **Run records:** each run of a job, a worker or a script has one, kept with `tools/kaggle_runs.py <slug>`. A
   worker never waits for a chat reply: its brief ends with `done` (did it run, did its check pass, may the next
   step launch), and it goes on with the next approved step. Its `check` prints only the exceptions, for a wake's

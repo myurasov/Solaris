@@ -140,3 +140,5 @@ The master runs only as an autocode agent, an OpenCode 2 session. The reference 
 - **Dispatcher:** (set up at the master's first session by the kaggle plugin's `kaggle-dispatcher` skill,
   Setting It Up: its agent ID, the same as `kaggle.dispatcher` in `{{PACK}}/.memory/config.json`, and the wakes
   handed to it; none while its test has not passed).
+- **Planner:** (none unless the owner asks for one; then set up by the kaggle plugin's `kaggle-planner` skill,
+  Setting It Up: its agent ID, the same as `kaggle.planner` in `{{PACK}}/.memory/config.json`).

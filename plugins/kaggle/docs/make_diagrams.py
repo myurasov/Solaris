@@ -44,6 +44,7 @@ ROLE = {
     "owner": {"strong": "#f2a007", "tint": "#fdebc4", "deep": "#7a4b00"},
     "master": {"strong": "#3b5bdb", "tint": "#dde5ff", "deep": "#22398f"},
     "dispatcher": {"strong": "#12a05c", "tint": "#d4f3e3", "deep": "#0b5c39"},
+    "planner": {"strong": "#0c9a94", "tint": "#cdf1ee", "deep": "#07605c"},
     "work": {"strong": "#7c4ddb", "tint": "#e9e0fb", "deep": "#48238f"},
     "review": {"strong": "#e0527a", "tint": "#fce0e8", "deep": "#8f1f41"},
     "tool": {"strong": "#5b6b88", "tint": "#e4e9f2", "deep": "#364157"},
@@ -257,14 +258,16 @@ def words(title, caption=None, tcls="t", ccolor=None):
 # ---- 1. who does what -----------------------------------------------------------------------------------------
 
 def team():
-    H = 808
     R = ROLE
     w = Wires()
     out = [head("Who does what",
                 "The dispatcher handles routine work and passes on to the master only what needs a decision.")]
+    p, m = 320, 496    # the top of the planner's tile, and of the two large tiles under it
+    s = m + 280        # the top of the tiles around them
+    H = m + 512
 
-    def big(x, y, role, pic, title, caption):
-        return box(x, y, 290, 180, badge(pic, 56, "rgba(255,255,255,.2)") + words(title, caption, "t"),
+    def big(x, y, role, pic, title, caption, h=180, mark=56):
+        return box(x, y, 290, h, badge(pic, mark, "rgba(255,255,255,.2)") + words(title, caption, "t"),
                    R[role]["strong"], color="#ffffff", style="font-size:22px")
 
     def side(x, y, role, pic, title, caption):
@@ -277,6 +280,17 @@ def team():
                 'justify-content:center;text-align:center;color:#fff;font-size:17.5px;line-height:22px;'
                 f'font-weight:700">{"<br>".join(esc(r) for r in rows)}</div>')
 
+    def lab_before(x, y, text):
+        """Plain text to the left of a connector: its right edge at x, its middle at y."""
+        return (f'<div class="lab" style="right:{W - x}px;top:{y}px;text-align:right;white-space:nowrap">'
+                f'{lines(text)}</div>')
+
+    def lab_ways(x, y, rows):
+        """Like lab with a pictogram a row, for rows of two lines: the pictogram stays beside the first."""
+        inner = "".join(f'<div style="align-items:flex-start"><div style="margin-top:3px">{icon(pic, 17, INK, 2.4)}'
+                        f'</div><span>{lines(text)}</span></div>' for pic, text in rows)
+        return f'<div class="lab" style="left:{x}px;top:{y}px">{inner}</div>'
+
     # the owner and the status page
     out.append(box(40, 124, 290, 84, badge("person", 48, R["owner"]["strong"])
                    + words("The owner", "keeps the important decisions", ccolor=R["owner"]["deep"]),
@@ -287,43 +301,55 @@ def team():
     w.line([(550, 166), (330, 166)], R["page"]["strong"])
     out.append(chip(440, 166, "read any time", R["page"]["deep"]))
 
-    # the owner and the master
-    w.line([(76, 208), (76, 296)], R["owner"]["strong"])
-    out.append(lab(94, 250, ["goal, limits,", "approvals"]))
-    w.line([(216, 296), (216, 208)], R["master"]["strong"])
-    out.append(lab(234, 250, ["questions, new best", "scores, research results"]))
+    # the owner and the master: their two connectors pass the planner on its left
+    w.line([(62, 208), (62, m)], R["owner"]["strong"])
+    out.append(lab(80, (208 + p) // 2, ["goal, limits,", "approvals"]))
+    w.line([(226, m), (226, 208)], R["master"]["strong"])
+    out.append(lab_before(208, m - 70, "questions, new\nbest scores,\nresearch results"))
+
+    # the planner, between the two: it talks with the owner, and the master gets only what the owner approved
+    # (a thinner, dashed connector); nothing goes between the planner and the dispatcher
+    out.append(big(250, p, "planner", "target", "The planner", "plans and advises", 88, 48))
+    w.line([(270, 208), (270, p)], R["owner"]["strong"])
+    w.line([(306, p), (306, 208)], R["planner"]["strong"])
+    out.append(lab_ways(324, (208 + p) // 2, [("down", "talks about where\nthe project goes"),
+                                              ("up", "daily suggestions,\nfor approval")]))
+    w.line([(288, p + 88), (288, m)], R["planner"]["strong"], width=6, dash="10 6.9")
+    out.append(lab(306, (p + 88 + m) // 2, ["only what the owner approved"]))
 
     # the two large tiles, and what goes between them: the master's requests one way, the bundled news the other
-    out.append(big(40, 296, "master", "compass", "The master", "plans, decides, submits"))
-    out.append(big(550, 296, "dispatcher", "tray", "The dispatcher", "runs the routine, the jobs and most wake\u2011ups"))
+    out.append(big(40, m, "master", "compass", "The master", "plans, decides, submits"))
+    out.append(big(550, m, "dispatcher", "tray", "The dispatcher", "runs the routine, the jobs and most wake‑ups"))
     blue = R["master"]["strong"]
-    w.raw(f'<path d="M540,342 L502,306 L502,316 L350,316 Q340,316 340,326 L340,358 Q340,368 350,368 L502,368 '
-          f'L502,378 Z" fill="{blue}" stroke="{blue}" stroke-width="6" stroke-linejoin="round"/>')
-    out.append(arrow_text(348, 316, 170, 52, ["what to run,", "in plain words"]))
-    w.raw(f'<path d="M340,429 L378,384 L378,392 L530,392 Q540,392 540,402 L540,456 Q540,466 530,466 L378,466 '
-          f'L378,474 Z" fill="{INK}" stroke="{INK}" stroke-width="6" stroke-linejoin="round"/>')
-    out.append(arrow_text(380, 392, 158, 74, ["only what needs", "a decision,", "in one bundle"]))
+    w.raw(f'<path d="M540,{m + 46} L502,{m + 10} L502,{m + 20} L350,{m + 20} Q340,{m + 20} 340,{m + 30} '
+          f'L340,{m + 62} Q340,{m + 72} 350,{m + 72} L502,{m + 72} L502,{m + 82} Z" fill="{blue}" stroke="{blue}" '
+          f'stroke-width="6" stroke-linejoin="round"/>')
+    out.append(arrow_text(348, m + 20, 170, 52, ["what to run,", "in plain words"]))
+    w.raw(f'<path d="M340,{m + 133} L378,{m + 88} L378,{m + 96} L530,{m + 96} Q540,{m + 96} 540,{m + 106} '
+          f'L540,{m + 160} Q540,{m + 170} 530,{m + 170} L378,{m + 170} L378,{m + 178} Z" fill="{INK}" '
+          f'stroke="{INK}" stroke-width="6" stroke-linejoin="round"/>')
+    out.append(arrow_text(380, m + 96, 158, 74, ["only what needs", "a decision,", "in one bundle"]))
 
     # the dispatcher builds the status page
-    w.line([(695, 296), (695, 208)], R["dispatcher"]["strong"])
-    out.append(chip(695, 250, "builds", R["dispatcher"]["deep"]))
+    w.line([(695, m), (695, 208)], R["dispatcher"]["strong"])
+    out.append(chip(695, (208 + m) // 2, "builds", R["dispatcher"]["deep"]))
 
     # around them: the reviewers are the master's readers; the jobs, the checks and the machines are the dispatcher's
-    out.append(side(40, 576, "review", "magnifier", "Outside reviewers", "from other vendors"))
-    out.append(side(245, 576, "work", "gear", "Jobs", "one task each"))
-    out.append(side(450, 576, "tool", "clock", "Scheduled checks", "they only read"))
-    out.append(side(655, 576, "calm", "server", "Fleet manager", "shared machines"))
-    w.line([(76, 476), (76, 576)], R["review"]["strong"], tail=True)
-    out.append(lab(94, 526, [("down", "the plan for the day"), ("up", "findings")]))
-    w.line([(570, 476), (570, 526), (337, 526), (337, 576)], R["work"]["strong"], tail=True)
-    out.append(chip(452, 526, "runs and results", R["work"]["deep"]))
-    w.line([(622, 576), (622, 476)], R["tool"]["strong"])
-    out.append(chip(622, 526, "news", R["tool"]["deep"]))
-    w.line([(760, 476), (760, 576)], R["calm"]["strong"], tail=True)
-    out.append(chip(760, 526, "machines", R["calm"]["deep"]))
+    out.append(side(40, s, "review", "magnifier", "Outside reviewers", "from other vendors"))
+    out.append(side(245, s, "work", "gear", "Jobs", "one task each"))
+    out.append(side(450, s, "tool", "clock", "Scheduled checks", "they only read"))
+    out.append(side(655, s, "calm", "server", "Fleet manager", "shared machines"))
+    w.line([(76, m + 180), (76, s)], R["review"]["strong"], tail=True)
+    out.append(lab(94, m + 230, [("down", "the plan for the day"), ("up", "findings")]))
+    w.line([(570, m + 180), (570, m + 230), (337, m + 230), (337, s)], R["work"]["strong"], tail=True)
+    out.append(chip(452, m + 230, "runs and results", R["work"]["deep"]))
+    w.line([(622, s), (622, m + 180)], R["tool"]["strong"])
+    out.append(chip(622, m + 230, "news", R["tool"]["deep"]))
+    w.line([(760, m + 180), (760, s)], R["calm"]["strong"], tail=True)
+    out.append(chip(760, m + 230, "machines", R["calm"]["deep"]))
 
     # Kaggle, under everything
-    out.append(box(40, 716, 800, 56,
+    out.append(box(40, m + 420, 800, 56,
                    f'<div style="flex:none;background:{R["kaggle"]["strong"]};color:#fff;border-radius:12px;'
                    f'padding:7px 18px;font-size:20px;line-height:24px;font-weight:700">Kaggle</div>'
                    f'<div style="font-size:17.5px;line-height:23px;color:{R["kaggle"]["deep"]}">The checks only '
