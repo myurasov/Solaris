@@ -3,7 +3,7 @@ name: how-to-kaggle
 triggers: ["kaggle competition", "compete on kaggle", "new kaggle competition", "kaggle playbook", "how to kaggle"]
 summary: Core of the playbook for competing on Kaggle with an autonomous agent team, read at a session's start and when a phase opens (after a compaction the card and context.md stand for it, and a section is opened when the step in hand needs it) - the first hour and the competition facts sheet, Kaggle access, the kinds of contest and their skills, compute, phases, the research that can close the gap to the goal, honest validation, daily submission discipline, agent organization, research, the base to stack changes on, a pitfalls log, and the settled decisions, each rule with the evidence behind it told as a generic example. The kind skills (kaggle-kind-*), kaggle-kernels (read before building a submission) and the tool skills hold the rest; Kaggle commands go through the kaggle-cli skill's gateway.
 ---
-_Rev. 39_
+_Rev. 40_
 
 # Skill: how-to-kaggle - Competing on Kaggle With an Autonomous Agent Team <!-- omit in toc -->
 
@@ -339,6 +339,14 @@ started and checked apart from the day's entries, and a stall has four answers, 
   Replayed on those records, the check is stalled on 13 of the 17 days on which a note closed the old flag, from
   the fourth day after the last real challenger stopped. A milestone or a remedy date moved later with no new
   evidence is a stall too.
+- **A losing streak on a line calls for a written review and a new direction, never for a stop by count.** After
+  `kaggle.stall_after` candidates in a row not kept on one line (10 unless the pack sets another number), write
+  four lines into the line's record: what came close, what is now closed, a fact that is new, and the direction
+  that follows. The new direction is another part of the problem, not a new wording of the same change. Check
+  first whether the bar is the cause: a best version judged by the runs that chose it
+  ([Validation](#validation)). The line goes on, and it ends by its own evidence, its date or the owner's word,
+  not by the count. A project with a planner gets the same count at its daily review (the `kaggle-planner`
+  skill).
 - **Carry the unresolved error across stops.** A stop names what it ruled out and what it did not
   (`research.decided`). The next challenger takes the same error by another route, or says why a different
   high-upside route gets the time. One project's pilot showed that one route could not reach the hard cases: a
@@ -394,6 +402,19 @@ started and checked apart from the day's entries, and a stall has four answers, 
   shipped). Where holdouts disagree, trust the one that tracks the board, per answer class, and gate that class's
   changes on it (one from other repositories ordered two agent families as the board did; the public set had them
   level). It also exercises environment paths the first never touched.
+- **Decide a candidate on runs that did not select it.** The run that made a candidate look good reads high, so
+  it does not count toward the decision: fresh runs do. A new best is measured again on fresh runs before it
+  becomes the bar for the next candidate. Judged against the lucky runs that chose it, sound candidates lose one
+  after another.
+- **Fix what makes a measurement void before its score is read, and apply it in code:** a side reading that shows
+  a disturbed run (a loaded host, missed time limits, a run cut short), written in the card and computed by the
+  script that records the run. Every report uses the same exclusion as the decision. The run made again after a
+  void one is a real test, since the candidate itself may cause the disturbance.
+- **A decision takes every valid run of a candidate,** computed from the run records, and a run serves one
+  decision only. Nobody picks which runs count.
+- **Changes that each fell just short may be tested together** as one candidate, when they act on different
+  parts, with the record saying it is a combination. Its parts were chosen for looking good, so its first result
+  reads high: it needs the full test on runs none of its parts used.
 - **Calibrate each kind of change on the board:** a holdout that ranks submissions right can still misjudge one kind.
   - An add-on's holdout gain can shrink to almost nothing; one-component swaps can score consistently below the
     prediction (a retrained checkpoint in a strong public notebook lost twice, by about one and two hundredths, while
@@ -554,9 +575,10 @@ started and checked apart from the day's entries, and a stall has four answers, 
   `kaggle-dispatcher` skill.
 - **The planner,** an optional third autocode agent on Fable at xhigh effort (the rule's OD64), plans and advises
   and decides nothing: once a day it reviews how the competition goes and puts suggestions to the owner for
-  approval, and it is the owner's main point of contact. The master gets from it only what the owner approved or
-  asked it to pass on, logs that as the owner's direction, and decides how and when it is carried out. The
-  master sends the planner nothing but a question it wants advice on. Its whole brief is the `kaggle-planner`
+  approval, and it is the owner's main point of contact. The master gets from it what the owner approved or
+  asked it to pass on, logs that as the owner's direction, and decides how and when it is carried out. At a
+  review the planner may also send the master one suggestion for a line that has stalled: advice, which the
+  master weighs. The master sends the planner nothing but a question it wants advice on. Its whole brief is the `kaggle-planner`
   skill.
 - **Run records:** each run of a job, a worker or a script has one, kept with `tools/kaggle_runs.py <slug>`. A
   worker never waits for a chat reply: its brief ends with `done` (did it run, did its check pass, may the next

@@ -307,7 +307,8 @@ def team():
     w.line([(226, m), (226, 208)], R["master"]["strong"])
     out.append(lab_before(208, m - 70, "questions, new\nbest scores,\nresearch results"))
 
-    # the planner, between the two: it talks with the owner, and the master gets only what the owner approved
+    # the planner, between the two: it talks with the owner; the master gets what the owner approved, and a
+    # suggestion when a line of research has stalled
     # (a thinner, dashed connector); nothing goes between the planner and the dispatcher
     out.append(big(250, p, "planner", "target", "The planner", "plans and advises", 88, 48))
     w.line([(270, 208), (270, p)], R["owner"]["strong"])
@@ -315,7 +316,7 @@ def team():
     out.append(lab_ways(324, (208 + p) // 2, [("down", "talks about where\nthe project goes"),
                                               ("up", "daily suggestions,\nfor approval")]))
     w.line([(288, p + 88), (288, m)], R["planner"]["strong"], width=6, dash="10 6.9")
-    out.append(lab(306, (p + 88 + m) // 2, ["only what the owner approved"]))
+    out.append(lab(306, (p + 88 + m) // 2, ["what the owner approved,", "and a stalled line"]))
 
     # the two large tiles, and what goes between them: the master's requests one way, the bundled news the other
     out.append(big(40, m, "master", "compass", "The master", "plans, decides, submits"))

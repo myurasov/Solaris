@@ -3,13 +3,14 @@ name: kaggle-kind-llm-agents
 triggers: ["agent competition", "llm competition", "llm-judged competition", "llm judge", "sampled scorer"]
 summary: Kind notes for Kaggle competitions whose scorer runs a model or an agent - score bands, agent families, repeats, new evaluation hosts and GPU types, zero-weight adapter controls, local judges, per-run time limits, a one-pending-entry limit, structural fixes, model text kept out of the master. Read once the facts sheet records this kind.
 ---
-_Rev. 4_
+_Rev. 5_
 
 # Skill: kaggle-kind-llm-agents - Agent and LLM Scorers <!-- omit in toc -->
 
 - [When This Applies](#when-this-applies)
 - [Validation](#validation)
 - [Submissions](#submissions)
+- [Reply Time](#reply-time)
 - [Pitfalls](#pitfalls)
 
 ## When This Applies
@@ -54,6 +55,21 @@ practice for the kind, without evidence of our own yet.
   8.8% speed on one GPU type against 3.2% on the scorer's, and a timing gate run on the first type charged that
   gap to every adapter). Time the gap on the scorer's GPU type, and judge the trained adapter only by what it
   adds over the zero-weight one.
+- *General practice:* **a handful of public samples of many hidden tasks calls for a wide local set, part of it
+  closed.** When the hidden tasks are of other kinds than the public samples, build a local set of many tasks of
+  the hidden kind from other sources (licence checked, evaluation only, never shipped), scored by your own
+  readers. Trust it once it tracks the board: one agent's local mean against its board score, less the share the
+  public samples give. Keep a second part that no search, worker or agent session may run or read: a job outside
+  their folders runs it and reports only whether a candidate passed. A search that tunes on the open part alone
+  fits it.
+- *General practice:* **read a change by kind of task, not only by the mean.** Group the tasks by properties
+  measured from the runs, never by a task's name: whether the scene changes with no input, what kind of input the
+  task takes, how often an action had a visible effect. Keep one table per candidate and group. A change that
+  helps one group and hurts another reads as nothing in the mean, and a gain on one or two tasks is the usual
+  look of noise: count how many tasks moved.
+- *General practice:* **keep a table of failure kinds, counted from the traces by a script** (an action that had
+  no effect and was sent again, a step cut off by a limit, and the like), and let each change name the kind it
+  aims at. The table says where the next change belongs; a list of ideas alone does not.
 - *General practice:* where a model judges, build a local judge from the hosts' published rubric, prompt and judge
   model, and fit it to public notebooks' board scores. Judges tend to favour longer answers and their own style:
   know whether a gain is quality or bias.
@@ -72,6 +88,19 @@ practice for the kind, without evidence of our own yet.
   blocked until the reset (two of ten slots were lost so). Have the day's entry built and checked a day ahead,
   submit it early in the Kaggle day, and retry each refusal until the reset, at the times the playbook core
   gives (Daily Submission Discipline).
+
+## Reply Time
+
+- *General practice:* **where the scorer gives each decision a fixed time, make reply time a line of work of its
+  own,** apart from the score. Record real inputs once, replay them through the decision path on the scorer's GPU
+  type, and measure the slow end (the 99th percentile, or the share of replies over a safety line below the
+  limit), with the median beside it. A change that leaves the output on every recorded input identical is kept
+  when it is faster, with no scored run. A change that alters an output is a change of behaviour and goes through
+  the score test.
+- *General practice:* **such a measurement takes minutes and has little noise, so it suits an unattended search:**
+  one job, one change per run, in fresh sessions that read the line's record and add to it, with a spend cap per
+  run (the `kaggle-dispatcher` skill sets a project's jobs). Confirm the final gain on inputs the search never
+  replayed, and with real scored runs for timeouts.
 
 ## Pitfalls
 

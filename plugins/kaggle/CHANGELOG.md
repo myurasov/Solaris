@@ -3,6 +3,15 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.20.0: ways of testing and of running research, in the playbook and in the kind skill for agent competitions;
+  no tool changed. Validation: a candidate is decided on runs that did not select it, and a new best is measured
+  again before it becomes the bar; what makes a measurement void is fixed before its score is read and applied in
+  code; a decision takes every valid run of a candidate; changes that each fell just short may be tested
+  together. Research: a losing streak on a line (`"kaggle.stall_after"` candidates in a row not kept, 10 by
+  default) calls for a written review and a new direction, never for a stop by count. Agent competitions: a wide
+  local task set with a closed part, changes read by kind of task, a table of failure kinds, and reply time as a
+  line of work of its own that an unattended job can search. The planner may send the master one suggestion at a
+  review for a line that has stalled (the rule's OD64). Steps for a project: `migrations/0.20.0.md`.
 - 0.19.0: a planner (the rule's OD64), an optional third agent of a project that plans and advises and decides
   nothing. Once a day it reviews how the competition goes, from the project's records, and puts at most three
   suggestions to the owner for approval; an approved one goes to the master with the owner's answer, and the

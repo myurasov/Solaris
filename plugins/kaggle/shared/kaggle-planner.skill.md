@@ -3,7 +3,7 @@ name: kaggle-planner
 triggers: ["planner", "daily review of the competition", "suggestions for approval", "planner.md"]
 summary: The planner of a Kaggle project, an optional third autocode agent that plans and advises and decides nothing - its whole brief, the daily review with suggestions to the owner for approval, what it may write to the master, and how it is set up.
 ---
-_Rev. 1_
+_Rev. 2_
 
 # Skill: kaggle-planner - The Planner and Its Daily Review <!-- omit in toc -->
 
@@ -42,6 +42,9 @@ is `<pack>/plugins/kaggle/tools` (a linked project: where its link file points).
    decides.
 5. **A plan on request.** When the owner or the master asks for a written plan of a line of work, it writes one
    into its folder (Its Notes and Its Wakes) and says where it is.
+6. **A stalled line** (owner, 2026-12-21: "let planner suggest to master during review cycles"). At a review it
+   may send the master one suggestion for a research line that has stalled (The Daily Review, 8). It is advice:
+   the master weighs it.
 
 It does not replace the master's daily plan or the outside reviews of that plan (the `kaggle-reviews` skill): it
 reads their results.
@@ -77,7 +80,9 @@ The wake `review` brings it once a day (Setting It Up, 2). One review, one turn:
    it tests; a shorter way to the same answer; an idea from the forum, the public notebooks or the project's
    own research that was not tried; a risk to the final picks or to the deadline.
 4. **Check each candidate against the records.** Was it tried (the ideas, the run records, the lineage), and
-   what did it give? A suggestion that comes back to something tried says what is different now.
+   what did it give? A suggestion that comes back to something tried says what is different now. Count for each
+   research line the candidates in a row that were not kept (the run records, the status JSON's
+   `research.lines`).
 5. **Choose at most three suggestions,** the ones with the best expected gain for their cost. Fewer is fine,
    and "nothing to change today", with the reason, is a valid review.
 6. **Write the review** into `<pack>/.memory/planner/<YYYY-MM-DD>.md`: where the project stands, each
@@ -87,6 +92,14 @@ The wake `review` brings it once a day (Setting It Up, 2). One review, one turn:
    reject or to discuss, and the path of the review file. A suggestion of an earlier day that still waits for
    his answer is listed as waiting and not put again. Close yesterday's message when it is still open and this
    one carries what it held.
+8. **A stalled line goes to the master too.** When a line's count of step 4 has reached `"kaggle.stall_after"`
+   (10 unless `<pack>/.memory/config.json` sets another number), and the line's record holds no review written
+   since the streak began, send the master one message: the line, the count, what the records show came close,
+   what they show is closed, and the direction the planner would try instead. Say that it is a suggestion from
+   the review and that no answer is needed. The same lines stand in the owner's message of step 7. One message
+   for a line and a streak: the next review does not send it again. Before sending, look whether the bar is the
+   cause (a best version that was never measured again after it was chosen), and say so if it is. The planner
+   suggests no stop of a line by its count: a line ends by its evidence, its date or the owner's word.
 
 A suggestion holds:
 
@@ -116,9 +129,10 @@ remind the master.
 
 ## What Reaches the Master and the Dispatcher
 
-- **The master** gets three things from the planner, each as one message: a suggestion the owner approved; a
+- **The master** gets four things from the planner, each as one message: a suggestion the owner approved; a
   word of the owner's for the master, or one he asked the planner to pass on; the answer to a question the
-  master asked. Nothing else: no question, no reminder, no request for a status, no thanks.
+  master asked; and, at a review, a suggestion for a line that has stalled (The Daily Review, 8). Nothing else:
+  no question, no reminder, no request for a status, no thanks.
 - **The dispatcher** gets nothing from the planner, unless the owner asks the planner in his own words to write
   to it. That message quotes him, with the date and time.
 - **Other agents** (a fleet or host manager, sharing peers) get nothing: the dispatcher speaks for the project.
@@ -131,7 +145,8 @@ remind the master.
 - It edits no file of the project but its own notes, its own folder and its lines in `directions.md`: not the
   plan, the status JSON, the master's or the dispatcher's notes, the run records, the code, the card or the
   pack's instructions. When one of those needs a change, that is a suggestion.
-- It gives the master no order of its own, and it does not follow the master's work with messages.
+- It gives the master no order of its own, and it does not follow the master's work with messages. The
+  suggestion for a stalled line is advice, sent once.
 - It takes nothing the rule reserves for the owner, and asks the owner only for his answer to its suggestions
   and for what it needs in order to plan.
 - It keeps what the owner marked as private in the pack's private memory, and puts none of it into a file that
@@ -180,7 +195,8 @@ manages the project for him, may start the planner's session the same way.
 4. **Record it:** `"kaggle.planner": "<ID>"` in `<pack>/.memory/config.json`, and the planner's model in
    `"kaggle.allowed_models"` when the pack sets that list and it does not match already. The planner writes the
    model and the effort the owner chose into its notes. Add one line to the card: the planner advises, the owner and then the master
-   decide, and the planner writes to the master only what the owner approved or asked it to pass on.
+   decide, and the planner writes to the master only what the owner approved or asked it to pass on, and a
+   suggestion for a stalled line at its review.
 5. **Tell the dispatcher,** in the master's next message to it: the project has a planner, and the planner
    writes to the dispatcher only on the owner's word.
 6. **The owner's session with it** is the one titled "<project> planner": he talks with it there.

@@ -1,4 +1,4 @@
-_Rev. 23_
+_Rev. 24_
 
 # Rule: Kaggle (Always-On) <!-- omit in toc -->
 
@@ -207,7 +207,11 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   "it should not actively message with master/dispatcher, in fact never to dispatcher unless owner asks"). An
   approved suggestion reaches the master with the owner's answer in his words and their time: it is the owner's
   direction, the master logs it and decides how and when it is carried out, and tells the owner when it sees a
-  reason against it. The master's own messages to the owner (OD55) stay as they are: the planner is no relay
+  reason against it. At a review the planner may also send the master one suggestion for a research line
+  that has stalled, with what the records show and a direction it would try instead (owner, 2026-12-21: "let
+  planner suggest to master during review cycles"): it is advice, the master weighs it and owes no answer, and
+  the owner reads the same lines in that day's message. The master's own messages to the owner (OD55) stay as
+  they are: the planner is no relay
   between them. The planner runs nothing, sends no entry, spends nothing and edits no file of the project but
   its own notes. The how-to is the `kaggle-planner` skill. <!-- OD64 -->
 - Run browsers headless by default, and close every browser you start. <!-- OD09 -->

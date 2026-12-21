@@ -25,4 +25,6 @@ the wakes handed to the dispatcher; several runs of one job at a time with `max_
 dashboard `kaggle_dash.py`, run records that say who ran them and when they really started, briefs as files,
 YAGNI switched on, models by job); `0.18.0.md` (notes of about 50 lines with an archive, the resume summary
 `kaggle_resume.py` with its checkpoint and pins, the card's line on what is read after a compaction); `0.19.0.md`
-(the planner, an optional third agent that advises: set up only on the owner's word).
+(the planner, an optional third agent that advises: set up only on the owner's word); `0.20.0.md` (rules of
+testing and of research for new experiments, a stalled line's review, the planner's suggestion for a stalled
+line).
