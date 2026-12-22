@@ -2,6 +2,7 @@
 
 - [What It Is](#what-it-is)
 - [How the Team Works](#how-the-team-works)
+- [Agents as Files](#agents-as-files)
 - [A Day in a Competition](#a-day-in-a-competition)
   - [The Hourly Check](#the-hourly-check)
   - [Submitting an Entry](#submitting-an-entry)
@@ -35,7 +36,7 @@ decisions.
 
 ## How the Team Works
 
-<p align="center"><img src="docs/team.png" alt="Who does what: the owner, the planner, the master and the dispatcher, with outside reviewers, jobs, scheduled checks, the fleet manager, the status page and Kaggle around them; the planner puts daily suggestions to the owner and passes on to the master what the owner approved, and a suggestion when a line of work has stalled; the master tells the dispatcher what to run, and the dispatcher passes on to the master only what needs a decision, in one bundle." width="65%"></p>
+<p align="center"><img src="docs/team.png" alt="Who does what: the owner, the planner, the master and the dispatcher, with jobs, scheduled checks, the fleet manager, optional outside reviewers, the status page and Kaggle around them; the planner puts daily suggestions to the owner and sends the master its findings on the day's plan, what the owner approved, and a suggestion when a line of work has stalled; the master tells the dispatcher what to run, and the dispatcher passes on to the master only what needs a decision, in one bundle." width="65%"></p>
 
 The master and the dispatcher are agents of the `autocode` plugin, which starts them on a schedule or when a
 message arrives. The master plans, decides and submits. The dispatcher is optional: without one the master does
@@ -47,6 +48,7 @@ both parts. With one, the dispatcher handles the routine:
   sets another interval. The message is short and in plain terms, and an urgent matter goes at once.
 - **It runs the jobs:** it creates the project's autocode jobs, starts their runs and receives their results,
   and the master tells it in plain words what to run. A busy job may have several runs at once.
+- **It starts every job from an agent file,** as the next section describes.
 - **It keeps most of the wake-ups:** whatever checks on something or times something is the dispatcher's, and
   the master keeps only its own turns by the calendar.
 - **It speaks for the project to the fleet manager,** where shared machines have one: it asks for machines,
@@ -57,8 +59,10 @@ both parts. With one, the dispatcher handles the routine:
 The master writes to the owner for three things only: a question it may not decide itself, a new best public
 score, and a confirmed research result.
 
-A project may also have a planner, a third agent that only advises. The owner decides whether a project gets one:
+The planner is the third main agent. It only advises, and the owner decides whether a project gets one:
 
+- **It reviews the master's plan each morning.** It reads the plan as the master froze it, looks for what is
+  wrong, unproven or missing, and sends the master its findings, which the master weighs.
 - **It reviews the competition once a day** from the project's records and puts at most three suggestions to the
   owner, each with the reason, the expected effect, the cost and the risk.
 - **The owner approves, rejects or discusses each suggestion.** An approved one goes to the master with the
@@ -73,12 +77,38 @@ A project may also have a planner, a third agent that only advises. The owner de
   the master what to change, and decides which experiments are stopped, kept, limited or put first. Money,
   limits, models, anything public and teams stay with the owner, and the entries and final picks with the master.
 
+## Agents as Files
+
+Each agent's role is written down as a file in the project, so that it can be read, compared and changed
+like any other file.
+
+- **The three main agents each have a brief:** `master.agent.md`, `planner.agent.md` and `dispatcher.agent.md`.
+  A brief says how the role is held in that project, in reasonable detail.
+- **Each kind of job has a job agent,** a short brief of about 30 lines that says what the role owns, what it
+  works from, what it returns and what it never does.
+- **Every job starts from its job agent.** A run reads its role from that file and its task from a written
+  brief, and ends by writing its result into a run record.
+- **The briefs belong to the project.** A new project gets them ready-made and changes them as it learns.
+
+| Job | Job agent | What it does |
+|---|---|---|
+| `build-large` | `build` | A large build: integration, fixes, a build that others depend on. |
+| `build-small` | `build` | One small build or repair with a small spending cap. |
+| `runner` | `runner` | One approved run on a machine: training, data collection, evaluation, timing. |
+| `research` | `research` | One written question, answered before money is spent on it. |
+| `review` | `review` | An independent technical check of one finished candidate. |
+| `experiment-pdf` | `reports` | The owner's report of one experiment. |
+| `plan-pdf` | `reports` | The research plan as a PDF. |
+| `dashboard` | `dashboard` | A refresh of the project's status screen. |
+
+The plugin names no model and no spending cap for a job: the owner and the master choose them.
+
 ## A Day in a Competition
 
 The team runs on a few scheduled wake-ups: one every hour; one after Kaggle's daily reset, when the day's
-submissions become available; one before it, to plan the next day; one in the owner's morning, for an outside
-review of the plan; and one for each deadline. The hourly one is the dispatcher's, where there is one; the
-others are the master's own turns. In between, workers and jobs run experiments on the machines the project was
+submissions become available; one before it, to plan the next day; one in the owner's morning, for the review
+of the plan; and one for each deadline. The hourly one is the dispatcher's, where there is one; the
+others are the master's own turns. In between, jobs run experiments on the machines the project was
 given. No machine sits idle without a written reason, and a problem holds up only the work that
 depends on it.
 
@@ -148,8 +178,8 @@ flags a line that goes too long without one. When research stalls there are four
 writing a note is not one of them: a different experiment with new evidence, a longer run that is still making
 progress, a named obstacle with its fix and date, or a recorded decision to stop.
 
-Every run of a job, a worker or a script has a **run record**, a small file kept with `kaggle_runs.py`. A
-worker never waits for a reply: it writes its result into the record and goes on with the next approved step.
+Every run of a job or a script has a **run record**, a small file kept with `kaggle_runs.py`. A
+run never waits for a reply: it writes its result into the record and goes on with the next approved step.
 The record also says who ran it, on which model, when it really started, and when its first real measurement
 came.
 
@@ -206,8 +236,8 @@ The instruction files the agents read.
 | [`kaggle-kernels`](shared/kaggle-kernels.skill.md) | Before building a submission. |
 | [`kaggle-cli`](shared/kaggle-cli.skill.md) | For any Kaggle command: the wrapper and sign-in. |
 | [`kaggle-checks`](shared/kaggle-checks.skill.md) | Around a submission and every hour, for the status page, and after a compaction. |
-| [`kaggle-dispatcher`](shared/kaggle-dispatcher.skill.md) | For the dispatcher (its jobs, wake-ups and messages) and the run records. |
-| [`kaggle-planner`](shared/kaggle-planner.skill.md) | For the planner: its daily review, its suggestions to the owner, and how it is set up. |
+| [`kaggle-dispatcher`](shared/kaggle-dispatcher.skill.md) | For the dispatcher (its jobs and the agent files they start from, its wake-ups and messages) and the run records. |
+| [`kaggle-planner`](shared/kaggle-planner.skill.md) | For the planner: its morning review of the plan, its daily review, its suggestions to the owner, and how it is set up. |
 | [`kaggle-leaderboard`](shared/kaggle-leaderboard.skill.md) | To follow the leaderboard and the notebooks' scores. |
 | [`kaggle-discussions`](shared/kaggle-discussions.skill.md) | To watch the forum. |
 | [`kaggle-sharing`](shared/kaggle-sharing.skill.md) | Before a notebook run: reserving the account's sessions. |
@@ -227,7 +257,7 @@ A project's settings, all optional: `<pack>/.memory/config.json`, with `<pack>/d
 | `kaggle.stall_after` | 10 | The candidates in a row not kept on one line of research after which it gets a written review and a new direction. |
 | `kaggle.master_effort`, `kaggle.dispatcher_effort` | none | The effort each agent is expected to run at. |
 | `kaggle.allowed_models` | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-*` | The models an agent may run on without a flag. |
-| `kaggle.review.pool` | none | The outside reviewers and their models. |
+| `kaggle.review.pool` | none | Outside reviewers of the daily plan and their models, where the owner wants them beside the planner. |
 | `kaggle.job_models` | none | The model each job is expected to run on; a run on another is flagged. |
 | `kaggle.dash_size` | the terminal's | The live dashboard's width and height, such as `150x100`. |
 | `kaggle.inbox_research` | true | Confirmed research results are sent to the owner. |

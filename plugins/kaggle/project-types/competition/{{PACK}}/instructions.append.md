@@ -51,9 +51,10 @@ the rules and their evidence. Kaggle commands run from the project root; `<tools
 - **Wakes:** the master's clock is its autocode wakes ([Autocode](#autocode)), set at its first start from
   `{{PACK}}/.memory/schedule.json`, which then stays a frozen record (`autocode_wake action=list` is the truth):
   `hourly` with its check, `kaggle-reset` and `next-day-plan` in UTC on the Kaggle reset, `plan-review` in the
-  owner's zone once cross-family review is set up, one-off wakes for the deadlines, and `guard`, the idle guard.
-  The `plan-review` wake is the master's turn to write the day's review package and then to start one run of
-  each `review-<name>` job on it: the jobs have no trigger of their own. The `next-day-plan` wake writes
+  owner's zone where the plan has a reviewer, one-off wakes for the deadlines, and `guard`, the idle guard.
+  The `plan-review` wake is the master's turn to write the day's review package and then to send the planner
+  its path; where outside reviewers are set up, one run of each `review-<name>` job is started on it as well.
+  The `next-day-plan` wake writes
   tomorrow's plan and closes the day with the research ledger: what decision changed, what was stopped, what
   started instead. A new event is a new wake. No session clock runs, and no turn is owed by the hour. Once the
   dispatcher runs ([Autocode](#autocode)), the `hourly` wake is the dispatcher's, and the master keeps a `stamp`
@@ -83,8 +84,15 @@ the rules and their evidence. Kaggle commands run from the project root; `<tools
   `research.lines`), a What Runs Where table (the open run records) and a Next entry line (the JSON's optional
   `next_entry`). A last line `layout warning` of a build is no failed build. The JSON, the PDF and its HTML stay
   out of git: they carry machines and spend.
-- **Run records:** every run of a job, a worker or a script has one, kept with `python3 <tools>/kaggle_runs.py
-  {{ANSWER_COMPETITION}}`. A worker's brief and a job's prompt end with its `done` call, and a worker never
+- **Agents as files:** the three main agents have their briefs in the pack (`{{PACK}}/master.agent.md`,
+  `{{PACK}}/planner.agent.md`, `{{PACK}}/dispatcher.agent.md`), and each kind of job has a compact job agent in
+  `{{PACK}}/jobs/<name>.agent.md` (build, runner, research, review, reports, dashboard). Every job's prompt
+  starts with "Act as `{{PACK}}/jobs/<agent>.agent.md`"; a new kind of job gets its agent file first (the
+  kaggle rule's OD65). The job definitions are the files `{{PACK}}/jobs/<name>.json`, made from the plugin's
+  templates with `python3 <tools>/kaggle_jobs.py new`. The briefs are this project's own: change them as the
+  project learns, and keep the job agents compact.
+- **Run records:** every run of a job or a script has one, kept with `python3 <tools>/kaggle_runs.py
+  {{ANSWER_COMPETITION}}`. A run's brief and a job's prompt end with its `done` call, and a run never
   waits for a reply: it goes on with the next approved step (the plugin's `kaggle-dispatcher` skill, Run
   Records).
 - **Slots:** `submissions/PLAN.md` holds the day's plan before its first submission and tomorrow's before the reset,
@@ -112,13 +120,15 @@ the rules and their evidence. Kaggle commands run from the project root; `<tools
   when the owner set them, are `ai.daily_budget_usd`, `ai.provider_budgets_usd` (a limit per provider) and
   `brev.daily_limit_usd` in `{{PACK}}/.memory/config.json`, each checked on its own at the hourly pass.
 - **Compute** (the owner's answer at creation): {{ANSWER_COMPUTE}}.
+- **The plan's review:** the planner reviews the master's frozen plan each morning (the plugin's
+  `kaggle-planner` skill, The Morning Plan Review); the master weighs its findings and decides.
 - **Cross-family review** (the owner's answer at creation: {{ANSWER_CROSS_REVIEW}}): once set up, models from other
-  vendors review the daily plan, and a pick before it is sent only when the owner asks for that (the kaggle
-  rule's OD61), read-only by their job's prompt. Each reviewer is an autocode job (`review-<name>`) set directly
-  on the reviewer's model, never on a cheaper model that starts it, so that autocode counts and caps what a
-  review costs (the kaggle rule's OD56). The jobs are kept as files in `{{PACK}}/jobs/` with `python3
-  <tools>/kaggle_jobs.py`, and the master starts their runs on the day's review package once it is written (the
-  plugin's `kaggle-reviews` skill).
+  vendors review the daily plan as well, and a pick before it is sent only when the owner asks for that (the
+  kaggle rule's OD61), read-only by their job's prompt. Each reviewer is an autocode job (`review-<name>`) set
+  directly on the reviewer's model, never on a cheaper model that starts it, so that autocode counts and caps
+  what a review costs (the kaggle rule's OD56). The jobs are kept as files in `{{PACK}}/jobs/` with `python3
+  <tools>/kaggle_jobs.py`, and their runs are started on the day's review package once it is written (the
+  plugin's `kaggle-reviews` skill). An outside reviewer is the one job that starts from no agent file.
 - **Direction IDs:** this project numbers its own directions `L01`, `L02`, ... (the directions log, the card, this
   file). The `ODnn` numbers belong to the kaggle plugin's registry: cite them, never mint one.
 - **Git:** one repo at the project root, on `main`. Commit each related group of changes; once the owner has approved
@@ -140,5 +150,7 @@ The master runs only as an autocode agent, an OpenCode 2 session. The reference 
 - **Dispatcher:** (set up at the master's first session by the kaggle plugin's `kaggle-dispatcher` skill,
   Setting It Up: its agent ID, the same as `kaggle.dispatcher` in `{{PACK}}/.memory/config.json`, and the wakes
   handed to it; none while its test has not passed).
-- **Planner:** (none unless the owner asks for one; then set up by the kaggle plugin's `kaggle-planner` skill,
-  Setting It Up: its agent ID, the same as `kaggle.planner` in `{{PACK}}/.memory/config.json`).
+- **Planner** (the owner's answer at creation: {{ANSWER_PLANNER}}): (on yes, set up at the master's first
+  session by the kaggle plugin's `kaggle-planner` skill, Setting It Up: its agent ID, the same as
+  `kaggle.planner` in `{{PACK}}/.memory/config.json`; on no, none until the owner asks for one, and the brief
+  `{{PACK}}/planner.agent.md` waits unused).

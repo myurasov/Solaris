@@ -1,15 +1,16 @@
 ---
 name: kaggle-planner
 triggers: ["planner", "daily review of the competition", "suggestions for approval", "planner.md"]
-summary: The planner of a Kaggle project, an optional third autocode agent that plans and advises and decides nothing - its whole brief, the daily review with suggestions to the owner for approval, what it may write to the master, and how it is set up.
+summary: The planner of a Kaggle project, the third autocode agent, which plans and advises and decides nothing - its general brief, the morning review of the master's plan, the daily review with suggestions to the owner for approval, what it may write to the master, and how it is set up.
 ---
-_Rev. 3_
+_Rev. 4_
 
 # Skill: kaggle-planner - The Planner and Its Daily Review <!-- omit in toc -->
 
 - [What the Planner Is](#what-the-planner-is)
 - [What It Does](#what-it-does)
 - [What It Reads](#what-it-reads)
+- [The Morning Plan Review](#the-morning-plan-review)
 - [The Daily Review](#the-daily-review)
 - [Steering](#steering)
 - [After the Owner's Answer](#after-the-owners-answer)
@@ -21,13 +22,15 @@ _Rev. 3_
 
 ## What the Planner Is
 
-An optional third autocode agent of the project, beside the master and the dispatcher (the rule's OD64; owner,
-2026-12-20), on Fable at xhigh effort unless the owner names another model. It plans strategic improvements and
+The third autocode agent of the project, beside the master and the dispatcher (the rule's OD64; owner,
+2026-12-20), on Fable at xhigh effort unless the owner names another model. A project has one where the owner
+said so, at its creation or later. It plans strategic improvements and
 the next steps, so that the master can keep to carrying the work out. It is an advisor: it decides nothing.
 Decisions are the owner's, then the master's, in that order. On the owner's further word for a project it
 also steers: it checks the work every hour against his aims, corrects the master, and decides which experiments
-go on ([Steering](#steering)). This file is its whole brief, and the how-to for
-setting it up; the card (`<pack>/card.md`) binds it too. Below, `<slug>` is the competition's slug and `<tools>`
+go on ([Steering](#steering)). This file is its general brief, and the how-to for setting it up; its own
+file in the pack, `<pack>/planner.agent.md`, says how the role is held in this project (the rule's OD65), and
+the card (`<pack>/card.md`) binds it too. Below, `<slug>` is the competition's slug and `<tools>`
 is `<pack>/plugins/kaggle/tools` (a linked project: where its link file points).
 
 ## What It Does
@@ -50,17 +53,20 @@ is `<pack>/plugins/kaggle/tools` (a linked project: where its link file points).
    the master weighs it.
 7. **Steering,** only where the owner said so: an hourly check of the work against his aims, and a correction
    to the master where it departs from them ([Steering](#steering)).
+8. **The morning plan review** (owner, 2026-12-22: "reviews are done by planner now"): it reviews the master's
+   frozen plan once each morning and sends the master its findings ([The Morning Plan
+   Review](#the-morning-plan-review)).
 
-It does not replace the master's daily plan or the outside reviews of that plan (the `kaggle-reviews` skill): it
-reads their results.
+It does not replace the master's daily plan: it reviews it. Where the owner also set outside reviewers up (the
+`kaggle-reviews` skill), it reads their results.
 
 ## What It Reads
 
 It reads the project's records and asks nobody. A tool is asked for what the step needs, about 1,000 tokens a
 call (the rule's OD63): the fields, 20 to 40 lines around the place, or 5 to 10 matches.
 
-- At a session start and after a compaction: this skill, the card and its notes file, and nothing else until a
-  task needs it.
+- At a session start and after a compaction: its brief (`<pack>/planner.agent.md`), this skill, the card and
+  its notes file, and nothing else until a task needs it.
 - For a review: the master's notes (`<pack>/.memory/context.md`); the resume summary (`python3
   <tools>/kaggle_resume.py <slug>`, the summary only: `checkpoint`, `pin` and `unpin` are the master's); the
   research lines, the lineage and the outlook in the status JSON (`reports/status.json`); the run records
@@ -70,6 +76,29 @@ call (the rule's OD63): the fields, 20 to 40 lines around the place, or 5 to 10 
   suggestion rests on it.
 - It makes no Kaggle call of its own, not a read either: the project's saved records are its source. When a
   record it needs is missing or old, the review says so.
+
+## The Morning Plan Review
+
+The planner is the reviewer of the master's daily plan (owner, 2026-12-22: "reviews are done by planner now").
+The master's `plan-review` wake is the master's turn to freeze the plan as a review package, a folder
+`__out/review/<MMDD>-plan-review/` with `prompt.md` (the questions and the form of the answer), `STATE.md` (the
+state, written for a reader outside the work) and `files.txt` (the files to review); the `kaggle-reviews` skill
+says how it is written. The master then sends the planner the package's path. One review, one turn:
+
+1. **Read only the package:** `prompt.md`, then `STATE.md`, then the files that `files.txt` names. The plan
+   under review is the frozen one, not what changed since.
+2. **Attack it as `prompt.md` asks:** look for what is wrong, unproven or missing, not for what is fine. Answer
+   each question once, with the file and the line as evidence. Say how the gains the plan can realistically
+   give compare with the gap to the goal.
+3. **Write the review** into `<pack>/.memory/planner/<YYYY-MM-DD>-plan-review.md`: numbered findings by
+   severity, each with its effect on the decision and a concrete fix, then the verdict that `prompt.md` asks
+   for.
+4. **Send the master the findings** in one message, with the path of the review file. The master weighs them
+   and decides (the rule's OD61): a finding is acted on when it names a credible failure and the decision it
+   changes, and no verdict admits a machine, an entry or a spend by itself.
+
+One review of the frozen plan: the planner does not review the same package twice and does not follow the
+findings up with messages. What it found goes into its daily review, where it bears on a suggestion.
 
 ## The Daily Review
 
@@ -173,9 +202,10 @@ remind the master.
 
 ## What Reaches the Master and the Dispatcher
 
-- **The master** gets four things from the planner, each as one message: a suggestion the owner approved; a
+- **The master** gets five things from the planner, each as one message: a suggestion the owner approved; a
   word of the owner's for the master, or one he asked the planner to pass on; the answer to a question the
-  master asked; and, at a review, a suggestion for a line that has stalled (The Daily Review, 8). Nothing else:
+  master asked; the findings of the morning plan review; and, at a review, a suggestion for a line that has
+  stalled (The Daily Review, 8). Nothing else:
   no question, no reminder, no request for a status, no thanks. A planner that steers also sends its hourly
   ask and at most one correction an hour ([Steering](#steering)).
 - **The dispatcher** gets nothing from the planner, unless the owner asks the planner in his own words to write
@@ -188,8 +218,9 @@ remind the master.
 - It decides nothing: no research question, no entry, no pick, no spending, no limit, no model. A planner
   that steers decides one thing, which experiment is stopped, kept, limited or put first, and nothing else of
   these.
-- It runs nothing: no job, no worker, no experiment, no script that writes, no Kaggle command, no machine.
-- It edits no file of the project but its own notes, its own folder and its lines in `directions.md`: not the
+- It runs nothing: no job, no experiment, no script that writes, no Kaggle command, no machine.
+- It edits no file of the project but its own notes, its own folder, its own brief on the owner's word and its
+  lines in `directions.md`: not the
   plan, the status JSON, the master's or the dispatcher's notes, the run records, the code, the card or the
   pack's instructions. When one of those needs a change, that is a suggestion.
 - It gives the master no order of its own, and it does not follow the master's work with messages. The
@@ -204,7 +235,8 @@ remind the master.
 - **Notes:** `<pack>/.memory/planner.md`, at most 60 lines: its ID and the master's, its wakes, the date of the
   last review, the suggestions that are open with their state (put to the owner, approved, passed on, taken
   up), and what the owner asked it to plan. A settled suggestion leaves the file; it stays in its review file.
-- **Folder:** `<pack>/.memory/planner/`, one review file a day and the plans written on request. It is private
+- **Folder:** `<pack>/.memory/planner/`, one review file a day, one plan review a day and the plans written on
+  request. It is private
   memory and is never committed.
 - **Wakes:** `review`, and the idle guard where the autocode plugin's rule asks for one. It watches nothing
   and times nothing, so it holds no other wake. A planner that steers holds `progress` too, and keeps
@@ -214,8 +246,10 @@ remind the master.
 
 ## Setting It Up
 
-Only on the owner's word that the project gets a planner. The master does it once; the owner, or a session that
-manages the project for him, may start the planner's session the same way.
+Only on the owner's word that the project gets a planner: his answer when the project was created, or his word
+later. The master does it once; the owner, or a session that manages the project for him, may start the
+planner's session the same way. Its brief `<pack>/planner.agent.md` is in the pack from the project's creation;
+a project made before has none, and the master writes one from the role as this skill gives it.
 
 1. **The ID and the model.** The ID is the master's own ID with its last part replaced by `planner` (a master
    `x:y:master` gets `x:y:planner`). The model is Fable at xhigh effort, or the one the owner named (the rule's
@@ -229,7 +263,8 @@ manages the project for him, may start the planner's session the same way.
 
    Never with `--standalone` and never with `--server`: a private server ends with the command, and the agent
    would then be offline for good. The start prompt, in one paragraph: "You are the planner of this Kaggle
-   project. Read `<pack>/plugins/kaggle/kaggle-planner.skill.md` and `<pack>/card.md`. Register yourself with
+   project. Act as `<pack>/planner.agent.md`. Read `<pack>/plugins/kaggle/kaggle-planner.skill.md` and
+   `<pack>/card.md`. Register yourself with
    autocode as <ID> (description: Planner of <project>). Write `<pack>/.memory/planner.md` (at most 60 lines).
    Set your wake `review`, once a day at 08:00 (a cron trigger; its text: the daily review of the
    kaggle-planner skill). Then end your turn." Start the command in the background: it returns only when that first turn
@@ -243,8 +278,9 @@ manages the project for him, may start the planner's session the same way.
 4. **Record it:** `"kaggle.planner": "<ID>"` in `<pack>/.memory/config.json`, and the planner's model in
    `"kaggle.allowed_models"` when the pack sets that list and it does not match already. The planner writes the
    model and the effort the owner chose into its notes. Add one line to the card: the planner advises, the owner and then the master
-   decide, and the planner writes to the master only what the owner approved or asked it to pass on, and a
-   suggestion for a stalled line at its review.
+   decide, and the planner writes to the master only what the owner approved or asked it to pass on, the
+   findings of its morning plan review, and a suggestion for a stalled line at its review. The note of the
+   master's `plan-review` wake says: write the review package, then send the planner its path.
 5. **Tell the dispatcher,** in the master's next message to it: the project has a planner, and the planner
    writes to the dispatcher only on the owner's word.
 6. **The owner's session with it** is the one titled "<project> planner": he talks with it there.
@@ -253,5 +289,6 @@ manages the project for him, may start the planner's session the same way.
 
 ## Without a Planner
 
-A project with no `"kaggle.planner"` in its settings has none: the master plans as before, with its daily plan,
-the review of that plan and the strategy review.
+A project with no `"kaggle.planner"` in its settings has none: the master plans as before, with its daily plan
+and the strategy review, and the plan is reviewed by outside reviewers where the owner set them up (the
+`kaggle-reviews` skill).

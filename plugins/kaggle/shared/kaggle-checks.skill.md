@@ -3,7 +3,7 @@ name: kaggle-checks
 triggers: ["presubmit", "pre-submit check", "pre-submit review", "hourly check", "hourly pass", "gated submit", "dashboard", "kaggle_dash", "resume summary", "kaggle_resume"]
 summary: The checks around a Kaggle submission - kaggle_presubmit.py shows what is new since the last pre-submit review (the forum with host posts first, the competition pages, the public notebooks, the board; it reuses a young hourly pass's board and notebook reads and passes by a board read marked unreliable) with a TRIGGERS block, and --ack records the review; kaggle_submit.py makes one gated submit from a submission record (refused without a complete record, which names the entry's kind, its question and what its score decides, a fresh acked check, a finished kernel run and a one-line review; an experiment refused after two inconclusive entries of its mechanism unless new evidence is named; a submit Kaggle refuses is recorded with Kaggle's reason; never retried blindly; --landed records an unclear attempt that the submissions list shows); kaggle_watch.py waits for one score as a watched background job; kaggle_hourly.py is the hourly pass of the read-only checks, run as the check of the hourly autocode wake through its guard kaggle_hourly_check.sh (--check, one pass per hour with a receipt, a quiet hour takes no turn, a wake that is not closed wakes again), as the hour-close of the turn it woke (--close, the status page rebuilt offline at most every kaggle.status_min_hours hours, every receipt since the last close marked handled, their reasons and held news printed in full, the status block), as the master's stamp where a dispatcher runs the pass (--stamp) and as a plain pass by hand, with a line per check, flagging what needs a decision (board jumps, errored submissions with Kaggle's error text, unpushed commits, a master off its allowed models or at another effort than the pack sets, spend limits and a provider over the owner's limit, a stopped peer master, an older plugin copy, a pack file over its size, a stalled own line or, once the status JSON holds the research block, stalled research and a research line with no real measurement, a run record that needs somebody, HTTP 429 as one line; an unchanged flag held back for hours), then a status block for the hour's log, not a message to the owner (outlook, progress, tracks, machine health).
 ---
-_Rev. 20_
+_Rev. 21_
 
 # Skill: kaggle-checks - Pre-Submit Check, Gated Submit, Hourly Pass <!-- omit in toc -->
 
@@ -865,7 +865,8 @@ flag.
 ### The Dispatcher
 
 A project may run a second autocode agent beside the master, the dispatcher (the rule's OD60; the
-`kaggle-dispatcher` skill is its brief and the how-to). It takes the scheduled checks and the routine results,
+`kaggle-dispatcher` skill is its general brief and the how-to; `<pack>/dispatcher.agent.md` is its brief in
+the project). It takes the scheduled checks and the routine results,
 so the `hourly` wake, its check and the hour-close are the dispatcher's, and it wakes the master only for an
 exception. The pack names it: `"kaggle.dispatcher"` is its autocode agent ID. Without that setting the project
 has no dispatcher, and the master does it all as before.

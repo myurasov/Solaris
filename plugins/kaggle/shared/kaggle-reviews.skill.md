@@ -1,9 +1,9 @@
 ---
 name: kaggle-reviews
 triggers: ["outside review", "plan review", "daily review", "review package", "reviewer pool", "cross-family review", "review job", "strategy review", "bounded review", "question our rules", "kaggle_jobs"]
-summary: Outside reviews for a Kaggle team - the daily plan review (a package written for an outsider, with the research block and three fixed questions on it, a pool of reviewers from other model families, the master weighing the union of findings), each reviewer an autocode job set directly on its own model so that autocode counts and caps its cost, review jobs kept as pack files with kaggle_jobs.py, what bounds a review (its checks and its end fixed before it starts, one review of the frozen candidate, a review before each entry only on the owner's word), what guards a reviewer that works inside the project, and the strategy review that questions the team's own rules and ends in one table for the owner.
+summary: Reviews for a Kaggle team - the daily plan review (a package written for an outsider, with the research block and three fixed questions on it, reviewed by the planner and, where the owner asks, by a pool of reviewers from other model families, the master weighing the union of findings), each reviewer an autocode job set directly on its own model so that autocode counts and caps its cost, review jobs kept as pack files with kaggle_jobs.py, what bounds a review (its checks and its end fixed before it starts, one review of the frozen candidate, a review before each entry only on the owner's word), what guards a reviewer that works inside the project, and the strategy review that questions the team's own rules and ends in one table for the owner.
 ---
-_Rev. 6_
+_Rev. 7_
 
 # Skill: kaggle-reviews - Outside Reviews and the Strategy Review <!-- omit in toc -->
 
@@ -16,12 +16,20 @@ _Rev. 6_
 
 ## When to Use
 
-Whenever a model from outside the team is to attack the team's work: the plan of the day, each morning; a
+Whenever the team's work is to be attacked by a reader who did not do it: the plan of the day, each morning; a
 research note before it drives a decision; a pick before it is sent, only when the owner asks for that review
 (the rule's OD61). Also when the owner asks for a strategy review, or the master calls one. The playbook says
-why outside reviews exist (`how-to-kaggle.skill.md`, Agent Organization); this skill is how to run them. The
-team's own `reviewer` persona is a different thing: it is a worker of the master's family and a part of the
-team. What follows under Bounded holds for its reviews too.
+why such reviews exist (`how-to-kaggle.skill.md`, Agent Organization); this skill is how to run them.
+
+**Who reviews the plan.** Where the project has a planner, the planner does (owner, 2026-12-22: "reviews are
+done by planner now"): the master writes the package and sends the planner its path (the `kaggle-planner`
+skill, The Morning Plan Review). Reviewers from other vendors, the pool, run on the same package only where the
+owner asks for them: his answer at the project's creation, or his word later. A project with neither a planner
+nor a pool has no plan review.
+
+The team's own `review` job (its agent is `<pack>/jobs/review.agent.md`) is a different thing: a technical
+check of one frozen candidate, by a model of the team's choice. What follows under Bounded holds for its
+reviews too.
 
 ## Bounded
 
@@ -42,10 +50,14 @@ rule's OD61; owner, 2026-12-19 and 2026-12-01):
 
 ## The Daily Plan Review
 
-One review a day of the plan, before the day's first send, by reviewers that share nothing with the team but
-the package.
+One review a day of the plan, before the day's first send, on a package written for a reader who shares
+nothing with the team but the package: the planner, and the reviewers of the pool where the owner set one up.
 
-**How the pieces relate.** Three things take part, and each does one thing:
+**With a planner** the master's `plan-review` wake is the master's turn to write the day's package and then to
+send the planner its path. The planner reads only the package and sends back its findings; the master weighs
+them as it weighs a pool's. No job is set and no run is started for it.
+
+**How the pieces of an outside review relate.** Three things take part, and each does one thing:
 
 - The master's **`plan-review` wake** is the master's turn to write the day's package and then to start one
   run of each review job, with the package folder as the run's text.
@@ -185,8 +197,8 @@ saved copy and a lost job can be set again. Run the tool from the project root:
 
 | Call | Does |
 |---|---|
-| `kaggle_jobs.py list` | The pack's files against the server's jobs: same, differs (the fields), pack only, server only. |
-| `kaggle_jobs.py new <name> --template plan-review --set KEY=VALUE ...` | A job file from the plugin's template. |
+| `kaggle_jobs.py list` | The pack's files against the server's jobs: same, differs (the fields), pack only, server only. It also names a job that starts from no agent file, or from one that is missing. |
+| `kaggle_jobs.py new <name> --template <template> --set KEY=VALUE ...` | A job file from a template of the plugin: `plan-review` for an outside reviewer, and one for each standard job of a project (the `kaggle-dispatcher` skill, The Jobs). |
 | `kaggle_jobs.py show <name> --tool` | The arguments of the agent's own `autocode_me action=job_set` call. |
 | `kaggle_jobs.py backup [<name> ...]` | Writes the server's definitions into `<pack>/jobs/`. The owner's CLI. |
 | `kaggle_jobs.py apply <name> ...` | Sets the files' definitions on the server. The owner's CLI. |

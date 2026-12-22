@@ -27,4 +27,5 @@ YAGNI switched on, models by job); `0.18.0.md` (notes of about 50 lines with an 
 `kaggle_resume.py` with its checkpoint and pins, the card's line on what is read after a compaction); `0.19.0.md`
 (the planner, an optional third agent that advises: set up only on the owner's word); `0.20.0.md` (rules of
 testing and of research for new experiments, a stalled line's review, the planner's suggestion for a stalled
-line); `0.21.0.md` (a planner that steers, only on the owner's word for the project).
+line); `0.21.0.md` (a planner that steers, only on the owner's word for the project); `0.22.0.md` (agents as files:
+the briefs of the main agents and the job agents, jobs that start from them, the planner's morning plan review).

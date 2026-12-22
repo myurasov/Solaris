@@ -307,8 +307,8 @@ def team():
     w.line([(226, m), (226, 208)], R["master"]["strong"])
     out.append(lab_before(208, m - 70, "questions, new\nbest scores,\nresearch results"))
 
-    # the planner, between the two: it talks with the owner; the master gets what the owner approved, and a
-    # suggestion when a line of research has stalled
+    # the planner, between the two: it talks with the owner; the master gets its findings on the day's plan, what
+    # the owner approved, and a suggestion when a line of research has stalled
     # (a thinner, dashed connector); nothing goes between the planner and the dispatcher
     out.append(big(250, p, "planner", "target", "The planner", "plans and advises", 88, 48))
     w.line([(270, 208), (270, p)], R["owner"]["strong"])
@@ -316,7 +316,8 @@ def team():
     out.append(lab_ways(324, (208 + p) // 2, [("down", "talks about where\nthe project goes"),
                                               ("up", "daily suggestions,\nfor approval")]))
     w.line([(288, p + 88), (288, m)], R["planner"]["strong"], width=6, dash="10 6.9")
-    out.append(lab(306, (p + 88 + m) // 2, ["what the owner approved,", "and a stalled line"]))
+    out.append(lab(306, (p + 88 + m) // 2,
+                   ["findings on the day's plan,", "what the owner approved,", "and a stalled line"]))
 
     # the two large tiles, and what goes between them: the master's requests one way, the bundled news the other
     out.append(big(40, m, "master", "compass", "The master", "plans, decides, submits"))
@@ -336,8 +337,8 @@ def team():
     out.append(chip(695, (208 + m) // 2, "builds", R["dispatcher"]["deep"]))
 
     # around them: the reviewers are the master's readers; the jobs, the checks and the machines are the dispatcher's
-    out.append(side(40, s, "review", "magnifier", "Outside reviewers", "from other vendors"))
-    out.append(side(245, s, "work", "gear", "Jobs", "one task each"))
+    out.append(side(40, s, "review", "magnifier", "Outside reviewers", "if the owner asks"))
+    out.append(side(245, s, "work", "gear", "Jobs", "an agent file each"))
     out.append(side(450, s, "tool", "clock", "Scheduled checks", "they only read"))
     out.append(side(655, s, "calm", "server", "Fleet manager", "shared machines"))
     w.line([(76, m + 180), (76, s)], R["review"]["strong"], tail=True)

@@ -3,6 +3,20 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.22.0: agents as files (the rule's OD65). Each of the three main agents has its brief in the pack
+  (`master.agent.md`, `planner.agent.md`, `dispatcher.agent.md`; the planner's and the dispatcher's in
+  reasonable detail, their skills the general brief), and each kind of job has a compact job agent,
+  `<pack>/jobs/<name>.agent.md`: build, runner, research, review, reports, dashboard. Every job's prompt starts
+  with "Act as `<pack>/jobs/<agent>.agent.md`". The project type seeds the eight briefs (its roles are now
+  `planner` and `dispatcher`; the `worker` and `reviewer` briefs are gone), asks whether to start the planner
+  (default yes), and asks for outside reviewers only as an addition (default no). New job templates for the
+  standard set (`build-large`, `build-small`, `runner`, `research`, `review`, `experiment-pdf`, `plan-pdf`,
+  `dashboard`), with no model and no cap named: `kaggle_jobs.py new` takes the model from
+  `"kaggle.job_models"` or `--set MODEL=`, the cap from `--set RUN_USD=`; `kaggle_jobs.py list` names a job
+  that starts from no agent file or from a missing one. The planner reviews the master's frozen plan each
+  morning (the `kaggle-planner` skill's new section The Morning Plan Review; the rule's OD61 and OD64);
+  reviewers from other vendors run on the plan only where the owner asks for them. Steps for a project:
+  `migrations/0.22.0.md`.
 - 0.21.0: a planner that steers, on the owner's word for a project (`"kaggle.planner_steers"`; the rule's OD64,
   the `kaggle-planner` skill's new section Steering). It asks the master once an hour for its progress, holds
   the work against the owner's aims (the day's entries used, ideas verified fast, every opportunity by

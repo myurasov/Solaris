@@ -3,7 +3,7 @@ name: how-to-kaggle
 triggers: ["kaggle competition", "compete on kaggle", "new kaggle competition", "kaggle playbook", "how to kaggle"]
 summary: Core of the playbook for competing on Kaggle with an autonomous agent team, read at a session's start and when a phase opens (after a compaction the card and context.md stand for it, and a section is opened when the step in hand needs it) - the first hour and the competition facts sheet, Kaggle access, the kinds of contest and their skills, compute, phases, the research that can close the gap to the goal, honest validation, daily submission discipline, agent organization, research, the base to stack changes on, a pitfalls log, and the settled decisions, each rule with the evidence behind it told as a generic example. The kind skills (kaggle-kind-*), kaggle-kernels (read before building a submission) and the tool skills hold the rest; Kaggle commands go through the kaggle-cli skill's gateway.
 ---
-_Rev. 41_
+_Rev. 42_
 
 # Skill: how-to-kaggle - Competing on Kaggle With an Autonomous Agent Team <!-- omit in toc -->
 
@@ -80,14 +80,14 @@ Follow this sequence from minute one; each step's lead links the section with it
      the last review; completion notifications wake the master to review and submit next;
    - each submission is a paired read against a scored base.
 8. **[Research loop](#research-and-ideas):** a ranked ideas backlog with go criteria fixed in advance; parallel
-   workers on free compute, never idle; exploration phases until the owner calls the clean phase
+   runs on free compute, never idle; exploration phases until the owner calls the clean phase
    ([Phases](#phases)); from the first week, at least one independent challenger aimed at the largest error the
    current best cannot fix, and several research lines at once where hardware and budget allow
    ([Research That Can Close the Gap](#research-that-can-close-the-gap)).
 9. **[Agents](#agent-organization):**
    - the master runs as an autocode agent (the autocode plugin's rule and Start skill); it plans, decides and
-     reviews; workers do one bounded job each and write a run record; one adversarial review of each frozen
-     candidate before its Kaggle push;
+     reviews; each job's run carries one brief, acts as its job agent and writes a run record; one adversarial
+     review of each frozen candidate before its Kaggle push;
    - a dispatcher, a second autocode agent, takes the scheduled checks and the routine, and wakes the master only
      for an exception (the `kaggle-dispatcher` skill);
    - one scripted read-only hourly pass, run as the check of the `hourly` wake (`sh tools/kaggle_hourly_check.sh
@@ -131,8 +131,9 @@ Follow this sequence from minute one; each step's lead links the section with it
 - **Data and outputs** live in ignored folders at the project root (`__data/`, `__out/`). Submitted files and their
   code are tracked in `submissions/<NNN>-<mmdd>-<slug>/` (numbered from 001), each with a README: what it
   verifies, the approach and why, what it checks, the result.
-- **Role briefs:** `worker.agent.md` and `reviewer.agent.md` sit beside the master in the pack; copy a missing one
-  from the framework's agent templates.
+- **Agents as files** (the rule's OD65): the briefs of the three main agents sit in the pack (`master.agent.md`,
+  `planner.agent.md`, `dispatcher.agent.md`), and each kind of job has a compact job agent,
+  `<pack>/jobs/<name>.agent.md`, which the job's prompt starts with.
 
 ## Kaggle Access
 
@@ -299,7 +300,7 @@ started and checked apart from the day's entries, and a stall has four answers, 
 - **Start a new method from a setup that is published and proven to work,** with its essential settings as
   published and a list of what differs here; vary it only after it gives its known result. The reference is a
   starting point, not a mandate: which one, and what to vary, is the team's choice.
-- **One objective:** the owner's goal, the same in the card, the daily plan, the worker briefs and the checks (the
+- **One objective:** the owner's goal, the same in the card, the daily plan, the runs' briefs and the checks (the
   status JSON's `research.target`). Plan two things apart: today's best entry, and the research able to close the
   gap to the goal. A new project's default goal is a place that holds on the private board: the public board is
   then evidence only as far as the local test agrees with it, and the final picks are chosen for the private
@@ -310,7 +311,7 @@ started and checked apart from the day's entries, and a stall has four answers, 
 - **At least one protected, independent challenger from the first week:** a line of work that differs materially
   from the current best in its model, data or method (not a setting of it), aimed at the largest measured error
   the current best cannot fix (`research.error`, with its number). Protected: the day's entries take neither its
-  worker nor its compute. Its worker's brief gives an outcome, a budget, a fair small end-to-end test, a
+  jobs nor its compute. Its brief gives an outcome, a budget, a fair small end-to-end test, a
   milestone with a date, and the latest viable start: the deadline less training, validation, packaging, the
   scoring queue and one retry. It starts in the planning cycle that names it, on resources already granted, and
   the delivery path of the current best runs beside it. Blocked: start what removes the block, or the next
@@ -560,10 +561,11 @@ started and checked apart from the day's entries, and a stall has four answers, 
 
 ## Agent Organization
 
-- **Team:** the master plans, decides and delegates; workers run one brief each, each in its own scratch subfolder,
-  and a read-only reviewer attacks each frozen candidate once before it counts, against checks fixed before it
-  starts (the rule's OD61; the pack's `worker.agent.md` and `reviewer.agent.md`, `rules/subagents.rule.md`;
-  take-overs: the `handover` skill).
+- **Team:** the master plans, decides and delegates; the runs of the project's jobs carry one brief each, each
+  in its own scratch subfolder and each acting as its job agent (`<pack>/jobs/<name>.agent.md`: build, runner,
+  research, review, reports, dashboard; the rule's OD65); and the `review` job attacks each frozen candidate
+  once before it counts, read-only, against checks fixed before it starts (the rule's OD61;
+  `rules/subagents.rule.md`; take-overs: the `handover` skill).
 - **The master is an autocode agent,** and only that: its wakes and their checks, the idle guard, watched jobs,
   compaction and reports to the owner follow the autocode plugin's `autocode.rule.md`, and a new session starts
   with its `autocode-start.skill.md`. No session clock runs, and no turn is owed by the hour.
@@ -571,20 +573,21 @@ started and checked apart from the day's entries, and a stall has four answers, 
   (the rule's OD60), takes the scheduled checks, the project's autocode jobs and other agents' messages, settles
   the routine, builds the status page and wakes the master only for an exception. The jobs are its own: it sets
   them, starts their runs and gets their results, and the master says in plain words what to run. So are the
-  wakes, apart from the master's idle guard, its `stamp` and its own turns by the calendar. Its whole brief is the
-  `kaggle-dispatcher` skill.
-- **The planner,** an optional third autocode agent on Fable at xhigh effort (the rule's OD64), plans and advises
-  and decides nothing: once a day it reviews how the competition goes and puts suggestions to the owner for
-  approval, and it is the owner's main point of contact. The master gets from it what the owner approved or
+  wakes, apart from the master's idle guard, its `stamp` and its own turns by the calendar. Its brief in the pack
+  is `dispatcher.agent.md`; the general brief is the `kaggle-dispatcher` skill.
+- **The planner,** the third autocode agent, started where the owner said so, on Fable at xhigh effort (the
+  rule's OD64), plans and advises and decides nothing: each morning it reviews the master's frozen plan and
+  sends the master its findings, once a day it reviews how the competition goes and puts suggestions to the
+  owner for approval, and it is the owner's main point of contact. The master gets from it what the owner approved or
   asked it to pass on, logs that as the owner's direction, and decides how and when it is carried out. At a
   review the planner may also send the master one suggestion for a line that has stalled: advice, which the
   master weighs. Where the owner told it to steer (`"kaggle.planner_steers"`), it also asks for the progress
   every hour, holds the work against his aims, tells the master what to change, and decides which experiment
   is stopped, kept, limited or put first: the master carries that out, or takes its reason against it to the
-  owner. The master sends the planner nothing but a question it wants advice on. Its whole brief is the `kaggle-planner`
-  skill.
-- **Run records:** each run of a job, a worker or a script has one, kept with `tools/kaggle_runs.py <slug>`. A
-  worker never waits for a chat reply: its brief ends with `done` (did it run, did its check pass, may the next
+  owner. The master sends the planner nothing but the path of the day's review package and a question it wants
+  advice on. Its brief in the pack is `planner.agent.md`; the general brief is the `kaggle-planner` skill.
+- **Run records:** each run of a job or a script has one, kept with `tools/kaggle_runs.py <slug>`. A
+  run never waits for a chat reply: its brief ends with `done` (did it run, did its check pass, may the next
   step launch), and it goes on with the next approved step. Its `check` prints only the exceptions, for a wake's
   check. When ready work waits on a busy job, the agent that owns the jobs raises the job's `max_runs`, its
   runs at a time (autocode 1.6.0); never two reviews of one build to get the better answer (the rule's OD62).
@@ -592,7 +595,7 @@ started and checked apart from the day's entries, and a stall has four answers, 
   project with `"yagni.enabled": true` in the pack's settings): prove one real path before widening it, reuse
   what works, add no infrastructure for a case that is not here, and fix what affects the result before what
   does not. Every engineering brief says so.
-- **Worker briefs** follow the subagents rule's task contract and ask for a "New ideas" block and a "for
+- **A run's brief** follows the subagents rule's task contract and asks for a "New ideas" block and a "for
   instructions.md" block. Each launch passes the model (below); a brief keeps each wait to about 270 seconds a
   call, hands longer waits to a background script, and never starts a command with `sleep`.
 - **Calls the owner has not reserved** are taken and written into the project's log (what, when, why): never
@@ -601,18 +604,22 @@ started and checked apart from the day's entries, and a stall has four answers, 
 - **One adversarial review of the frozen candidate before its push to Kaggle** caught real problems every time
   (a missing image pin, uncalibrated thresholds, uncoupled fallbacks, duplicate training rows, a two-factor
   change that needed isolating). It is bounded (the rule's OD61).
-- **Cross-family review:** models from other vendors review the daily plan, and a pick before it is sent only
-  when the owner asks for that, read-only by their job's prompt. A pool of reviewers from other model families
-  reads the same package, written for an outsider, and the master weighs the union of their findings. <!-- OD08 -->
+- **The plan's review:** the planner reviews the master's frozen plan each morning, from a package written for
+  a reader outside the work, and the master weighs its findings (the `kaggle-planner` skill).
+- **Cross-family review,** where the owner asks for it: models from other vendors review the daily plan as well, and
+  a pick before it is sent only when the owner asks for that, read-only by their job's prompt. A pool of reviewers
+  from other model families reads the same package, written for an outsider, and the master weighs the union of
+  their findings. <!-- OD08 -->
 - **Outside reviews are autocode jobs,** one per reviewer (`review-<name>`), each set directly on the
   reviewer's model, never on a cheaper model that starts it (the rule's OD56), and kept as files in
   `<pack>/jobs/` with `tools/kaggle_jobs.py`. The master's `plan-review` wake is its turn to write the day's
-  review package; one run of each job is then started on it, by the dispatcher where the project has one.
+  review package; one run of each job is then started on it, by the dispatcher where the project has one. An
+  outside reviewer is the one job that starts from no agent file: it reads only the package.
   OpenCode's config is the truth for model features, verified with a real call, and autocode's figure for each
   run is the spend of record for the review. The how-to is the `kaggle-reviews` skill. <!-- OD19 -->
-- **Each worker runs on the model `kaggle.rule.md` sets for its kind of job,** passed on every launch, at the
-  master's effort and never above it: the owner chooses that effort per session, no file fixes a level, and the
-  master does not ask for another. A worker is an OpenCode subagent: it runs in the background and its result
+- **Each job and each subagent runs on the model `kaggle.rule.md` sets for its kind of work,** passed on every
+  launch, at the master's effort and never above it: the owner chooses that effort per session, no file fixes a
+  level, and the master does not ask for another. A subagent runs in the background and its result
   comes later, in a turn of its own, so launch it and go on with other work or end the turn, and never sleep or
   poll for it. Long work, or work that must outlive a restart, runs as an autocode job (the autocode rule,
   Workers), which the dispatcher sets and starts where the project has one.

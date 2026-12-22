@@ -1,0 +1,26 @@
+{
+  "_rev": 1,
+  "_comment": [
+    "Template of the job plan-pdf. Its runs act as the job agent reports: the prompt starts with \"Act as",
+    "{{PACK}}/jobs/reports.agent.md\", and that file must be in the pack, since a run reads its role from it.",
+    "Make the job file with `kaggle_jobs.py new plan-pdf --template plan-pdf --set SLUG=<competition slug>",
+    "--set RUN_USD=<dollars>`. {{MODEL}} and {{VARIANT}} come from this job's entry in the pack's",
+    "\"kaggle.job_models\" when it has one (\"provider/model\" or \"provider/model#variant\"); else give --set",
+    "MODEL=<provider/model>, as the session's OpenCode config names it, and --set VARIANT=<variant> (VARIANT=",
+    "for none). The model and the cap are the owner's and the master's choice (the rule's Models by job): the",
+    "plugin names none. {{PACK}} and {{TOOLS}} are filled in by `new` itself. The trigger is fire-only: the",
+    "dispatcher starts each run with its run record's ID and the path of its brief as the run's text. Then",
+    "the agent that owns the jobs sets it from `kaggle_jobs.py show plan-pdf --tool`."
+  ],
+  "name": "plan-pdf",
+  "host": "",
+  "model": "{{MODEL}}",
+  "variant": "{{VARIANT}}",
+  "prompt": "Act as {{PACK}}/jobs/reports.agent.md, the author of the research plan PDF. The text added to this run names the run record's ID and the brief, a file. First step: python3 -B {{TOOLS}}/kaggle_runs.py {{SLUG}} start ID. Read {{PACK}}/plugins/reporting/report.skill.md before writing, and use its HTML, CSS, renderer and layout checks. Follow the brief: the coming research and the recent evidence only. Before finishing, record the result, a failure too: python3 -B {{TOOLS}}/kaggle_runs.py {{SLUG}} done ID --ran yes|no --test pass|fail|none --launch n/a --result TEXT --evidence PATH --needs none|master|owner --next TEXT",
+  "trigger": "fire-only",
+  "to": "",
+  "description": "The research plan as a PDF for the owner, written again on a material change of the plan.",
+  "timeout": "1h",
+  "run_usd": "{{RUN_USD}}",
+  "keep_session": false
+}

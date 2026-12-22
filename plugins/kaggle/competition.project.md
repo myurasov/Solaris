@@ -1,8 +1,8 @@
 ---
 type: competition
 title: Kaggle competition
-summary: One project per Kaggle competition, set up to compete from the first hour - a private git repo at the root, the competition facts sheet with its kind, the first board snapshot and public-notebook survey, the status page, the schedule of wakes with the hourly check, the hard-rules card, and the first plan with the skeleton of the research block.
-defaults: {"mode": "local", "primary": "master", "roles": ["worker", "reviewer"]}
+summary: One project per Kaggle competition, set up to compete from the first hour - a private git repo at the root, the briefs of its three main agents and six job agents, the competition facts sheet with its kind, the first board snapshot and public-notebook survey, the status page, the schedule of wakes with the hourly check, the hard-rules card, and the first plan with the skeleton of the research block.
+defaults: {"mode": "local", "primary": "master", "roles": ["planner", "dispatcher"]}
 plugins: {"required": ["kaggle", "autocode", "reporting"], "optional": ["resource-sharing", "nvidia-brev", "browserctl"]}
 template: project-types/competition
 questions: [{"key": "competition", "ask": "Kaggle competition slug, the path segment after /competitions/ in its URL (a URL is fine: only its slug is recorded)?", "required": true},
@@ -13,10 +13,11 @@ questions: [{"key": "competition", "ask": "Kaggle competition slug, the path seg
   {"key": "data-root", "ask": "Keep the data (__data and __out) on another drive? Give a folder there (empty: inside the project)."},
   {"key": "ai-budget", "ask": "Daily AI spending limit in USD, and a limit per provider where you set one (empty: none)?"},
   {"key": "brev-limit", "ask": "Daily cloud-GPU (Brev) limit in USD (empty: none)?"},
-  {"key": "cross-review", "ask": "Set up cross-family reviews now, other vendors' models reviewing the daily plan (yes, later or no)?", "choices": ["yes", "later", "no"], "default": "yes"},
+  {"key": "planner", "ask": "Start the planner, the third main agent: your main contact, which reviews the plan each morning and puts suggestions to you (yes or no)?", "choices": ["yes", "no"], "default": "yes"},
+  {"key": "cross-review", "ask": "Outside reviews of the daily plan by other vendors' models as well, beside the planner's review (yes, later or no)?", "choices": ["yes", "later", "no"], "default": "no"},
   {"key": "timezone", "ask": "Your timezone for owner-facing times and the owner's day, an IANA name such as Europe/London (empty: owner.timezone, else this machine's)?"}]
 ---
-_Rev. 5_
+_Rev. 6_
 
 # Project Type: Kaggle Competition <!-- omit in toc -->
 
@@ -24,14 +25,15 @@ _Rev. 5_
 - [Setup Steps](#setup-steps)
 - [Hand-Off](#hand-off)
 
-`kaggle:competition`: one project per Kaggle competition, run by an autonomous agent team - a `master` that plans,
-decides and reviews, `worker` briefs for bounded jobs, and a read-only `reviewer`. The master runs only as an
-autocode agent, an OpenCode 2 session with the `autocode` plugin; a second autocode agent, the dispatcher, takes
-its routine wakes (the kaggle rule's OD60). `create-project` asks the questions above in its first batch,
-attaches the required plugins, offers the optional ones, copies the overlay `project-types/competition/` into the
-project root, and then runs the Setup Steps below, so the project ends ready to compete. The know-how stays in
-the kaggle plugin: the playbook core (`how-to-kaggle.skill.md`), the kind skills, the rule and the tool skills;
-this file only sets the project up.
+`kaggle:competition`: one project per Kaggle competition, run by an autonomous agent team - three main agents, each
+with its brief in the pack (a `master` that decides and submits, a `dispatcher` that owns the jobs and the routine,
+a `planner` that reviews and advises), and six job agents, the briefs that the project's jobs start from (the kaggle
+rule's OD65). The master runs only as an autocode agent, an OpenCode 2 session with the `autocode` plugin; the
+dispatcher, a second autocode agent, takes its routine wakes (the kaggle rule's OD60). `create-project` asks the
+questions above in its first batch, attaches the required plugins, offers the optional ones, copies the overlay
+`project-types/competition/` into the project root, and then runs the Setup Steps below, so the project ends ready
+to compete. The know-how stays in the kaggle plugin: the playbook core (`how-to-kaggle.skill.md`), the kind skills,
+the rule and the tool skills; this file only sets the project up.
 
 ## Structure
 
@@ -44,10 +46,20 @@ The shape of the competition projects this type was drawn from; planning keeps i
   the pack's private `.memory/`, harness runtime files, sync markers, Python caches and environments, secrets files,
   the local-only `__*/` folders, the gated submit's lock files, and the status page with its source
   `reports/status.json`, which carry machines and spend.
-- **Personas:** `master` (the primary) plans, decides, reviews and submits; `worker` runs one bounded job per
-  written brief and ends it in a run record; `reviewer` attacks each frozen candidate once before it counts,
-  read-only (the kaggle rule's OD61). All three share `<pack>/instructions.md`; their models and effort follow
-  the kaggle rule. The master runs as an autocode agent (the autocode plugin's rule and Start skill): wakes and
+- **Main agents:** three, each with its brief as a file in the pack (the kaggle rule's OD65): `master` (the
+  primary, `<pack>/master.agent.md`) plans, decides and submits; `dispatcher` (`<pack>/dispatcher.agent.md`)
+  owns the jobs, the runs and the routine wakes; `planner` (`<pack>/planner.agent.md`) reviews the plan,
+  advises the owner and, on his word, steers. The dispatcher's and the planner's briefs say how the role is
+  held in this project, in reasonable detail; the general brief of each is its skill. All share
+  `<pack>/instructions.md`; their models and effort follow the kaggle rule.
+- **Job agents:** six compact briefs in `<pack>/jobs/`, about 30 lines each: `build`, `runner`, `research`,
+  `review`, `reports` and `dashboard` (`<pack>/jobs/<name>.agent.md`). Every job of the project starts from
+  one: its prompt begins with "Act as `<pack>/jobs/<agent>.agent.md`", so a run reads its role from a file and
+  its task from its brief, and ends in a run record. The standard jobs are `build-large` and `build-small`
+  (build), `runner`, `research`, `review`, `experiment-pdf` and `plan-pdf` (reports) and `dashboard`, each made
+  from the plugin's template of the same name (`python3 <tools>/kaggle_jobs.py new <job> --template <job>`).
+  The briefs are the project's own: it changes them as it learns.
+- **The master** runs as an autocode agent (the autocode plugin's rule and Start skill): wakes and
   their checks are its clock, and no session clock runs. Its agent ID, suggested as `<prefix>:kaggle:<short
   name>:master` (`<prefix>` is the agent-ID prefix that `uv run --directory <solaris root> -m solaris.tools.config
   get autocode.id_prefix --dir <project>` prints, `kaggle:<short name>:master` when it prints an empty line; a
@@ -55,15 +67,17 @@ The shape of the competition projects this type was drawn from; planning keeps i
   `<pack>/instructions.md` at its first start.
 - **The dispatcher:** a second autocode agent in the same folder, on Opus 5.5 at high effort with a short
   history (the kaggle rule's OD60). It holds the `hourly` wake and the routine, and wakes the master only for an
-  exception. It has no brief in the pack: the `kaggle-dispatcher` skill, the card and its notes file
-  `<pack>/.memory/dispatcher.md` are all it reads. Its ID is the master's with the last part `dispatcher`, kept
+  exception. It reads its brief `<pack>/dispatcher.agent.md`, the `kaggle-dispatcher` skill, the card and its
+  notes file `<pack>/.memory/dispatcher.md`. Its ID is the master's with the last part `dispatcher`, kept
   as `"kaggle.dispatcher"` in `<pack>/.memory/config.json`. The master sets it up at its first session.
-- **The planner:** none at creation. On the owner's word the project gets a third autocode agent that plans and
-  advises and decides nothing (the kaggle rule's OD64): once a day it reviews how the competition goes and puts
-  suggestions to the owner for approval, and it may send the master one suggestion for a line that has stalled. On the owner's further word it also
-  steers (`"kaggle.planner_steers"`; the `kaggle-planner` skill, Steering). Like the dispatcher it has no brief in the pack: the `kaggle-planner`
-  skill, the card and its notes file `<pack>/.memory/planner.md` are all it reads. Its ID is the master's with
-  the last part `planner`, kept as `"kaggle.planner"` in `<pack>/.memory/config.json`.
+- **The planner:** the third autocode agent, started by the `planner` answer (or later, on the owner's word).
+  It plans and advises and decides nothing (the kaggle rule's OD64): each morning it reviews the master's
+  frozen plan, once a day it reviews how the competition goes and puts suggestions to the owner for approval,
+  and it may send the master one suggestion for a line that has stalled. On the owner's further word it also
+  steers (`"kaggle.planner_steers"`; the `kaggle-planner` skill, Steering). It reads its brief
+  `<pack>/planner.agent.md`, the `kaggle-planner` skill, the card and its notes file
+  `<pack>/.memory/planner.md`. Its ID is the master's with the last part `planner`, kept as `"kaggle.planner"`
+  in `<pack>/.memory/config.json`. The master sets it up at its first session.
 - **Plugins:** `kaggle` (the gateway, the tools, the playbook), `autocode` (the master's wakes, wake checks, idle
   guard, watched jobs and reports to the owner) and `reporting` (renders the status page) are required. The
   compute answer decides which optional ones the project needs: `resource-sharing` for the owner's
@@ -75,9 +89,9 @@ The shape of the competition projects this type was drawn from; planning keeps i
   ```text
   <project>/                 git repo, branch main
     .gitignore*  README.md*  .version  AGENTS.md  CLAUDE.md
-    <pack>/                  master, worker and reviewer briefs; instructions.md (+ the facts sheet, the grant,
-                             the process, Autocode*); spec.md; card.md (the hard-rules card); jobs/ (job
-                             definitions); rules, skills, plugins
+    <pack>/                  master, planner* and dispatcher* briefs; instructions.md (+ the facts sheet, the
+                             grant, the process, Autocode*); spec.md; card.md (the hard-rules card); jobs/ (the
+                             six job agents* and the job definitions); rules, skills, plugins
       .memory/               private: directions, context, config (limits, timezone), schedule, spend ledger,
                              hosts, the guard's state, the dispatcher's notes
     source/                  code workspace: experiments, evaluation, submission kernels
@@ -108,7 +122,8 @@ The shape of the competition projects this type was drawn from; planning keeps i
   | `compute` | the optional plugins, `<pack>/instructions.md`, `README.md`, `reports/status.json` (`resources`) |
   | `data-root` | Step 2: `__data` and `__out` as links to folders on that drive, listed in `<pack>/housekeeping.json` (`linked_roots`); the facts in `<pack>/instructions.md` |
   | `ai-budget`, `brev-limit` | `<pack>/.memory/config.json` (`ai.daily_budget_usd`, `ai.provider_budgets_usd`, `brev.daily_limit_usd`) |
-  | `cross-review` | `<pack>/instructions.md`, the schedule's daily plan review |
+  | `planner` | `<pack>/instructions.md` (the Planner line), the schedule's daily plan review, the master's first hour |
+  | `cross-review` | `<pack>/instructions.md`, the outside reviewers of the daily plan review |
   | `timezone` | `reports/status.json` (`timezone`), `<pack>/.memory/config.json` (`owner.timezone`, the owner's day for the hourly pass) and the `zone` of the schedule's events tied to the owner's day |
 
 - **Planning:** Phase 0 takes one day and proves the whole path (an own baseline, a faithful fork of the best public
@@ -153,8 +168,8 @@ steps go on.
        a yes, write their conditions into the grant's first bullet and into the spec.
    - Fill the Goal of `<pack>/spec.md` from the goal answer.
    - Log the answers as the first dated entries of `<pack>/.memory/directions.md`, numbered `L01` onward (never
-     an `ODnn`: those are the plugin's): the goal, the grant, the compute, the limits, the cross-family review, the
-     timezone.
+     an `ODnn`: those are the plugin's): the goal, the grant, the compute, the limits, the planner, the
+     cross-family review, the timezone.
    - Refresh the table of contents, at the Solaris root:
      `uv run -m solaris.tools.toc --write <project>/<pack>/instructions.md`.
 2. **Git repo at the project root.**
@@ -289,20 +304,23 @@ steps go on.
      cost, its status).
    - `python3 <tools>/kaggle_share.py status`: the other projects on the Kaggle account, and this project's share of
      its sessions and weekly GPU hours; a split the owner directs goes in with `kaggle_share.py config`.
-9. **Cross-family review,** by the `cross-review` answer:
+9. **The plan's reviewers.** With a planner (the `planner` answer), the planner reviews the master's frozen plan
+   each morning (the `kaggle-planner` skill, The Morning Plan Review): nothing to set up here. Outside reviewers
+   from other vendors come on top only by the `cross-review` answer:
    - `yes`: the owner names the reviewing models, from other vendors than the master's. The how-to is the kaggle
-     plugin's `kaggle-reviews` skill (`<pack>/plugins/kaggle/kaggle-reviews.skill.md`). Each reviewer is an
-     autocode job named `review-<name>`, set directly on the reviewer's model and never on a cheaper model
-     that starts it, so that autocode counts and caps what a review costs (the kaggle rule's OD56). Name the
-     reviewers in the pack's settings (`"kaggle.review.pool"` in `<pack>/.memory/config.json`: `{"<name>":
-     {"model": "<provider/model>", "variant": "<variant>"}, ...}`). A job is kept as a file in `<pack>/jobs/`,
-     made with `python3 <tools>/kaggle_jobs.py new review-<name> --template plan-review --set REVIEWER=<name>`
-     (the plugin's template `jobs/plan-review.json`, which takes the model from the pool); the master sets
-     the jobs at its first session, on the owner's approval. A review runs when the master starts it, on the
-     review package the master wrote. Write into `<pack>/instructions.md` what is specific to this project
-     (the reviewers; the daily plan reviewed, a pick before it is sent only when the owner asks, as the kaggle
-     rule's OD61 has it; where reviews land). This session runs no review: the master's first one shows that
-     the setup works. Models the owner cannot name now make it `later`.
+     plugin's `kaggle-reviews` skill (`<pack>/plugins/kaggle/kaggle-reviews.skill.md`). Each reviewer is an autocode
+     job named `review-<name>`, set directly on the reviewer's model and never on a cheaper model that starts it, so
+     that autocode counts and caps what a review costs (the kaggle rule's OD56). Name the reviewers in the pack's
+     settings (`"kaggle.review.pool"` in `<pack>/.memory/config.json`: `{"<name>": {"model": "<provider/model>",
+     "variant": "<variant>"}, ...}`). A job is kept as a file in `<pack>/jobs/`, made with `python3
+     <tools>/kaggle_jobs.py new review-<name> --template plan-review --set REVIEWER=<name>` (the plugin's template
+     `jobs/plan-review.json`, which takes the model from the pool); the dispatcher sets the jobs at the master's
+     first session, on the owner's approval. A review runs when it is started, on the review package the master
+     wrote. An outside reviewer is the one job that starts from no agent file: it stands outside the team and reads
+     only the package. Write into `<pack>/instructions.md` what is specific to this project (the reviewers; the
+     daily plan reviewed, a pick before it is sent only when the owner asks, as the kaggle rule's OD61 has it; where
+     reviews land). This session runs no review: the master's first one shows that the setup works. Models the owner
+     cannot name now make it `later`.
    - `later`, or any answer but yes or no: an `owner_actions` item in `reports/status.json` (name the reviewing
      models).
    - `no`: nothing more.
@@ -332,7 +350,7 @@ steps go on.
         {"name": "next-day-plan", "every": 1440, "at": "<an hour before the next reset, UTC>",
          "note": "tomorrow's plan, and the day's close: what decision changed, what stopped, what started"},
         {"name": "plan-review", "every": 1440, "at": "<the owner's morning, with the owner's UTC offset>",
-         "zone": "<the owner's zone>", "note": "write the review package, then start a run of each review job"},
+         "zone": "<the owner's zone>", "note": "write the review package, then send the planner its path"},
         {"name": "merge-deadline", "at": "<a day before the team merger deadline, UTC>",
          "note": "the last day to merge: tell the owner"},
         {"name": "final-deadline", "at": "<two days before the final submission deadline, UTC>",
@@ -340,14 +358,15 @@ steps go on.
       ]
       ```
 
-      Leave `plan-review` out unless Step 9 set the cross-family review up, and a deadline the competition does not
-      have. The `plan-review` wake is the master's turn to write the day's review package and then to start one
-      run of each `review-<name>` job on it: the jobs have no trigger of their own, so the wake's hour is the
-      review's hour (the `kaggle-reviews` skill). The `next-day-plan` wake closes the day as well: under the day
+      Leave `plan-review` out when the project has neither a planner nor outside reviewers (Step 9), and a deadline
+      the competition does not have. The `plan-review` wake is the master's turn to write the day's review package
+      and then to send the planner its path; where Step 9 set outside reviewers up, one run of each `review-<name>`
+      job is started on it as well (its note then says so). Neither has a trigger of its own, so the wake's hour is
+      the review's hour (the `kaggle-reviews` skill). The `next-day-plan` wake closes the day as well: under the day
       in `submissions/PLAN.md` it asks for the research ledger, a line each for what decision changed, what was
-      stopped and what started instead (the playbook's Research That Can Close the Gap). Give `hourly` a minute
-      that no other project on the Kaggle account uses, so that their reads do not collide. The guard is no
-      event: the master sets it at its Start, as the autocode rule gives it.
+      stopped and what started instead (the playbook's Research That Can Close the Gap). Give `hourly` a minute that
+      no other project on the Kaggle account uses, so that their reads do not collide. The guard is no event: the
+      master sets it at its Start, as the autocode rule gives it.
     - `wakes.py` carries no check, so the `hourly` event's note records it, and the master adds it when it sets the
       wake: `check="sh <tools>/kaggle_hourly_check.sh <competition>"` with `check_timeout=5m`. The wrapper runs
       `kaggle_hourly.py <competition> --check` and lets exit 1 through only for a verified quiet pass, so a crashed
@@ -362,6 +381,14 @@ steps go on.
       itself. This session creates no agent: write that task into `<pack>/.memory/context.md` (Step 12); the
       Dispatcher line under "Autocode" in `<pack>/instructions.md` waits for the master to fill it. If the
       skill's test fails, the project runs without one and the master keeps the `hourly` wake.
+    - The planner, by the `planner` answer. `yes`: the master starts it at its first session, as the
+      `kaggle-planner` skill says (Setting It Up), and records its ID as `"kaggle.planner"`; write that task
+      into `<pack>/.memory/context.md` too. `no`: the brief `<pack>/planner.agent.md` stays in the pack unused
+      until the owner asks for a planner, and the Planner line of `<pack>/instructions.md` says so.
+    - The briefs. The overlay wrote `<pack>/planner.agent.md`, `<pack>/dispatcher.agent.md` and the six job
+      agents `<pack>/jobs/<name>.agent.md`. Read each once and fit it to this competition where it names
+      something the project does not have (a machine, a reports folder). At the Solaris root, `uv run -m
+      solaris.tools.agents --check --dir <project>` validates the three main agents' briefs.
     - On a board of thousands of teams the medal lines' scores move a little in most hours, and by default any
       move of a line that is not below our own place wakes: set `"kaggle.wake_line_move"` in `<pack>/.memory/config.json` to the smallest move, in score
       units, that would change a decision (the `kaggle-checks` skill names the other settings of the check).
@@ -391,14 +418,16 @@ steps go on.
       - never probe hidden scorers or hidden test data;
       - credentials are never printed, copied or committed;
       - the main session never prints agent prompts, model outputs, trajectories or long third-party text
-        (workers and counting scripts read them);
+        (job runs and counting scripts read them);
       - when unsure, take the option that moves the public board faster, act, then record it;
       - every granted machine and GPU carries useful, independent work, or has a recorded reason, its next
         action and the time to look again; a blocker holds only the work that depends on it, the next job is
         ready before the current one ends, and the smallest real run comes first (the rule's OD58, OD59);
       - the dispatcher holds the `hourly` wake and the routine and wakes the master only for an exception; it
         decides no research question, sends no entry, takes no new spending decision and raises no limit; a
-        worker ends its run in a run record and never waits for a reply (the rule's OD60);
+        job's run ends in a run record and never waits for a reply (the rule's OD60);
+      - every job starts from its agent file, `<pack>/jobs/<agent>.agent.md`, and a new kind of job gets its
+        agent file first (the rule's OD65);
       - calls the owner has not reserved are taken and logged, never asked; write to the owner only for a
         decision that is the owner's, a new best public score and a verified result of a research line (the
         rule's OD55); answer the owner first, in about 100 words, ending with a status list of about 30 words;
@@ -426,7 +455,7 @@ steps go on.
       checked expectation, and the kind skill may change the order. Each slot gets its purpose, a prediction with an
       interval, the rule its score triggers and the runway cutoff; then tomorrow's outline.
     - `research/ideas.md`: at least five `new` ideas, ranked, each with its source and go criterion; and the first
-      research jobs for workers: the past winners' writeups of two or three similar closed competitions
+      research jobs: the past winners' writeups of two or three similar closed competitions
       (`research/past-winners/summary.md`) and the top-teams track.
     - `reports/status.json`: `summary`, dated `plan` items (setup done, the Phase 0 day, the first scores, the phase
       of the owner's goal) and `pick`; the overlay seeds `outlook`, `lineage` and `tracks` empty, for the master to
@@ -455,8 +484,10 @@ steps go on.
       reports/status.json`, then build the page with `python3 <tools>/kaggle_status.py`.
     - `<pack>/.memory/context.md`, Session Context: Now, Next actions (the master's first hour: start as an
       autocode agent with the autocode Start skill, which sets the wakes from the schedule, the `hourly` check and
-      the guard; read the playbook core and the kind skill; set the review jobs when Step 9 set the review up;
-      set up the dispatcher by the `kaggle-dispatcher` skill's Setting It Up, with its one test; build Phase 0's
+      the guard; read the playbook core and the kind skill; set up the dispatcher by the `kaggle-dispatcher`
+      skill's Setting It Up, with its one test, and have it make and set the jobs the first plan needs from
+      the plugin's templates, and the outside review jobs when Step 9 set them up; start the planner by the
+      `kaggle-planner` skill's Setting It Up when the `planner` answer is yes; build Phase 0's
       candidates; and whatever earlier steps left there, such as the data download), Open
       questions, Decisions.
 13. **Commit.** Commit the setup on `main`, locally, as one imperative line (for example
@@ -480,12 +511,13 @@ Tell the owner, briefly:
   autocode server's own, in OpenCode's background service, where the session comes back by itself after a
   restart), open OpenCode 2 in the project folder, on Opus 5.5 or the model the owner names (that one goes into
   `"kaggle.allowed_models"` of `<pack>/.memory/config.json`), at the effort the owner chooses: the effort is the
-  owner's choice for each session, no file fixes it, and workers never run above it. Give it: "Act as the
+  owner's choice for each session, no file fixes it, and a job never runs above it. Give it: "Act as the
   project's primary persona and run as autocode agent `<prefix>:kaggle:<short name>:master`: follow
   `<pack>/plugins/autocode/autocode-start.skill.md`." The master registers, records its agent ID and this prompt
   under "Autocode" in `<pack>/instructions.md`, reads the read-first set, the playbook core and the kind skill,
   sets the wakes from the schedule (the `hourly` wake with its check) and the guard, starts the dispatcher and
-  hands it the `hourly` wake (the `kaggle-dispatcher` skill, Setting It Up), and works through
+  hands it the `hourly` wake (the `kaggle-dispatcher` skill, Setting It Up), starts the planner when the owner
+  asked for one (the `kaggle-planner` skill, Setting It Up), and works through
   `submissions/PLAN.md`; the first hourly check comes within the hour. Stay for its first minutes to answer the
   permission prompts of the recurring commands (the gateway and the plugin tools, read-only git) and to approve
   the jobs it sets, or allow the commands in OpenCode.

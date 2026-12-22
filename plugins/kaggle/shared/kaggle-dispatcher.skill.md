@@ -1,9 +1,9 @@
 ---
 name: kaggle-dispatcher
 triggers: ["dispatcher", "run record", "kaggle_runs", "stamp wake"]
-summary: The dispatcher of a Kaggle project, a second autocode agent beside the master - its whole brief, the run records of kaggle_runs.py, and how the master sets it up and tests it once.
+summary: The dispatcher of a Kaggle project, a second autocode agent beside the master - its general brief, the jobs with the agent files they start from, the run records of kaggle_runs.py, and how the master sets it up and tests it once.
 ---
-_Rev. 7_
+_Rev. 8_
 
 # Skill: kaggle-dispatcher - The Dispatcher and the Run Records <!-- omit in toc -->
 
@@ -20,11 +20,12 @@ _Rev. 7_
 
 ## What the Dispatcher Is
 
-A second autocode agent of the project, beside the master (the rule's OD60; owner, 2026-12-19), on Opus 5.5 at
-high effort with a short history. Every wake of the master loads the master's long history, so the routine
-wakes go to the dispatcher. This file is its whole brief, and the master's how-to; the card (`<pack>/card.md`)
-binds both. Below, `<slug>` is the competition's slug and `<tools>` is `<pack>/plugins/kaggle/tools` (a linked
-project: where its link file points).
+A second autocode agent of the project, beside the master (the rule's OD60; owner, 2026-12-19), on Opus 5.5 at high
+effort with a short history. Every wake of the master loads the master's long history, so the routine wakes go to
+the dispatcher. This file is its general brief, and the master's how-to; its own file in the pack,
+`<pack>/dispatcher.agent.md`, says how the role is held in this project (the rule's OD65), and the card
+(`<pack>/card.md`) binds both. Below, `<slug>` is the competition's slug and `<tools>` is
+`<pack>/plugins/kaggle/tools` (a linked project: where its link file points).
 
 ## What It Takes Over
 
@@ -77,6 +78,30 @@ of the master's would wake the master with every result.
 - **It sets every job** (`autocode_me action=job_set`), from the job's file in `<pack>/jobs/` (`python3
   <tools>/kaggle_jobs.py show <name> --tool` prints the arguments), and keeps that file for each job it sets.
   The master sets no job.
+- **Every job starts from an agent file** (the rule's OD65; owner, 2026-12-22: "jobs should start wit them").
+  A job agent is a compact brief of about 30 lines, `<pack>/jobs/<agent>.agent.md`: what the role owns, what
+  it works from, what it returns, with the `done` call, and what it never does. A job's prompt begins with
+  "Act as `<pack>/jobs/<agent>.agent.md`", so a run reads its role from that file and its task from its
+  brief, and the prompt itself stays short. A new kind of job gets its agent file first; a brief that no job
+  uses is removed. `python3 <tools>/kaggle_jobs.py list` names a job that starts from no agent file, or from
+  one that is missing. The one exception is an outside reviewer of the pool (the `kaggle-reviews` skill): it
+  stands outside the team and reads only its review package.
+- **The standard set.** Each job is made from the plugin's template of the same name: `python3
+  <tools>/kaggle_jobs.py new <job> --template <job> --set SLUG=<slug> --set RUN_USD=<dollars>`. The template
+  names no model and no cap: the model comes from the job's entry in `"kaggle.job_models"`, or `--set
+  MODEL=<provider/model>` and `--set VARIANT=<variant>`. A job is made and set when the master's plan first
+  needs it.
+
+  | Job | Agent | What it does |
+  |---|---|---|
+  | `build-large` | `build` | A large build: integration, fixes, a build that others depend on. |
+  | `build-small` | `build` | One small, capped build or repair. |
+  | `runner` | `runner` | One admitted run on a machine: training, collection, evaluation, timing. |
+  | `research` | `research` | One written question answered before money is spent on it. |
+  | `review` | `review` | An independent technical check of one frozen candidate. |
+  | `experiment-pdf` | `reports` | The owner's report of one experiment. |
+  | `plan-pdf` | `reports` | The research plan as a PDF. |
+  | `dashboard` | `dashboard` | A refresh of the project's status screen, where the project keeps one of its own. |
 - **It starts every run** (`autocode_me action=run job=<name> text=...`), each with its run record, and gets
   every result: it writes the result into the record and settles it as What Reaches the Master says. The
   master starts no run.
@@ -176,7 +201,7 @@ is in the run records and on the status page.
 
 ## Run Records
 
-One JSON file per run of a job, a worker or a script, in `__data/kaggle/<slug>/runs/<id>.json`, written only
+One JSON file per run of a job or a script, in `__data/kaggle/<slug>/runs/<id>.json`, written only
 with `python3 <tools>/kaggle_runs.py <slug> COMMAND`:
 
 ```text
@@ -201,8 +226,8 @@ step that depends on it start (`--launch`). A command that ended well with a che
 --test fail --launch held`. `--needs` says who must decide before `--next`. `--measured` marks a real
 measurement: a number on real data or from a real scorer, not a build, a smoke test or a check on made-up data.
 
-A worker never waits for a chat reply: its brief, and a job's prompt, end with `done`, and it goes on with the
-next approved step.
+A run never waits for a chat reply: its brief, and its job agent's file, end with `done`, and it goes on with
+the next approved step.
 
 **The record says who ran it, and when it really started.** The dispatcher makes a job's record `ready` and
 starts the run; the run's own first step is `start`, which stamps the start and, inside a job's run, fills in
@@ -226,7 +251,8 @@ waiting on nothing named, a broken file.
 - Its state is in the run records and in `<pack>/.memory/dispatcher.md`, at most 60 lines: the master's ID, its
   wakes, what it watches, what waits and on what, the list "For the master" and the time of its last
   message to the master. A settled item leaves the file.
-- At a session start and after a compaction it reads this skill, the card and that file, and nothing else.
+- At a session start and after a compaction it reads its brief (`<pack>/dispatcher.agent.md`), this skill, the
+  card and that file, and nothing else.
 - Its compaction follows autocode's own settings (`agent.compact_at`, the owner's): this skill sets no size of
   its own.
 - It reads receipts and records, not logs, and asks a tool for what the step needs (the rule's OD63): about
@@ -252,7 +278,8 @@ The master does this once; nothing here needs the owner's hand.
 
    Never with `--standalone` and never with `--server`: a private server ends with the command, and the agent
    would then be offline for good. The start prompt, in one paragraph: "You are the dispatcher of this Kaggle
-   project. Read `<pack>/plugins/kaggle/kaggle-dispatcher.skill.md` and `<pack>/card.md`. Register yourself
+   project. Act as `<pack>/dispatcher.agent.md`. Read `<pack>/plugins/kaggle/kaggle-dispatcher.skill.md` and
+   `<pack>/card.md`. Register yourself
    with autocode as <ID> (description: Dispatcher of <project>). Write `<pack>/.memory/dispatcher.md` (what you
    watch, what waits, at most 60 lines). Set your wakes as the skill says. Then end your turn." Start the
    command in the background: it returns only when that first turn ends. Give the session the approvals the
@@ -273,7 +300,9 @@ The master does this once; nothing here needs the owner's hand.
    - every other wake of the master's that looks at something or times something (The Wakes): cancelled at the
      master and set by the dispatcher, with a check where a script can decide, or replaced by a run record with
      a deadline;
-   - the jobs (The Jobs): autocode cannot hand a job to another agent, so each is set again. The master writes
+   - the jobs (The Jobs). In a new project there is none yet: the dispatcher makes each job from its template
+     when the plan first needs it, after checking that the job's agent file is in `<pack>/jobs/`. Where the
+     master already owns jobs, autocode cannot hand a job to another agent, so each is set again. The master writes
      the definition of each job it owns into `<pack>/jobs/`, one file each (name, model, variant, prompt,
      trigger, host, timeout, `run_usd`); the dispatcher sets each under its own ID with the same fields (where
      the owner approves jobs, each asks the owner again); and the master deletes its own (`autocode_me
@@ -291,7 +320,8 @@ The master does this once; nothing here needs the owner's hand.
    (`agent.compact_at`) is the owner's, for one agent or for every dispatcher at once (`autocode settings set
    agent.compact_at <tokens> --match '*:dispatcher'`); the dispatcher sets no limit of its own.
 9. **Two agents in one folder share its files:** autocode keeps their sessions apart, not their work. The
-   dispatcher writes only the run records, the job files in `<pack>/jobs/`, its own notes file, the hourly
+   dispatcher writes only the run records, the job files and the job agents in `<pack>/jobs/`, its own brief,
+   its own notes file, the hourly
    receipts, its messages, the built status page and the owner's words to it in `directions.md`. It never
    edits the plan, the status JSON, the code, an entry or the pack's instructions; when one of those needs a
    change it tells the master.

@@ -1,4 +1,4 @@
-_Rev. 25_
+_Rev. 26_
 
 # Rule: Kaggle (Always-On) <!-- omit in toc -->
 
@@ -10,9 +10,10 @@ kind skill (`kaggle-kind-*.skill.md`) once the facts sheet records the kind, and
 `kaggle-kernels.skill.md` before building a submission. After a compaction read the card
 (`<pack>/card.md`) and `<pack>/.memory/context.md`, take the messages that wait, run
 `tools/kaggle_resume.py <slug>` once and choose the next decision; open the playbook, the kind
-skill or a record only when that decision needs it (OD63). A dispatcher (OD60) reads its skill
-(`kaggle-dispatcher.skill.md`), the card and its own notes file instead, and a planner (OD64) reads
-`kaggle-planner.skill.md`, the card and its own notes file.
+skill or a record only when that decision needs it (OD63). A dispatcher (OD60) reads its brief
+(`<pack>/dispatcher.agent.md`), its skill (`kaggle-dispatcher.skill.md`), the card and its own notes file
+instead, and a planner (OD64) reads its brief (`<pack>/planner.agent.md`), `kaggle-planner.skill.md`, the card
+and its own notes file (OD65).
 
 A Kaggle project's master runs only as an autocode agent (the `autocode` plugin, which this plugin requires). Its
 rule `autocode.rule.md` and its Start skill `autocode-start.skill.md` hold the wakes and their checks, the guard,
@@ -165,7 +166,7 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   most one every `kaggle.dispatcher_bundle_minutes` minutes (default 5), an urgent one at once, in the master's
   terms, with run IDs, hosts and commands left in the run records. It speaks for the project to the fleet or
   host manager. The owner writes to the master, and may give the dispatcher an order inside its part: the
-  dispatcher logs his words, acts and tells the master. A worker never waits for a chat reply: it saves its
+  dispatcher logs his words, acts and tells the master. A job's run never waits for a chat reply: it saves its
   result in its run record and goes on with the next approved step. The dispatcher decides no research
   question, sends no entry and takes nothing this rule reserves for the owner. It takes no new spending
   decision and raises no limit: it works inside the owner's limits and the plan the master approved, a job
@@ -195,38 +196,52 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   stays in its file. This changes no compaction setting: those are autocode's and the owner's. The how-to is
   the `kaggle-checks` skill (The Resume Summary). <!-- OD63 -->
 - The planner (owner, 2026-12-20: "it will be used for solely planning strategic improvements and next steps so
-  master agent can focus on excution and tactical steps"; "ultimate authority for decisions still stays with
-  owner and master agent (in that order), so planner is more like an advisor and consultant"). On the owner's
-  word a project runs a third autocode agent, the planner, on Fable at xhigh effort unless the owner names
-  another model; its agent ID is the pack's `"kaggle.planner"`. It plans and advises and decides nothing:
-  decisions are the owner's, then the master's. Once a day it reviews how the competition goes, from the
-  project's records, and puts at most three suggestions to the owner for approval, each with what to do, why,
-  the expected effect, the cost and the risk. It is the owner's main point of contact for where the project
-  goes. It writes to the master only what the owner approved, what the owner asked it to pass on, and the
-  answer to a question the master asked, and it writes nothing to the dispatcher unless the owner asks (owner:
-  "it should not actively message with master/dispatcher, in fact never to dispatcher unless owner asks"). An
-  approved suggestion reaches the master with the owner's answer in his words and their time: it is the owner's
-  direction, the master logs it and decides how and when it is carried out, and tells the owner when it sees a
-  reason against it. At a review the planner may also send the master one suggestion for a research line
-  that has stalled, with what the records show and a direction it would try instead (owner, 2026-12-21: "let
-  planner suggest to master during review cycles"): it is advice, the master weighs it and owes no answer, and
-  the owner reads the same lines in that day's message. The master's own messages to the owner (OD55) stay as
-  they are: the planner is no relay
-  between them. On the owner's further word for a project (`"kaggle.planner_steers"`) the planner also steers
-  (owner, 2026-12-21: "from this point, ojn hourly wakes, you can correct master in a same way you're doing on
-  8am wake. your role will be to make sure we are makeing work that allows us to progress fastest towards a
-  good solution, get our ideas verified fast, use all opportunities to improve in prioritized way, but not
-  disacarding smaller compoinding gains. also we should utilize daily submissions and not miss them going
-  forward."; "also make sure we identify experiments that make no sense to continue and abort them early. do
-  comprehensive thinking and research when identifying those."; "act more autonomously on those decisions
-  [...] but dont discard opportunities for smaller gains that can later be combined either"). It then asks the
-  master once an hour for its progress, holds the work against those aims, and tells the master directly, at
-  most once an hour, what is to change. Which experiment is stopped, kept, limited or put first it decides
-  itself, and it tells the owner afterwards, every time, with the reason. Money and limits, the rules, models
-  and effort, anything public or on Kaggle and teams stay the owner's first; the science inside an experiment,
-  the entries and the picks stay the master's, who carries a correction out or takes its reason against it to
-  the owner. The planner runs nothing, sends no entry, spends nothing and edits no file of the project but
-  its own notes. The how-to is the `kaggle-planner` skill. <!-- OD64 -->
+  master agent can focus on excution and tactical steps"; "ultimate authority for decisions still stays with owner
+  and master agent (in that order), so planner is more like an advisor and consultant"). On the owner's word a
+  project runs a third autocode agent, the planner, on Fable at xhigh effort unless the owner names another model;
+  its agent ID is the pack's `"kaggle.planner"`. It plans and advises and decides nothing: decisions are the
+  owner's, then the master's. Once a day it reviews how the competition goes, from the project's records, and puts
+  at most three suggestions to the owner for approval, each with what to do, why, the expected effect, the cost and
+  the risk. Each morning it also reviews the master's frozen plan, read-only, and sends the master its findings
+  (owner, 2026-12-22: "reviews are done by planner now"): the master weighs them and decides. It is the owner's main
+  point of contact for where the project goes. It writes to the master only what the owner approved, what the owner
+  asked it to pass on, the answer to a question the master asked and the findings of its plan review, and it writes
+  nothing to the dispatcher unless the owner asks (owner: "it should not actively message with master/dispatcher, in
+  fact never to dispatcher unless owner asks"). An approved suggestion reaches the master with the owner's answer in
+  his words and their time: it is the owner's direction, the master logs it and decides how and when it is carried
+  out, and tells the owner when it sees a reason against it. At a review the planner may also send the master one
+  suggestion for a research line that has stalled, with what the records show and a direction it would try instead
+  (owner, 2026-12-21: "let planner suggest to master during review cycles"): it is advice, the master weighs it and
+  owes no answer, and the owner reads the same lines in that day's message. The master's own messages to the owner
+  (OD55) stay as they are: the planner is no relay between them. On the owner's further word for a project
+  (`"kaggle.planner_steers"`) the planner also steers (owner, 2026-12-21: "from this point, ojn hourly wakes, you
+  can correct master in a same way you're doing on 8am wake. your role will be to make sure we are makeing work that
+  allows us to progress fastest towards a good solution, get our ideas verified fast, use all opportunities to
+  improve in prioritized way, but not disacarding smaller compoinding gains. also we should utilize daily
+  submissions and not miss them going forward."; "also make sure we identify experiments that make no sense to
+  continue and abort them early. do comprehensive thinking and research when identifying those."; "act more
+  autonomously on those decisions [...] but dont discard opportunities for smaller gains that can later be combined
+  either"). It then asks the master once an hour for its progress, holds the work against those aims, and tells the
+  master directly, at most once an hour, what is to change. Which experiment is stopped, kept, limited or put first
+  it decides itself, and it tells the owner afterwards, every time, with the reason. Money and limits, the rules,
+  models and effort, anything public or on Kaggle and teams stay the owner's first; the science inside an
+  experiment, the entries and the picks stay the master's, who carries a correction out or takes its reason against
+  it to the owner. The planner runs nothing, sends no entry, spends nothing and edits no file of the project but its
+  own notes. The how-to is the `kaggle-planner` skill. <!-- OD64 -->
+- Agents as files (owner, 2026-12-22: "3 our main agents (planner/master/dispatchr) should be stored as
+  .agent.md files in aipack. job agents we have (build, research, runner, dashboard, review, reports - for pdfs)
+  should also be xpressed as .agent.md file in jobs. jobs should start wit them. make them compact."; "i want
+  compact agent.mds only for mjobs, files for main 3 agents can describing role and beahviour in reasonalble
+  detail"). Each of the three main agents has its brief in the pack: `<pack>/master.agent.md`,
+  `<pack>/planner.agent.md` and `<pack>/dispatcher.agent.md`. The planner's and the dispatcher's say how the
+  role is held in this project, in reasonable detail; their skills stay the general brief. Each kind of job has
+  a job agent, a compact brief of about 30 lines in `<pack>/jobs/<name>.agent.md`: `build`, `runner`,
+  `research`, `review`, `reports` and `dashboard` to start with. Every job's prompt starts with "Act as
+  `<pack>/jobs/<agent>.agent.md`", so a run reads its role from a file and its task from its brief, and a new
+  kind of job gets its agent file first. The one exception is an outside reviewer of the pool, who stands
+  outside the team and reads only its review package. The briefs are the project's own files: the project
+  type seeds them, and the project changes them as it learns. The pack keeps no brief that no agent and no job
+  uses. The how-to is the `kaggle-dispatcher` skill (The Jobs). <!-- OD65 -->
 - Run browsers headless by default, and close every browser you start. <!-- OD09 -->
 - Track spend (AI, cloud GPUs, other paid services) and show it with each status (the status page, the hour's
   block): autocode counts the session's own AI spend, its subagents and jobs included, and each cost it does
@@ -257,7 +272,9 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   <!-- OD57 -->
 - Bounded reviews (owner, 2026-12-19 and 2026-12-01). The checks a result must pass and the rule that ends the
   review are fixed before it starts. One review of the frozen candidate. A further finding is acted on only
-  when it names a credible failure in this run and the decision it changes. The morning plan review stays; a
+  when it names a credible failure in this run and the decision it changes. The morning plan review stays:
+  where the project has a planner, the planner does it (owner, 2026-12-22: "reviews are done by planner now"),
+  and outside reviewers of the pool run on it only where the owner asks for them; a
   review before each entry is run only when the owner asks for it (the gate's one-line review is the master's
   own line, and stays). The how-to is the `kaggle-reviews` skill. <!-- OD61 -->
 

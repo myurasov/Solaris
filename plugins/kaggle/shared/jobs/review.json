@@ -1,0 +1,26 @@
+{
+  "_rev": 1,
+  "_comment": [
+    "Template of the job review. Its runs act as the job agent review: the prompt starts with \"Act as",
+    "{{PACK}}/jobs/review.agent.md\", and that file must be in the pack, since a run reads its role from it.",
+    "Make the job file with `kaggle_jobs.py new review --template review --set SLUG=<competition slug> --set",
+    "RUN_USD=<dollars>`. {{MODEL}} and {{VARIANT}} come from this job's entry in the pack's",
+    "\"kaggle.job_models\" when it has one (\"provider/model\" or \"provider/model#variant\"); else give --set",
+    "MODEL=<provider/model>, as the session's OpenCode config names it, and --set VARIANT=<variant> (VARIANT=",
+    "for none). The model and the cap are the owner's and the master's choice (the rule's Models by job): the",
+    "plugin names none. {{PACK}} and {{TOOLS}} are filled in by `new` itself. The trigger is fire-only: the",
+    "dispatcher starts each run with its run record's ID and the path of its brief as the run's text. Then",
+    "the agent that owns the jobs sets it from `kaggle_jobs.py show review --tool`."
+  ],
+  "name": "review",
+  "host": "",
+  "model": "{{MODEL}}",
+  "variant": "{{VARIANT}}",
+  "prompt": "Act as {{PACK}}/jobs/review.agent.md. The text added to this run names the run record's ID and the brief, a file. First step: python3 -B {{TOOLS}}/kaggle_runs.py {{SLUG}} start ID. Review the frozen candidate the brief names, and never a build your own run wrote. Read only that brief and the inputs it permits; local CPU only unless the brief admits more. Stop testing at 70% of this job's cap, save an early partial review and the evidence, and keep 30% for the close. Never end your turn while a background job of yours runs. Before finishing, record the result, a failure too: python3 -B {{TOOLS}}/kaggle_runs.py {{SLUG}} done ID --ran yes|no --test pass|fail|none --launch allowed|held|n/a --result TEXT --evidence PATH --needs none|master|owner --next TEXT",
+  "trigger": "fire-only",
+  "to": "",
+  "description": "An independent technical review of one frozen candidate per brief, before it gets a machine or counts.",
+  "timeout": "2h",
+  "run_usd": "{{RUN_USD}}",
+  "keep_session": false
+}

@@ -7,6 +7,7 @@ The fake stands in for the autocode CLI: it keeps the server's jobs in a file, a
 """
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kaggle_standin import TOOLS, Project  # noqa: E402
+from kaggle_standin import PACK_MANIFEST, TOOLS, Project  # noqa: E402
 
 REFUSAL = ("in an agent's shell the CLI has only me, fire and send (and the machine's own setup: info, serve, "
            "install, uninstall, plugin); in the conversation, use the autocode_* tools")
@@ -70,6 +71,8 @@ sys.exit(2)
 ''' % (sys.executable, REFUSAL)
 
 PROMPT = "You are an outside reviewer.\nRead prompt.md, then STATE.md.\nEnd with autocode_me action=finish."
+# what list says of a job file whose prompt starts from no agent file, as PROMPT does
+NO_AGENT = '; no agent file (its prompt does not start with "Act as aipack/jobs/<name>.agent.md")'
 
 
 class Jobs(Project):
@@ -127,6 +130,26 @@ class Jobs(Project):
         self.file(stem).parent.mkdir(parents=True, exist_ok=True)
         self.file(stem).write_text(json.dumps(job, indent=1))
         return job
+
+    def written(self, stem):
+        return json.loads(self.file(stem).read_text())
+
+    def settings(self, private=None, defaults=None):
+        """The pack's settings: its private .memory/config.json and its defaults.json (None: no such file)."""
+        pack = self.root / "aipack"
+        (pack / ".memory").mkdir(exist_ok=True)
+        for path, doc in ((pack / ".memory" / "config.json", private), (pack / "defaults.json", defaults)):
+            if doc is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_text(json.dumps(doc))
+
+    def agent(self, *names):
+        """The job agents' files in the pack: <pack>/jobs/<name>.agent.md."""
+        for name in names:
+            path = self.file(name).with_name(f"{name}.agent.md")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"**Owns:** the work of {name}.\n")
 
 
 class BackupTests(Jobs):
@@ -202,12 +225,13 @@ class ListTests(Jobs):
         self.assertEqual(code, 0, err)
         lines = out.splitlines()
         self.assertEqual(lines[0], "3 job file(s) in aipack/jobs; 2 job(s) on the server run in this project's folder")
-        self.assertEqual(lines[1], "review-argon  kaggle:demo:master:review-argon  same; trigger cron \"0 7 * * *\" "
-                         "America/Los_Angeles; next 2026-11-23T15:00:00.000Z; last run succeeded")
+        # the prompts of these jobs start from no agent file, and each row says so
+        self.assertEqual(lines[1], f"review-argon  kaggle:demo:master:review-argon  same{NO_AGENT}; trigger cron "
+                         "\"0 7 * * *\" America/Los_Angeles; next 2026-11-23T15:00:00.000Z; last run succeeded")
         # the description, left empty in the file, is the server's to choose: not a difference
-        self.assertEqual(lines[2], "review-astra  kaggle:demo:master:review-astra  differs: prompt, run_usd; "
-                         "trigger fire-only")
-        self.assertEqual(lines[3], "worker        worker  pack only; trigger fire-only")
+        self.assertEqual(lines[2], "review-astra  kaggle:demo:master:review-astra  differs: prompt, run_usd"
+                         f"{NO_AGENT}; trigger fire-only")
+        self.assertEqual(lines[3], f"worker        worker  pack only{NO_AGENT}; trigger fire-only")
         self.assertEqual(len(lines), 4)
         self.file("review-argon").unlink()
         self.assertIn("-             kaggle:demo:master:review-argon  server only (kaggle_jobs.py backup "
@@ -225,7 +249,7 @@ class ListTests(Jobs):
         self.assertEqual(out.splitlines(), [
             "1 job file(s) in aipack/jobs; the server's jobs were not read: this is an agent's shell: its autocode "
             "CLI has only me, fire and send",
-            "review-astra  kaggle:demo:master:review-astra  not compared; trigger fire-only"])
+            f"review-astra  kaggle:demo:master:review-astra  not compared{NO_AGENT}; trigger fire-only"])
         self.server(mode="down")
         self.assertIn("were not read: `autocode job list --json` failed (exit 1): autocode: cannot reach the server",
                       self.jobs("list")[1])
@@ -403,22 +427,9 @@ class TemplateTests(Jobs):
              "timeout": "10m", "run_usd": 1, "keep_session": False}
     TIMED_FILL = ("--set", "WHO=argon", "--set", "MODEL=hub/vendor/small")
 
-    def settings(self, private=None, defaults=None):
-        """The pack's settings: its private .memory/config.json and its defaults.json (None: no such file)."""
-        pack = self.root / "aipack"
-        (pack / ".memory").mkdir(exist_ok=True)
-        for path, doc in ((pack / ".memory" / "config.json", private), (pack / "defaults.json", defaults)):
-            if doc is None:
-                path.unlink(missing_ok=True)
-            else:
-                path.write_text(json.dumps(doc))
-
     def new(self, name, *sets, force=False):
         args = [x for pair in sets for x in ("--set", pair)] + (["--force"] if force else [])
         return self.jobs("new", name, "--template", "plan-review", *args)
-
-    def written(self, stem):
-        return json.loads(self.file(stem).read_text())
 
     def test_the_plan_review_template_is_a_job_definition_with_its_placeholders(self):
         m = self.module("kaggle_jobs")
@@ -567,8 +578,8 @@ class TemplateTests(Jobs):
         self.assertEqual(code, 2)
         self.assertIn(placeholders, err)
         self.assertEqual(self.cli_calls(), [])
-        self.assertIn("review-x  review-x  pack only; placeholders left: REVIEW_MODEL, REVIEW_VARIANT; trigger "
-                      "fire-only", self.jobs("list")[1])
+        self.assertIn(f"review-x  review-x  pack only; placeholders left: REVIEW_MODEL, REVIEW_VARIANT{NO_AGENT}; "
+                      "trigger fire-only", self.jobs("list")[1])
         # an existing file is kept unless --force; filled in, it can be set
         code, _out, err = self.new("review-x", "REVIEWER=x", "REVIEW_MODEL=p/m")
         self.assertEqual(code, 2)
@@ -666,6 +677,433 @@ class TemplateTests(Jobs):
                 self.assertEqual(code, 2)
                 self.assertIn(words, err)
         self.assertFalse(self.file("x").exists())
+
+
+class StandardJobTests(Jobs):
+    """The templates of the standard set of jobs: each starts from a job agent's file, and names no model and no
+    cap."""
+
+    ANY, NA = "allowed|held|n/a", "n/a"
+    # template: (the job agent its runs act as, its time limit, what its done call takes as --launch)
+    JOBS = {"build-large": ("build", "3h", ANY), "build-small": ("build", "3h", ANY),
+            "runner": ("runner", "24h", ANY), "research": ("research", "90m", ANY), "review": ("review", "2h", ANY),
+            "experiment-pdf": ("reports", "1h", NA), "plan-pdf": ("reports", "1h", NA),
+            "dashboard": ("dashboard", "10m", NA)}
+    PLACEHOLDERS = {"MODEL", "VARIANT", "RUN_USD", "PACK", "TOOLS", "SLUG"}
+    START = ("The text added to this run names the run record's ID and the brief, a file. First step: python3 -B "
+             "{{TOOLS}}/kaggle_runs.py {{SLUG}} start ID.")
+    DONE = ("Before finishing, record the result, a failure too: python3 -B {{TOOLS}}/kaggle_runs.py {{SLUG}} done ID "
+            "--ran yes|no --test pass|fail|none --launch %s --result TEXT --evidence PATH --needs none|master|owner "
+            "--next TEXT")
+    WRITTEN = "new: aipack/jobs/%s.json written from the template %s\n"
+    FILL = ("SLUG=demo", "RUN_USD=4", "MODEL=hub/m", "VARIANT=high")
+    AGENTS = ("build", "runner", "research", "review", "reports", "dashboard")
+
+    def new(self, name, *sets, template=None, force=False):
+        args = [x for pair in sets for x in ("--set", pair)] + (["--force"] if force else [])
+        return self.jobs("new", name, "--template", template or name, *args)
+
+    def test_the_project_type_seeds_a_compact_brief_for_each_job_agent_and_the_main_agents(self):
+        """A new project gets the briefs from the project type's overlay: one for every agent a template starts
+        from, compact, and the planner's and the dispatcher's beside the master's."""
+        seeds = TOOLS.parent.parent / "project-types" / "competition" / "{{PACK}}"
+        if not seeds.is_dir():
+            self.skipTest("the project type is not beside this copy of the plugin")
+        self.assertEqual(sorted(f.name for f in (seeds / "jobs").glob("*.agent.md")),
+                         sorted(f"{agent}.agent.md" for agent in self.AGENTS))
+        for agent in self.AGENTS:
+            with self.subTest(agent):
+                text = (seeds / "jobs" / f"{agent}.agent.md").read_text()
+                self.assertTrue(text.startswith("---\ndescription: "), text[:40])
+                self.assertLessEqual(len(text.splitlines()), 40, "a job agent is compact: about 30 lines")
+                self.assertEqual(set(re.findall(r"\{\{([A-Za-z0-9_]+)\}\}", text)), {"PACK", "ANSWER_COMPETITION"})
+                self.assertIn("{{PACK}}/plugins/kaggle/tools/kaggle_runs.py {{ANSWER_COMPETITION}} done ID", text)
+                for part in ("**Owns:**", "**Works from:**", "**Returns:**", "**Never:**"):
+                    self.assertIn(part, text)
+                description = text.splitlines()[1]
+                for name, (starts_from, _timeout, _launch) in self.JOBS.items():
+                    if starts_from == agent:
+                        self.assertIn(name, description)
+        dispatcher = (seeds / "dispatcher.agent.md").read_text()
+        for name, (agent, _timeout, _launch) in self.JOBS.items():
+            self.assertIn(f"| `{name}` | `{agent}` |", dispatcher)
+        self.assertIn("Act as `{{PACK}}/jobs/<agent>.agent.md`", dispatcher)
+        planner = (seeds / "planner.agent.md").read_text()
+        self.assertIn("Morning plan review", planner)
+        for brief in (dispatcher, planner):
+            self.assertTrue(brief.startswith("---\ndescription: "))
+        self.assertEqual(sorted(f.name for f in seeds.glob("*.agent.md")), ["dispatcher.agent.md", "planner.agent.md"])
+
+    def test_each_template_starts_from_its_agent_file_and_names_no_model_and_no_cap(self):
+        m = self.module("kaggle_jobs")
+        self.assertEqual(sorted({agent for agent, _timeout, _launch in self.JOBS.values()}), sorted(self.AGENTS))
+        for name, (agent, timeout, launch) in self.JOBS.items():
+            with self.subTest(name):
+                text = (TOOLS.parent / "jobs" / f"{name}.json").read_text()
+                doc = json.loads(text)
+                self.assertEqual(list(doc)[:2], ["_rev", "_comment"])
+                self.assertEqual([k for k in doc if not k.startswith("_")], list(m.FIELDS))
+                self.assertEqual(set(m.PLACEHOLDER_RE.findall(text)), self.PLACEHOLDERS)
+                # the job is named as its file, and its runs act as the job agent: the prompt starts with its file
+                self.assertEqual(doc["name"], name)
+                start = f"Act as {{{{PACK}}}}/jobs/{agent}.agent.md"
+                self.assertTrue(doc["prompt"].startswith(start), doc["prompt"][:80])
+                self.assertIn(doc["prompt"][len(start)], ".,")
+                # then the run's record: started first, and closed with the done call the prompt ends with
+                self.assertIn(f". {self.START} ", doc["prompt"])
+                self.assertTrue(doc["prompt"].endswith(". " + self.DONE % launch), doc["prompt"][-250:])
+                self.assertNotIn("\n", doc["prompt"])
+                # started by the dispatcher, never on a clock; an agent's own job names no host
+                self.assertEqual((doc["trigger"], doc["timeout"], doc["host"], doc["to"], doc["keep_session"]),
+                                 ("fire-only", timeout, "", "", False))
+                # the model and the cap are the owner's and the master's choice: the template leaves them open
+                self.assertEqual((doc["model"], doc["variant"], doc["run_usd"]),
+                                 ("{{MODEL}}", "{{VARIANT}}", "{{RUN_USD}}"))
+                # and names neither anywhere: no dollar figure, and no word with a slash in what a run is told but
+                # the pack's and the tools' paths and the done call's n/a
+                self.assertNotIn("$", text)
+                slashed = [w for w in f"{doc['prompt']} {doc['description']}".split() if "/" in w]
+                self.assertEqual([w for w in slashed if not w.startswith(("{{PACK}}/", "{{TOOLS}}/"))
+                                  and w not in (self.ANY, self.NA)], [])
+                self.assertTrue(doc["description"].strip())
+                # the comment says how the job is made and set
+                comment = " ".join(doc["_comment"])
+                for words in (f"Template of the job {name}. Its runs act as the job agent {agent}:",
+                              f'"Act as {{{{PACK}}}}/jobs/{agent}.agent.md"',
+                              f"`kaggle_jobs.py new {name} --template {name} --set SLUG=<competition slug> --set "
+                              "RUN_USD=<dollars>`", '"kaggle.job_models"', "the plugin names none",
+                              f"`kaggle_jobs.py show {name} --tool`"):
+                    self.assertIn(words, comment)
+                self.assertLessEqual(max(len(line) for line in doc["_comment"]), 110)
+
+    def test_the_tools_own_text_and_its_help_name_every_template(self):
+        names = sorted(p.stem for p in (TOOLS.parent / "jobs").glob("*.json"))
+        self.assertEqual(names, sorted([*self.JOBS, "plan-review"]))
+        code, out, _err = self.jobs("new", "--help")
+        self.assertEqual(code, 0)
+        doc = self.module("kaggle_jobs").__doc__
+        for name in names:
+            with self.subTest(name):
+                # the help breaks its lines where it likes, at a hyphen too
+                self.assertIn(name, "".join(out.split()))
+                self.assertIn(name, doc)
+        for key in ("SLUG", "RUN_USD", "MODEL", "VARIANT"):
+            self.assertIn(key, out)
+            self.assertIn("{{%s}}" % key, doc)
+
+    def test_new_with_every_value_writes_a_complete_job_that_can_be_set(self):
+        self.agent(*self.AGENTS)
+        code, out, err = self.new("build-small", *self.FILL)
+        self.assertEqual((code, out), (0, self.WRITTEN % ("build-small", "build-small")), err)
+        job = self.written("build-small")
+        self.assertEqual(list(job), list(self.module("kaggle_jobs").FIELDS))
+        self.assertEqual((job["name"], job["host"], job["model"], job["variant"], job["trigger"], job["timeout"]),
+                         ("build-small", "", "hub/m", "high", "fire-only", "3h"))
+        # the cap is a number in the file, not the text that was given
+        self.assertIs(type(job["run_usd"]), int)
+        self.assertEqual(job["run_usd"], 4)
+        self.assertIn('\n "run_usd": 4,\n', self.file("build-small").read_text())
+        # the pack, the tools as this project has them, and the competition are filled in
+        self.assertTrue(job["prompt"].startswith("Act as aipack/jobs/build.agent.md. The text added to this run"))
+        self.assertIn("First step: python3 -B aipack/plugins/kaggle/tools/kaggle_runs.py demo start ID.",
+                      job["prompt"])
+        self.assertIn("aipack/plugins/kaggle/tools/kaggle_runs.py demo done ID --ran yes|no", job["prompt"])
+        self.assertNotIn("{{", json.dumps(job))
+        # nothing is left to fill, so the agent that owns the jobs can set it as its own
+        code, out, err = self.jobs("show", "build-small", "--tool")
+        self.assertEqual(code, 0, err)
+        call = json.loads(out)
+        self.assertEqual({k: v for k, v in call.items() if k not in ("prompt", "description")}, {
+            "action": "job_set", "job": "build-small", "model": "hub/m", "variant": "high", "trigger": "fire-only",
+            "run_usd": 4, "timeout": "3h"})
+        self.assertEqual((call["prompt"], call["description"]), (job["prompt"], job["description"]))
+        self.assertEqual(self.cli_calls(), [])
+        self.assertIn("build-small  build-small  pack only; trigger fire-only", self.jobs("list")[1])
+
+    def test_every_template_fills_in_whole(self):
+        self.agent(*self.AGENTS)
+        for name, (agent, timeout, launch) in self.JOBS.items():
+            with self.subTest(name):
+                code, out, err = self.new(name, *self.FILL)
+                self.assertEqual((code, out), (0, self.WRITTEN % (name, name)), err)
+                job = self.written(name)
+                self.assertNotIn("{{", json.dumps(job))
+                self.assertTrue(job["prompt"].startswith(f"Act as aipack/jobs/{agent}.agent.md"))
+                self.assertTrue(job["prompt"].endswith(
+                    f"aipack/plugins/kaggle/tools/kaggle_runs.py demo done ID --ran yes|no --test pass|fail|none "
+                    f"--launch {launch} --result TEXT --evidence PATH --needs none|master|owner --next TEXT"))
+                call = json.loads(self.jobs("show", name, "--tool")[1])
+                self.assertEqual((call["job"], call["model"], call["variant"], call["run_usd"], call["timeout"]),
+                                 (name, "hub/m", "high", 4, timeout))
+        # each starts from an agent file that is there: list has nothing to say of any
+        rows = json.loads(self.jobs("list", "--json")[1])["jobs"]
+        self.assertEqual({r["file"]: (r["agent"], r["agent_file"]) for r in rows if r["file"]},
+                         {name: (agent, True) for name, (agent, _timeout, _launch) in self.JOBS.items()})
+        self.assertNotIn("agent file", self.jobs("list")[1])
+
+    def test_the_calls_a_prompt_names_are_ones_the_runs_tool_takes(self):
+        self.agent(*self.AGENTS)
+        # a run makes each choice and fills in each word; here no autocode is asked who runs it
+        picks = {"yes|no": "yes", "pass|fail|none": "pass", self.ANY: "held", "TEXT": "Done, 12 checks pass.",
+                 "PATH": "__out/r1/report.md", "none|master|owner": "none"}
+        env = {**self.env, "KAGGLE_RUNS_AUTOCODE": "off"}
+        for name, launch in (("build-small", "held"), ("plan-pdf", "n/a")):
+            with self.subTest(name):
+                self.assertEqual(self.new(name, *self.FILL)[0], 0)
+                # the two calls of the prompt: the first step, which ends its sentence, and the close, which ends it
+                first, last = (part.split() for part in self.written(name)["prompt"].split("python3 -B ")[1:])
+                start, done = [word.rstrip(".") for word in first[:4]], last
+                self.assertEqual((start[1:], done[:4]), (["demo", "start", "ID"], [start[0], "demo", "done", "ID"]))
+                run = f"r-{name}"
+                self.assertEqual(self.tool("kaggle_runs.py", "demo", "new", run, "--what", "One brief", "--owner",
+                                           name)[0], 0)
+                for call in (start, done):
+                    p = subprocess.run([sys.executable, "-B", *({**picks, "ID": run}.get(w, w) for w in call)],
+                                       cwd=self.root, env=env, capture_output=True, text=True, timeout=120)
+                    self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual(p.stdout, f"{run}: done (ran yes, test pass, launch {launch})\n")
+
+    def test_new_takes_the_model_and_variant_from_the_packs_models_by_job(self):
+        self.agent(*self.AGENTS)
+        self.settings(private={"kaggle.job_models": {"build-*": "p/any#low", "build-small": "p/m#high",
+                                                     "runner": "q/n", " re* ": " r/o # max ", "*-pdf": "s/p"}})
+        cases = {"build-small": ("p/m", "high"),  # the entry of that very name, though a pattern before it matches
+                 "build-large": ("p/any", "low"),  # else the first pattern that matches
+                 "runner": ("q/n", ""),  # a model with no variant named: the variant is empty, not left open
+                 "review": ("r/o", "max"), "research": ("r/o", "max"), "plan-pdf": ("s/p", "")}
+        for name, want in cases.items():
+            with self.subTest(name):
+                code, out, err = self.new(name, "SLUG=demo", "RUN_USD=4")
+                self.assertEqual((code, out), (0, self.WRITTEN % (name, name)), err)
+                job = self.written(name)
+                self.assertEqual((job["model"], job["variant"]), want)
+                self.assertNotIn("{{", json.dumps(job))
+        self.assertEqual(json.loads(self.jobs("show", "build-small", "--tool")[1])["variant"], "high")
+        self.assertNotIn("variant", json.loads(self.jobs("show", "runner", "--tool")[1]))
+        # a job the setting does not name: both stay open, and a variant alone does not make the model known
+        left = "; still to fill: {{MODEL}}, {{VARIANT}}\n"
+        self.assertEqual(self.new("dashboard", "SLUG=demo", "RUN_USD=4")[1],
+                         (self.WRITTEN % ("dashboard", "dashboard"))[:-1] + left)
+        self.assertEqual([self.written("dashboard")[f] for f in ("model", "variant")], ["{{MODEL}}", "{{VARIANT}}"])
+        self.assertEqual(self.new("dashboard", "SLUG=demo", "RUN_USD=4", "VARIANT=max", force=True)[1],
+                         (self.WRITTEN % ("dashboard", "dashboard"))[:-1] + "; still to fill: {{MODEL}}\n")
+        # the entry is the one of the file's name, whatever template the file is made from
+        self.assertEqual(self.new("runner-2", "SLUG=demo", "RUN_USD=4", template="runner")[0], 0)
+        self.assertEqual(self.written("runner-2")["model"], "{{MODEL}}")
+        self.assertEqual(self.new("build-2", "SLUG=demo", "RUN_USD=4", template="runner")[0], 0)
+        self.assertEqual([self.written("build-2")[f] for f in ("name", "model", "variant")], ["runner", "p/any", "low"])
+        # the setting in the defaults is used when the private settings name none
+        self.settings(private={"owner.timezone": "Asia/Tokyo"}, defaults={"kaggle.job_models": {"*": "d/m#mid"}})
+        self.assertEqual(self.new("dashboard", "SLUG=demo", "RUN_USD=4", force=True)[1],
+                         self.WRITTEN % ("dashboard", "dashboard"))
+        self.assertEqual([self.written("dashboard")[f] for f in ("model", "variant")], ["d/m", "mid"])
+
+    def test_a_set_model_wins_over_the_packs_models_by_job(self):
+        self.agent("build")
+        self.settings(private={"kaggle.job_models": {"build-small": "p/m#high"}})
+        cases = {"the variant": (["VARIANT=max"], ("p/m", "max")),
+                 "an empty variant": (["VARIANT="], ("p/m", "")),
+                 # the setting's variant goes only with the setting's model: another model does not take it
+                 "another model": (["MODEL=q/n"], ("q/n", "")),
+                 "the setting's own model, named by hand": (["MODEL=p/m"], ("p/m", "high")),
+                 "both": (["MODEL=q/n", "VARIANT=max"], ("q/n", "max")),
+                 "both, the variant empty": (["MODEL=q/n", "VARIANT="], ("q/n", ""))}
+        for name, (sets, want) in cases.items():
+            with self.subTest(name):
+                code, out, err = self.new("build-small", "SLUG=demo", "RUN_USD=4", *sets, force=True)
+                self.assertEqual((code, out), (0, self.WRITTEN % ("build-small", "build-small")), err)
+                job = self.written("build-small")
+                self.assertEqual((job["model"], job["variant"]), want)
+                self.assertNotIn("{{", json.dumps(job))
+
+    def test_a_setting_that_is_not_models_by_job_is_not_used(self):
+        self.agent("build")
+        left = (self.WRITTEN % ("build-small", "build-small"))[:-1] + "; still to fill: {{MODEL}}, {{VARIANT}}\n"
+        # not an object, an entry that is no model, and one such entry beside a good one: the hourly pass reports
+        # the setting, and new takes nothing from it
+        for models in (["build-small", "p/m"], "p/m", 5, {"build-small": 5}, {"build-small": ""},
+                       {"build-small": ["p/m"]}, {"build-small": "p/m#"}, {"build-small": "#high"},
+                       {"build-small": "p/m#high", "runner": None}, {"build-small": "p/m", " ": "q/n"}, {}, None):
+            with self.subTest(models=models):
+                self.settings(private={"kaggle.job_models": models})
+                code, out, err = self.new("build-small", "SLUG=demo", "RUN_USD=4", force=True)
+                self.assertEqual((code, out), (0, left), err)
+        # a model given by hand still makes the job whole
+        self.assertEqual(self.new("build-small", *self.FILL, force=True)[1],
+                         self.WRITTEN % ("build-small", "build-small"))
+        # a template without these placeholders takes nothing from the setting, and still refuses the keys
+        self.settings(private={"kaggle.job_models": {"*": "p/m#high"}})
+        code, out, err = self.jobs("new", "review-x", "--template", "plan-review", "--set", "REVIEWER=x")
+        self.assertEqual((code, out), (0, "new: aipack/jobs/review-x.json written from the template plan-review; "
+                                       "still to fill: {{REVIEW_MODEL}}, {{REVIEW_VARIANT}}\n"), err)
+        code, _out, err = self.jobs("new", "review-y", "--template", "plan-review", "--set", "REVIEWER=y", "--set",
+                                    "MODEL=p/m")
+        self.assertEqual(code, 2)
+        self.assertIn("the template plan-review has no placeholder MODEL", err)
+
+    def test_the_cap_is_a_number_above_zero_in_the_file(self):
+        self.agent("build")
+        for bad in ("0", "-1", "abc", "", "0.0", "nan", "inf", "4 dollars", "$4"):
+            with self.subTest(bad):
+                code, out, err = self.new("build-small", "SLUG=demo", f"RUN_USD={bad}", "MODEL=hub/m")
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("kaggle_jobs: --set RUN_USD takes the most a run may spend, a number above zero, not "
+                              f"{bad!r}", err)
+        self.assertFalse(self.file("build-small").exists())
+        for given, want in {"25": 25, "4": 4, "2.5": 2.5, "4.0": 4, "0.5": 0.5}.items():
+            with self.subTest(given):
+                self.assertEqual(self.new("build-small", "SLUG=demo", f"RUN_USD={given}", "MODEL=hub/m",
+                                          force=True)[0], 0)
+                self.assertEqual(self.written("build-small")["run_usd"], want)
+                self.assertIs(type(self.written("build-small")["run_usd"]), type(want))
+                self.assertEqual(json.loads(self.jobs("show", "build-small", "--tool")[1])["run_usd"], want)
+
+    def test_a_job_without_its_cap_is_never_set(self):
+        self.agent("build")
+        code, out, err = self.new("build-small", "SLUG=demo", "MODEL=hub/m")
+        self.assertEqual((code, out), (0, (self.WRITTEN % ("build-small", "build-small"))[:-1]
+                                       + "; still to fill: {{RUN_USD}}\n"), err)
+        # the placeholder stays in the file as it is, and the file is refused wherever a job would be set from it
+        self.assertEqual(self.written("build-small")["run_usd"], "{{RUN_USD}}")
+        refused = "build-small.json still has placeholders: {{RUN_USD}} (run_usd)"
+        code, out, err = self.jobs("show", "build-small", "--tool")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn(refused, err)
+        self.file("build-small").write_text(json.dumps({**self.written("build-small"), "host": "box:demo:a487b5d0"}))
+        code, _out, err = self.jobs("apply", "build-small")
+        self.assertEqual(code, 2)
+        self.assertIn(refused, err)
+        self.assertEqual(self.cli_calls(), [])
+        self.assertIn("build-small  build-small  pack only; placeholders left: RUN_USD; trigger fire-only",
+                      self.jobs("list")[1])
+        # the competition has no value of its own either: only --set names it
+        code, out, _err = self.new("build-small", "RUN_USD=4", "MODEL=hub/m", force=True)
+        self.assertEqual(out, (self.WRITTEN % ("build-small", "build-small"))[:-1] + "; still to fill: {{SLUG}}\n")
+        self.assertEqual(self.jobs("show", "build-small", "--tool")[0], 2)
+
+    def test_new_says_when_the_jobs_agent_file_is_not_in_the_pack(self):
+        written = (self.WRITTEN % ("plan-pdf", "plan-pdf"))[:-1]
+        missing = "; its agent file aipack/jobs/reports.agent.md is missing: a run reads its role from it\n"
+        code, out, err = self.new("plan-pdf", *self.FILL)
+        self.assertEqual((code, out), (0, written + missing), err)
+        self.assertTrue(self.file("plan-pdf").exists())
+        # it comes last, after what is still to fill
+        code, out, err = self.new("plan-pdf", "SLUG=demo", force=True)
+        self.assertEqual((code, out), (0, written + "; still to fill: {{MODEL}}, {{RUN_USD}}, {{VARIANT}}" + missing),
+                         err)
+        # another agent's file does not stand in for it; its own does
+        self.agent("build")
+        self.assertEqual(self.new("plan-pdf", *self.FILL, force=True)[1], written + missing)
+        self.agent("reports")
+        code, out, err = self.new("plan-pdf", *self.FILL, force=True)
+        self.assertEqual((code, out), (0, written + "\n"), err)
+        # a job that starts from no agent file has none to miss: an outside reviewer's
+        code, out, err = self.jobs("new", "review-x", "--template", "plan-review", "--set", "REVIEWER=x", "--set",
+                                   "REVIEW_MODEL=p/m")
+        self.assertEqual((code, out), (0, "new: aipack/jobs/review-x.json written from the template plan-review\n"),
+                         err)
+
+
+class AgentFileTests(Jobs):
+    """A job starts from an agent file: its prompt begins with "Act as <pack>/jobs/<agent>.agent.md"."""
+
+    def test_what_counts_as_starting_from_an_agent_file(self):
+        m = self.module("kaggle_jobs")
+        pack = self.root / "aipack"
+        cases = {"Act as aipack/jobs/build.agent.md. Read only that brief.": "build",
+                 "Act as aipack/jobs/reports.agent.md, the one author of the experiment reports.": "reports",
+                 "Act as aipack/jobs/review.agent.md": "review",
+                 # white space may come first, and a backtick may open the path
+                 "\n  Act as `aipack/jobs/review.agent.md`. Review the candidate.": "review",
+                 "Act as aipack/jobs/gpu-2_b.v1.agent.md.": "gpu-2_b.v1",
+                 # anything else at the start is no agent file
+                 "Please act as aipack/jobs/build.agent.md.": None,
+                 "act as aipack/jobs/build.agent.md.": None,
+                 "You are a builder. Act as aipack/jobs/build.agent.md.": None,
+                 "Act as other/jobs/build.agent.md.": None,
+                 "Act as {{PACK}}/jobs/build.agent.md.": None,
+                 "Act as aipack/build.agent.md.": None,
+                 "Act as aipack/jobs/sub/build.agent.md.": None,
+                 "Act as aipack/jobs/build.md.": None,
+                 "Act as aipack/jobs/build.agent.mdx.": None,
+                 "Act as aipack/jobs/.agent.md.": None,
+                 "Act as the builder.": None, PROMPT: None, "": None}
+        for prompt, want in cases.items():
+            with self.subTest(prompt):
+                self.assertEqual(m.agent_of({"prompt": prompt}, pack), want)
+        for job in ({}, {"prompt": None}, {"prompt": 5}):
+            self.assertIsNone(m.agent_of(job, pack))
+        # the pack's folder is taken by its name, letter for letter
+        self.assertEqual(m.agent_of({"prompt": "Act as ai.pack/jobs/build.agent.md."}, Path("ai.pack")), "build")
+        self.assertIsNone(m.agent_of({"prompt": "Act as aixpack/jobs/build.agent.md."}, Path("ai.pack")))
+
+    def test_list_names_a_job_that_starts_from_no_agent_file_or_from_one_that_is_missing(self):
+        self.agent("build")
+        self.put("build-small", prompt="Act as aipack/jobs/build.agent.md. Read only that brief.")
+        self.put("runner", prompt="Act as `aipack/jobs/runner.agent.md`. Read only that brief.")
+        self.put("worker")
+        self.server(jobs=[self.job("kaggle:demo:master:review-astra")])
+        code, out, err = self.jobs("list")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.splitlines(), [
+            "3 job file(s) in aipack/jobs; 1 job(s) on the server run in this project's folder",
+            # an agent file that is there: nothing is said
+            "build-small  build-small  pack only; trigger fire-only",
+            "runner       runner  pack only; agent file missing: aipack/jobs/runner.agent.md; trigger fire-only",
+            f"worker       worker  pack only{NO_AGENT}; trigger fire-only",
+            # a job that is only on the server has no file to judge
+            "-            kaggle:demo:master:review-astra  server only (kaggle_jobs.py backup review-astra); trigger "
+            "fire-only"])
+        doc = json.loads(self.jobs("list", "--json")[1])
+        self.assertEqual([(j["file"], j.get("agent", "-"), j.get("agent_file", "-")) for j in doc["jobs"]],
+                         [("build-small", "build", True), ("runner", "runner", False), ("worker", None, None),
+                          (None, "-", "-")])
+        # the file appears, and the note goes
+        self.agent("runner")
+        self.assertIn("runner       runner  pack only; trigger fire-only", self.jobs("list")[1])
+        self.assertIs(json.loads(self.jobs("list", "--json")[1])["jobs"][1]["agent_file"], True)
+
+    def test_the_note_stands_with_the_others_and_where_the_server_is_not_read(self):
+        self.put("review-astra", name="review-astra", run_usd=5, description="",
+                 prompt="Act as aipack/jobs/review.agent.md. Review {{WHAT}}.")
+        code, out, _err = self.jobs("list")
+        self.assertEqual(code, 0)
+        self.assertIn("review-astra  kaggle:demo:master:review-astra  differs: prompt, run_usd; placeholders left: "
+                      "WHAT; agent file missing: aipack/jobs/review.agent.md; trigger fire-only", out)
+        self.server(mode="agent")
+        code, out, _err = self.jobs("list")
+        self.assertEqual(code, 0)
+        self.assertIn("review-astra  review-astra  not compared; placeholders left: WHAT; agent file missing: "
+                      "aipack/jobs/review.agent.md; trigger fire-only", out)
+        row = json.loads(self.jobs("list", "--json")[1])["jobs"][0]
+        self.assertEqual((row["agent"], row["agent_file"], row["placeholders"]), ("review", False, ["WHAT"]))
+
+    def test_the_agent_file_is_looked_for_in_the_packs_own_folder_whatever_its_name(self):
+        # a second project, whose pack is the folder ai; no job of the server runs in it
+        other = self.tmp / "renamed"
+        (other / "ai" / "jobs").mkdir(parents=True)
+        (other / "ai" / "manifest.json").write_text(PACK_MANIFEST)
+        (other / "ai" / "jobs" / "build.agent.md").write_text("**Owns:** one brief.\n")
+        for stem, prompt in (("a", "Act as ai/jobs/build.agent.md."), ("b", "Act as ai/jobs/runner.agent.md."),
+                             ("c", "Act as aipack/jobs/build.agent.md.")):
+            (other / "ai" / "jobs" / f"{stem}.json").write_text(json.dumps(
+                {"name": stem, "host": "", "model": "hub/m", "prompt": prompt, "trigger": "fire-only"}))
+        code, out, err = self.jobs("list", "--root", str(other))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.splitlines(), [
+            "3 job file(s) in ai/jobs; 0 job(s) on the server run in this project's folder",
+            "a     a  pack only; trigger fire-only",
+            "b     b  pack only; agent file missing: ai/jobs/runner.agent.md; trigger fire-only",
+            'c     c  pack only; no agent file (its prompt does not start with "Act as ai/jobs/<name>.agent.md"); '
+            "trigger fire-only"])
+        # and new fills in that name, and looks there
+        code, out, err = self.jobs("new", "runner", "--template", "runner", "--set", "SLUG=demo", "--set",
+                                   "RUN_USD=4", "--set", "MODEL=hub/m", "--root", str(other))
+        self.assertEqual((code, out), (0, "new: ai/jobs/runner.json written from the template runner; its agent file "
+                                       "ai/jobs/runner.agent.md is missing: a run reads its role from it\n"), err)
+        job = json.loads((other / "ai" / "jobs" / "runner.json").read_text())
+        self.assertTrue(job["prompt"].startswith("Act as ai/jobs/runner.agent.md. "))
+        self.assertIn(f"python3 -B {self.tools}/kaggle_runs.py demo start ID.", job["prompt"])
 
 
 class PlaceTests(Jobs):
