@@ -60,7 +60,8 @@ The shape of the competition projects this type was drawn from; planning keeps i
   as `"kaggle.dispatcher"` in `<pack>/.memory/config.json`. The master sets it up at its first session.
 - **The planner:** none at creation. On the owner's word the project gets a third autocode agent that plans and
   advises and decides nothing (the kaggle rule's OD64): once a day it reviews how the competition goes and puts
-  suggestions to the owner for approval, and it may send the master one suggestion for a line that has stalled. Like the dispatcher it has no brief in the pack: the `kaggle-planner`
+  suggestions to the owner for approval, and it may send the master one suggestion for a line that has stalled. On the owner's further word it also
+  steers (`"kaggle.planner_steers"`; the `kaggle-planner` skill, Steering). Like the dispatcher it has no brief in the pack: the `kaggle-planner`
   skill, the card and its notes file `<pack>/.memory/planner.md` are all it reads. Its ID is the master's with
   the last part `planner`, kept as `"kaggle.planner"` in `<pack>/.memory/config.json`.
 - **Plugins:** `kaggle` (the gateway, the tools, the playbook), `autocode` (the master's wakes, wake checks, idle

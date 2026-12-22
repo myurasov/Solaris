@@ -1,4 +1,4 @@
-_Rev. 24_
+_Rev. 25_
 
 # Rule: Kaggle (Always-On) <!-- omit in toc -->
 
@@ -212,7 +212,20 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   planner suggest to master during review cycles"): it is advice, the master weighs it and owes no answer, and
   the owner reads the same lines in that day's message. The master's own messages to the owner (OD55) stay as
   they are: the planner is no relay
-  between them. The planner runs nothing, sends no entry, spends nothing and edits no file of the project but
+  between them. On the owner's further word for a project (`"kaggle.planner_steers"`) the planner also steers
+  (owner, 2026-12-21: "from this point, ojn hourly wakes, you can correct master in a same way you're doing on
+  8am wake. your role will be to make sure we are makeing work that allows us to progress fastest towards a
+  good solution, get our ideas verified fast, use all opportunities to improve in prioritized way, but not
+  disacarding smaller compoinding gains. also we should utilize daily submissions and not miss them going
+  forward."; "also make sure we identify experiments that make no sense to continue and abort them early. do
+  comprehensive thinking and research when identifying those."; "act more autonomously on those decisions
+  [...] but dont discard opportunities for smaller gains that can later be combined either"). It then asks the
+  master once an hour for its progress, holds the work against those aims, and tells the master directly, at
+  most once an hour, what is to change. Which experiment is stopped, kept, limited or put first it decides
+  itself, and it tells the owner afterwards, every time, with the reason. Money and limits, the rules, models
+  and effort, anything public or on Kaggle and teams stay the owner's first; the science inside an experiment,
+  the entries and the picks stay the master's, who carries a correction out or takes its reason against it to
+  the owner. The planner runs nothing, sends no entry, spends nothing and edits no file of the project but
   its own notes. The how-to is the `kaggle-planner` skill. <!-- OD64 -->
 - Run browsers headless by default, and close every browser you start. <!-- OD09 -->
 - Track spend (AI, cloud GPUs, other paid services) and show it with each status (the status page, the hour's

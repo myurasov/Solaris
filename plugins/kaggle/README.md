@@ -65,10 +65,13 @@ A project may also have a planner, a third agent that only advises. The owner de
   owner's answer, and the master decides how and when to carry it out.
 - **It is where the owner talks about the direction of the project.** The master keeps its own three kinds of
   message to the owner.
-- **It decides nothing and runs nothing.** Decisions stay with the owner, then with the master.
+- **By default it decides nothing and runs nothing.** Decisions stay with the owner, then with the master.
 - **It writes to the master on its own in one case only:** when a line of work has stalled, its daily review
   sends the master one suggestion, which the master weighs.
 - **It writes to the dispatcher only when the owner asks.**
+- **On the owner's word it also steers.** It then checks the work every hour against the owner's aims, tells
+  the master what to change, and decides which experiments are stopped, kept, limited or put first. Money,
+  limits, models, anything public and teams stay with the owner, and the entries and final picks with the master.
 
 ## A Day in a Competition
 
@@ -220,6 +223,7 @@ A project's settings, all optional: `<pack>/.memory/config.json`, with `<pack>/d
 | `kaggle.dispatcher` | none | The dispatcher's agent ID, such as `team:dispatcher`. |
 | `kaggle.dispatcher_bundle_minutes` | 5 | The least minutes between two messages from the dispatcher to the master. |
 | `kaggle.planner` | none | The planner's agent ID, such as `team:planner`. |
+| `kaggle.planner_steers` | false | Whether the planner also steers: an hourly check, corrections to the master, and its decision on which experiments go on. |
 | `kaggle.stall_after` | 10 | The candidates in a row not kept on one line of research after which it gets a written review and a new direction. |
 | `kaggle.master_effort`, `kaggle.dispatcher_effort` | none | The effort each agent is expected to run at. |
 | `kaggle.allowed_models` | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-*` | The models an agent may run on without a flag. |

@@ -3,13 +3,9 @@
   "schema_version": 1,
   "files": {
     "shared/how-to-kaggle.skill.md": {
-      "rev": 40,
-      "hash": "becd44f4c64d118efaa47e684f63338cd5c59c2583f43c07ae2c7bf2f8a40a90",
+      "rev": 41,
+      "hash": "31b7ba7a05f0c83d9c096cec48639c34bc2564cf24e11132380ba2f8f8ae5dbd",
       "history": [
-        {
-          "rev": 32,
-          "hash": "a196be0d32ed2e2859768f3af19169a8199b88a2e18ee888236f4aeaa08dcbfb"
-        },
         {
           "rev": 33,
           "hash": "85bbfc05871668e6119e9599e9b7dae9128e6800d27155f9440550e0f8b92d1a"
@@ -45,6 +41,10 @@
         {
           "rev": 40,
           "hash": "becd44f4c64d118efaa47e684f63338cd5c59c2583f43c07ae2c7bf2f8a40a90"
+        },
+        {
+          "rev": 41,
+          "hash": "31b7ba7a05f0c83d9c096cec48639c34bc2564cf24e11132380ba2f8f8ae5dbd"
         }
       ]
     },
@@ -67,13 +67,9 @@
       ]
     },
     "shared/kaggle-checks.skill.md": {
-      "rev": 19,
-      "hash": "b3a225f796e2abdd36850fb6b8bc6e5b9d79e5fe5712db585847e1324bbb8d6a",
+      "rev": 20,
+      "hash": "dc9087cf4bd4ba6fa9b63148a56b0ee89cf254289a053d110e718010034373e6",
       "history": [
-        {
-          "rev": 10,
-          "hash": "83060b943df1fd9f9bf8d49a7e485430a9b42aa582e330f0f71e6431418f9e49"
-        },
         {
           "rev": 11,
           "hash": "c8b1544ededd307e9cebd66d97a784b47081e653738b6b147927b39f3de83e35"
@@ -109,6 +105,10 @@
         {
           "rev": 19,
           "hash": "b3a225f796e2abdd36850fb6b8bc6e5b9d79e5fe5712db585847e1324bbb8d6a"
+        },
+        {
+          "rev": 20,
+          "hash": "dc9087cf4bd4ba6fa9b63148a56b0ee89cf254289a053d110e718010034373e6"
         }
       ]
     },
@@ -491,8 +491,8 @@
       ]
     },
     "shared/kaggle-planner.skill.md": {
-      "rev": 2,
-      "hash": "820f6130bc8e9df7dcfb0e57df2ecfa2cd61267e296c0a59c41f94cfccf2d575",
+      "rev": 3,
+      "hash": "00ac323c8891e02c8f2c829dc3aa0c6816c40a9683a93a0dfd33f893a8d919ef",
       "history": [
         {
           "rev": 1,
@@ -501,6 +501,10 @@
         {
           "rev": 2,
           "hash": "820f6130bc8e9df7dcfb0e57df2ecfa2cd61267e296c0a59c41f94cfccf2d575"
+        },
+        {
+          "rev": 3,
+          "hash": "00ac323c8891e02c8f2c829dc3aa0c6816c40a9683a93a0dfd33f893a8d919ef"
         }
       ]
     },
@@ -579,13 +583,9 @@
       ]
     },
     "shared/kaggle.rule.md": {
-      "rev": 24,
-      "hash": "b37ba72d950e92271e19d935c1612b5869c182e9363c4aa88af8c920251788df",
+      "rev": 25,
+      "hash": "892e6c2953709d75617a976a3c31cf98fb80899d63aa7425e2dec566915f6700",
       "history": [
-        {
-          "rev": 16,
-          "hash": "a9556fb055b5685ea9840aa84b0e9c0fbdc9afdc54a07a0ce716f3fb8effe0b6"
-        },
         {
           "rev": 17,
           "hash": "8b21c012c03694ce24e70f218c21e18d36c41ef4e0863cee23ed064452b1a928"
@@ -621,6 +621,10 @@
         {
           "rev": 24,
           "hash": "b37ba72d950e92271e19d935c1612b5869c182e9363c4aa88af8c920251788df"
+        },
+        {
+          "rev": 25,
+          "hash": "892e6c2953709d75617a976a3c31cf98fb80899d63aa7425e2dec566915f6700"
         }
       ]
     },

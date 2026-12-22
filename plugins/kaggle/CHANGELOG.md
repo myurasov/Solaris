@@ -3,6 +3,14 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.21.0: a planner that steers, on the owner's word for a project (`"kaggle.planner_steers"`; the rule's OD64,
+  the `kaggle-planner` skill's new section Steering). It asks the master once an hour for its progress, holds
+  the work against the owner's aims (the day's entries used, ideas verified fast, every opportunity by
+  priority with small combinable gains kept, no idle machine, hopeless experiments stopped early), tells the
+  master directly what to change, and decides which experiment is stopped, kept, limited or put first; the
+  owner hears of each correction afterwards. Money, limits, rules, models, anything public and teams stay the
+  owner's, and the science inside an experiment, the entries and the picks the master's. Without the setting
+  the planner advises as before. Text only, no tool changed. Steps for a project: `migrations/0.21.0.md`.
 - 0.20.0: ways of testing and of running research, in the playbook and in the kind skill for agent competitions;
   no tool changed. Validation: a candidate is decided on runs that did not select it, and a new best is measured
   again before it becomes the bar; what makes a measurement void is fixed before its score is read and applied in
