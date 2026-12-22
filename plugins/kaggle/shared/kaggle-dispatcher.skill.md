@@ -3,7 +3,7 @@ name: kaggle-dispatcher
 triggers: ["dispatcher", "run record", "kaggle_runs", "stamp wake"]
 summary: The dispatcher of a Kaggle project, a second autocode agent beside the master - its general brief, the jobs with the agent files they start from, the run records of kaggle_runs.py, and how the master sets it up and tests it once.
 ---
-_Rev. 8_
+_Rev. 9_
 
 # Skill: kaggle-dispatcher - The Dispatcher and the Run Records <!-- omit in toc -->
 
@@ -87,7 +87,7 @@ of the master's would wake the master with every result.
   one that is missing. The one exception is an outside reviewer of the pool (the `kaggle-reviews` skill): it
   stands outside the team and reads only its review package.
 - **The standard set.** Each job is made from the plugin's template of the same name: `python3
-  <tools>/kaggle_jobs.py new <job> --template <job> --set SLUG=<slug> --set RUN_USD=<dollars>`. The template
+  <tools>/kaggle_jobs.py new <job> --template <job> --set COMPETITION=<slug> --set RUN_USD=<dollars>`. The template
   names no model and no cap: the model comes from the job's entry in `"kaggle.job_models"`, or `--set
   MODEL=<provider/model>` and `--set VARIANT=<variant>`. A job is made and set when the master's plan first
   needs it.

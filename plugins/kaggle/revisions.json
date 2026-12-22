@@ -49,52 +49,72 @@
       ]
     },
     "shared/jobs/build-large.json": {
-      "rev": 1,
-      "hash": "a99253ff96aecefbb0805496e37270ce27597072b26fe576d83091865a387985",
+      "rev": 2,
+      "hash": "dbb3c657ef5007dc4287df75fb9afd3ced68855b1749e3b40ed409f2822447a1",
       "history": [
         {
           "rev": 1,
           "hash": "a99253ff96aecefbb0805496e37270ce27597072b26fe576d83091865a387985"
+        },
+        {
+          "rev": 2,
+          "hash": "dbb3c657ef5007dc4287df75fb9afd3ced68855b1749e3b40ed409f2822447a1"
         }
       ]
     },
     "shared/jobs/build-small.json": {
-      "rev": 1,
-      "hash": "31f245dae666362eba83e38fa9899f92e68783fdcf384fdd2d0b7517161e731f",
+      "rev": 2,
+      "hash": "8e490bbb76c1e084909d9d99c669e7f84758e131fa011c2c959daf712afcea80",
       "history": [
         {
           "rev": 1,
           "hash": "31f245dae666362eba83e38fa9899f92e68783fdcf384fdd2d0b7517161e731f"
+        },
+        {
+          "rev": 2,
+          "hash": "8e490bbb76c1e084909d9d99c669e7f84758e131fa011c2c959daf712afcea80"
         }
       ]
     },
     "shared/jobs/dashboard.json": {
-      "rev": 1,
-      "hash": "20099201f0ebadcb8da90798a75e5eae4e2a8dcf12a46031e3538915f1b89585",
+      "rev": 2,
+      "hash": "457f95724d4618ba1ad8b185bb87ab02805f52e1c39000b6f19b73e134fcb053",
       "history": [
         {
           "rev": 1,
           "hash": "20099201f0ebadcb8da90798a75e5eae4e2a8dcf12a46031e3538915f1b89585"
+        },
+        {
+          "rev": 2,
+          "hash": "457f95724d4618ba1ad8b185bb87ab02805f52e1c39000b6f19b73e134fcb053"
         }
       ]
     },
     "shared/jobs/experiment-pdf.json": {
-      "rev": 1,
-      "hash": "070c500f562f91d24d4b7b477307d547149c8dcfe40f541c474378d9bf0f8bff",
+      "rev": 2,
+      "hash": "591b1cf4fc3d1a4b8d8687d8161698484d53910791fc934591f5e3a4ba3b8d10",
       "history": [
         {
           "rev": 1,
           "hash": "070c500f562f91d24d4b7b477307d547149c8dcfe40f541c474378d9bf0f8bff"
+        },
+        {
+          "rev": 2,
+          "hash": "591b1cf4fc3d1a4b8d8687d8161698484d53910791fc934591f5e3a4ba3b8d10"
         }
       ]
     },
     "shared/jobs/plan-pdf.json": {
-      "rev": 1,
-      "hash": "72a1fe2f23ef5d91a68f00cc50250e89b53b3a82bbed5b340e2c64e3ead4f3f8",
+      "rev": 2,
+      "hash": "451fd7ac5742893b697d565e740c4e5a631b2c9a68956e603cb8903690e9e2b1",
       "history": [
         {
           "rev": 1,
           "hash": "72a1fe2f23ef5d91a68f00cc50250e89b53b3a82bbed5b340e2c64e3ead4f3f8"
+        },
+        {
+          "rev": 2,
+          "hash": "451fd7ac5742893b697d565e740c4e5a631b2c9a68956e603cb8903690e9e2b1"
         }
       ]
     },
@@ -117,32 +137,44 @@
       ]
     },
     "shared/jobs/research.json": {
-      "rev": 1,
-      "hash": "1072df4d81f3d83efa36c93da457109eb578fd1d0b0e3ace155e3ebfdb78e0c8",
+      "rev": 2,
+      "hash": "ccb2bc51707212e6794cac4d4d87e0d18dc16b842f299a6412dc602dcacf801f",
       "history": [
         {
           "rev": 1,
           "hash": "1072df4d81f3d83efa36c93da457109eb578fd1d0b0e3ace155e3ebfdb78e0c8"
+        },
+        {
+          "rev": 2,
+          "hash": "ccb2bc51707212e6794cac4d4d87e0d18dc16b842f299a6412dc602dcacf801f"
         }
       ]
     },
     "shared/jobs/review.json": {
-      "rev": 1,
-      "hash": "6894193db37b568b5560123042c55bafbe1a8d04a9330c8feda03a6f35629d97",
+      "rev": 2,
+      "hash": "474d0eda3d13615eb25dd57bad93df4ce409bfa1b9134385e45b99b65868b93a",
       "history": [
         {
           "rev": 1,
           "hash": "6894193db37b568b5560123042c55bafbe1a8d04a9330c8feda03a6f35629d97"
+        },
+        {
+          "rev": 2,
+          "hash": "474d0eda3d13615eb25dd57bad93df4ce409bfa1b9134385e45b99b65868b93a"
         }
       ]
     },
     "shared/jobs/runner.json": {
-      "rev": 1,
-      "hash": "7f9c5288e158846b488070295cdac590e4680e8cdfd5e276439ace57111c341e",
+      "rev": 2,
+      "hash": "3aa58b28b9ae802841bb686d8682a6d3f8fc431dbcd1220bd36dacdb7b7a18f5",
       "history": [
         {
           "rev": 1,
           "hash": "7f9c5288e158846b488070295cdac590e4680e8cdfd5e276439ace57111c341e"
+        },
+        {
+          "rev": 2,
+          "hash": "3aa58b28b9ae802841bb686d8682a6d3f8fc431dbcd1220bd36dacdb7b7a18f5"
         }
       ]
     },
@@ -429,8 +461,8 @@
       ]
     },
     "shared/kaggle-dispatcher.skill.md": {
-      "rev": 8,
-      "hash": "6b9a99fb931aa939257dc72158489959e9877beaf925d25d69a5f0ed98cf575a",
+      "rev": 9,
+      "hash": "7f5150d2b6c7e5abb4c192acf81f2a68372fef1fab2403014a054b5df734a26f",
       "history": [
         {
           "rev": 1,
@@ -467,6 +499,10 @@
         {
           "rev": 8,
           "hash": "6b9a99fb931aa939257dc72158489959e9877beaf925d25d69a5f0ed98cf575a"
+        },
+        {
+          "rev": 9,
+          "hash": "7f5150d2b6c7e5abb4c192acf81f2a68372fef1fab2403014a054b5df734a26f"
         }
       ]
     },
@@ -873,8 +909,8 @@
       ]
     },
     "shared/tools/kaggle_jobs.py": {
-      "rev": 4,
-      "hash": "5276f1648fed9344d7aa3e69f97a3ba04fb136a11cd3177211b71cfc663f3de9",
+      "rev": 5,
+      "hash": "cbcc0f9db8c033bb6997da02e1641c653f9d285b8d085c6f3876ab7b3b220bdd",
       "history": [
         {
           "rev": 1,
@@ -891,6 +927,10 @@
         {
           "rev": 4,
           "hash": "5276f1648fed9344d7aa3e69f97a3ba04fb136a11cd3177211b71cfc663f3de9"
+        },
+        {
+          "rev": 5,
+          "hash": "cbcc0f9db8c033bb6997da02e1641c653f9d285b8d085c6f3876ab7b3b220bdd"
         }
       ]
     },

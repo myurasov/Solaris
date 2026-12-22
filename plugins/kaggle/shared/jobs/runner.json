@@ -1,9 +1,9 @@
 {
-  "_rev": 1,
+  "_rev": 2,
   "_comment": [
     "Template of the job runner. Its runs act as the job agent runner: the prompt starts with \"Act as",
     "{{PACK}}/jobs/runner.agent.md\", and that file must be in the pack, since a run reads its role from it.",
-    "Make the job file with `kaggle_jobs.py new runner --template runner --set SLUG=<competition slug> --set",
+    "Make the job file with `kaggle_jobs.py new runner --template runner --set COMPETITION=<slug> --set",
     "RUN_USD=<dollars>`. {{MODEL}} and {{VARIANT}} come from this job's entry in the pack's",
     "\"kaggle.job_models\" when it has one (\"provider/model\" or \"provider/model#variant\"); else give --set",
     "MODEL=<provider/model>, as the session's OpenCode config names it, and --set VARIANT=<variant> (VARIANT=",
@@ -16,7 +16,7 @@
   "host": "",
   "model": "{{MODEL}}",
   "variant": "{{VARIANT}}",
-  "prompt": "Act as {{PACK}}/jobs/runner.agent.md. The text added to this run names the run record's ID and the brief, a file. First step: python3 -B {{TOOLS}}/kaggle_runs.py {{SLUG}} start ID. Read only that brief and the inputs it permits. No GPU, no machine, no data access and no launch beyond the brief's admission. What can be used only once (a sealed split, a slot, fresh starts) is used once: stop at the first step you cannot verify, never improvise, never repeat it, and report the exact state instead. Never end your turn while your run is live. Before finishing, record the result, a failure too: python3 -B {{TOOLS}}/kaggle_runs.py {{SLUG}} done ID --ran yes|no --test pass|fail|none --launch allowed|held|n/a --result TEXT --evidence PATH --needs none|master|owner --next TEXT",
+  "prompt": "Act as {{PACK}}/jobs/runner.agent.md. The text added to this run names the run record's ID and the brief, a file. First step: python3 -B {{TOOLS}}/kaggle_runs.py {{COMPETITION}} start ID. Read only that brief and the inputs it permits. No GPU, no machine, no data access and no launch beyond the brief's admission. What can be used only once (a sealed split, a slot, fresh starts) is used once: stop at the first step you cannot verify, never improvise, never repeat it, and report the exact state instead. Never end your turn while your run is live. Before finishing, record the result, a failure too: python3 -B {{TOOLS}}/kaggle_runs.py {{COMPETITION}} done ID --ran yes|no --test pass|fail|none --launch allowed|held|n/a --result TEXT --evidence PATH --needs none|master|owner --next TEXT",
   "trigger": "fire-only",
   "to": "",
   "description": "Admitted runs on a machine, one per brief: training, collection, evaluation, timing. It stops at the first step it cannot verify.",

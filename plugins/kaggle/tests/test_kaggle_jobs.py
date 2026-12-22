@@ -689,14 +689,14 @@ class StandardJobTests(Jobs):
             "runner": ("runner", "24h", ANY), "research": ("research", "90m", ANY), "review": ("review", "2h", ANY),
             "experiment-pdf": ("reports", "1h", NA), "plan-pdf": ("reports", "1h", NA),
             "dashboard": ("dashboard", "10m", NA)}
-    PLACEHOLDERS = {"MODEL", "VARIANT", "RUN_USD", "PACK", "TOOLS", "SLUG"}
+    PLACEHOLDERS = {"MODEL", "VARIANT", "RUN_USD", "PACK", "TOOLS", "COMPETITION"}
     START = ("The text added to this run names the run record's ID and the brief, a file. First step: python3 -B "
-             "{{TOOLS}}/kaggle_runs.py {{SLUG}} start ID.")
-    DONE = ("Before finishing, record the result, a failure too: python3 -B {{TOOLS}}/kaggle_runs.py {{SLUG}} done ID "
+             "{{TOOLS}}/kaggle_runs.py {{COMPETITION}} start ID.")
+    DONE = ("Before finishing, record the result, a failure too: python3 -B {{TOOLS}}/kaggle_runs.py {{COMPETITION}} done ID "
             "--ran yes|no --test pass|fail|none --launch %s --result TEXT --evidence PATH --needs none|master|owner "
             "--next TEXT")
     WRITTEN = "new: aipack/jobs/%s.json written from the template %s\n"
-    FILL = ("SLUG=demo", "RUN_USD=4", "MODEL=hub/m", "VARIANT=high")
+    FILL = ("COMPETITION=demo", "RUN_USD=4", "MODEL=hub/m", "VARIANT=high")
     AGENTS = ("build", "runner", "research", "review", "reports", "dashboard")
 
     def new(self, name, *sets, template=None, force=False):
@@ -734,6 +734,18 @@ class StandardJobTests(Jobs):
             self.assertTrue(brief.startswith("---\ndescription: "))
         self.assertEqual(sorted(f.name for f in seeds.glob("*.agent.md")), ["dispatcher.agent.md", "planner.agent.md"])
 
+    def test_no_shared_file_uses_a_placeholder_that_a_copy_into_a_pack_fills(self):
+        """The framework fills its own placeholders when it copies the plugin's shared files into a project's pack
+        ({{SLUG}} becomes the project's name, not the competition's), so a template of this plugin may use none of
+        them but {{PACK}}, which is meant to become the pack folder's name."""
+        filled = {"SLUG", "NAME", "TYPE", "MODE", "FRAMEWORK_VERSION", "DATE", "PRIMARY", "PRIMARY_TITLE", "PLUGINS",
+                  "DESCRIPTION", "WORKSPACES", "AGENTS"}
+        shared = TOOLS.parent
+        for path in sorted(p for p in shared.rglob("*") if p.is_file() and p.suffix in (".json", ".py", ".md", ".sh")):
+            with self.subTest(str(path.relative_to(shared))):
+                found = set(re.findall(r"\{\{([A-Z_]+)\}\}", path.read_text(errors="replace")))
+                self.assertEqual(found & filled, set())
+
     def test_each_template_starts_from_its_agent_file_and_names_no_model_and_no_cap(self):
         m = self.module("kaggle_jobs")
         self.assertEqual(sorted({agent for agent, _timeout, _launch in self.JOBS.values()}), sorted(self.AGENTS))
@@ -770,7 +782,7 @@ class StandardJobTests(Jobs):
                 comment = " ".join(doc["_comment"])
                 for words in (f"Template of the job {name}. Its runs act as the job agent {agent}:",
                               f'"Act as {{{{PACK}}}}/jobs/{agent}.agent.md"',
-                              f"`kaggle_jobs.py new {name} --template {name} --set SLUG=<competition slug> --set "
+                              f"`kaggle_jobs.py new {name} --template {name} --set COMPETITION=<slug> --set "
                               "RUN_USD=<dollars>`", '"kaggle.job_models"', "the plugin names none",
                               f"`kaggle_jobs.py show {name} --tool`"):
                     self.assertIn(words, comment)
@@ -787,7 +799,7 @@ class StandardJobTests(Jobs):
                 # the help breaks its lines where it likes, at a hyphen too
                 self.assertIn(name, "".join(out.split()))
                 self.assertIn(name, doc)
-        for key in ("SLUG", "RUN_USD", "MODEL", "VARIANT"):
+        for key in ("COMPETITION", "RUN_USD", "MODEL", "VARIANT"):
             self.assertIn(key, out)
             self.assertIn("{{%s}}" % key, doc)
 
@@ -873,7 +885,7 @@ class StandardJobTests(Jobs):
                  "review": ("r/o", "max"), "research": ("r/o", "max"), "plan-pdf": ("s/p", "")}
         for name, want in cases.items():
             with self.subTest(name):
-                code, out, err = self.new(name, "SLUG=demo", "RUN_USD=4")
+                code, out, err = self.new(name, "COMPETITION=demo", "RUN_USD=4")
                 self.assertEqual((code, out), (0, self.WRITTEN % (name, name)), err)
                 job = self.written(name)
                 self.assertEqual((job["model"], job["variant"]), want)
@@ -882,19 +894,19 @@ class StandardJobTests(Jobs):
         self.assertNotIn("variant", json.loads(self.jobs("show", "runner", "--tool")[1]))
         # a job the setting does not name: both stay open, and a variant alone does not make the model known
         left = "; still to fill: {{MODEL}}, {{VARIANT}}\n"
-        self.assertEqual(self.new("dashboard", "SLUG=demo", "RUN_USD=4")[1],
+        self.assertEqual(self.new("dashboard", "COMPETITION=demo", "RUN_USD=4")[1],
                          (self.WRITTEN % ("dashboard", "dashboard"))[:-1] + left)
         self.assertEqual([self.written("dashboard")[f] for f in ("model", "variant")], ["{{MODEL}}", "{{VARIANT}}"])
-        self.assertEqual(self.new("dashboard", "SLUG=demo", "RUN_USD=4", "VARIANT=max", force=True)[1],
+        self.assertEqual(self.new("dashboard", "COMPETITION=demo", "RUN_USD=4", "VARIANT=max", force=True)[1],
                          (self.WRITTEN % ("dashboard", "dashboard"))[:-1] + "; still to fill: {{MODEL}}\n")
         # the entry is the one of the file's name, whatever template the file is made from
-        self.assertEqual(self.new("runner-2", "SLUG=demo", "RUN_USD=4", template="runner")[0], 0)
+        self.assertEqual(self.new("runner-2", "COMPETITION=demo", "RUN_USD=4", template="runner")[0], 0)
         self.assertEqual(self.written("runner-2")["model"], "{{MODEL}}")
-        self.assertEqual(self.new("build-2", "SLUG=demo", "RUN_USD=4", template="runner")[0], 0)
+        self.assertEqual(self.new("build-2", "COMPETITION=demo", "RUN_USD=4", template="runner")[0], 0)
         self.assertEqual([self.written("build-2")[f] for f in ("name", "model", "variant")], ["runner", "p/any", "low"])
         # the setting in the defaults is used when the private settings name none
         self.settings(private={"owner.timezone": "Asia/Tokyo"}, defaults={"kaggle.job_models": {"*": "d/m#mid"}})
-        self.assertEqual(self.new("dashboard", "SLUG=demo", "RUN_USD=4", force=True)[1],
+        self.assertEqual(self.new("dashboard", "COMPETITION=demo", "RUN_USD=4", force=True)[1],
                          self.WRITTEN % ("dashboard", "dashboard"))
         self.assertEqual([self.written("dashboard")[f] for f in ("model", "variant")], ["d/m", "mid"])
 
@@ -910,7 +922,7 @@ class StandardJobTests(Jobs):
                  "both, the variant empty": (["MODEL=q/n", "VARIANT="], ("q/n", ""))}
         for name, (sets, want) in cases.items():
             with self.subTest(name):
-                code, out, err = self.new("build-small", "SLUG=demo", "RUN_USD=4", *sets, force=True)
+                code, out, err = self.new("build-small", "COMPETITION=demo", "RUN_USD=4", *sets, force=True)
                 self.assertEqual((code, out), (0, self.WRITTEN % ("build-small", "build-small")), err)
                 job = self.written("build-small")
                 self.assertEqual((job["model"], job["variant"]), want)
@@ -926,7 +938,7 @@ class StandardJobTests(Jobs):
                        {"build-small": "p/m#high", "runner": None}, {"build-small": "p/m", " ": "q/n"}, {}, None):
             with self.subTest(models=models):
                 self.settings(private={"kaggle.job_models": models})
-                code, out, err = self.new("build-small", "SLUG=demo", "RUN_USD=4", force=True)
+                code, out, err = self.new("build-small", "COMPETITION=demo", "RUN_USD=4", force=True)
                 self.assertEqual((code, out), (0, left), err)
         # a model given by hand still makes the job whole
         self.assertEqual(self.new("build-small", *self.FILL, force=True)[1],
@@ -945,14 +957,14 @@ class StandardJobTests(Jobs):
         self.agent("build")
         for bad in ("0", "-1", "abc", "", "0.0", "nan", "inf", "4 dollars", "$4"):
             with self.subTest(bad):
-                code, out, err = self.new("build-small", "SLUG=demo", f"RUN_USD={bad}", "MODEL=hub/m")
+                code, out, err = self.new("build-small", "COMPETITION=demo", f"RUN_USD={bad}", "MODEL=hub/m")
                 self.assertEqual((code, out), (2, ""))
                 self.assertIn("kaggle_jobs: --set RUN_USD takes the most a run may spend, a number above zero, not "
                               f"{bad!r}", err)
         self.assertFalse(self.file("build-small").exists())
         for given, want in {"25": 25, "4": 4, "2.5": 2.5, "4.0": 4, "0.5": 0.5}.items():
             with self.subTest(given):
-                self.assertEqual(self.new("build-small", "SLUG=demo", f"RUN_USD={given}", "MODEL=hub/m",
+                self.assertEqual(self.new("build-small", "COMPETITION=demo", f"RUN_USD={given}", "MODEL=hub/m",
                                           force=True)[0], 0)
                 self.assertEqual(self.written("build-small")["run_usd"], want)
                 self.assertIs(type(self.written("build-small")["run_usd"]), type(want))
@@ -960,7 +972,7 @@ class StandardJobTests(Jobs):
 
     def test_a_job_without_its_cap_is_never_set(self):
         self.agent("build")
-        code, out, err = self.new("build-small", "SLUG=demo", "MODEL=hub/m")
+        code, out, err = self.new("build-small", "COMPETITION=demo", "MODEL=hub/m")
         self.assertEqual((code, out), (0, (self.WRITTEN % ("build-small", "build-small"))[:-1]
                                        + "; still to fill: {{RUN_USD}}\n"), err)
         # the placeholder stays in the file as it is, and the file is refused wherever a job would be set from it
@@ -978,7 +990,7 @@ class StandardJobTests(Jobs):
                       self.jobs("list")[1])
         # the competition has no value of its own either: only --set names it
         code, out, _err = self.new("build-small", "RUN_USD=4", "MODEL=hub/m", force=True)
-        self.assertEqual(out, (self.WRITTEN % ("build-small", "build-small"))[:-1] + "; still to fill: {{SLUG}}\n")
+        self.assertEqual(out, (self.WRITTEN % ("build-small", "build-small"))[:-1] + "; still to fill: {{COMPETITION}}\n")
         self.assertEqual(self.jobs("show", "build-small", "--tool")[0], 2)
 
     def test_new_says_when_the_jobs_agent_file_is_not_in_the_pack(self):
@@ -988,7 +1000,7 @@ class StandardJobTests(Jobs):
         self.assertEqual((code, out), (0, written + missing), err)
         self.assertTrue(self.file("plan-pdf").exists())
         # it comes last, after what is still to fill
-        code, out, err = self.new("plan-pdf", "SLUG=demo", force=True)
+        code, out, err = self.new("plan-pdf", "COMPETITION=demo", force=True)
         self.assertEqual((code, out), (0, written + "; still to fill: {{MODEL}}, {{RUN_USD}}, {{VARIANT}}" + missing),
                          err)
         # another agent's file does not stand in for it; its own does
@@ -1097,7 +1109,7 @@ class AgentFileTests(Jobs):
             'c     c  pack only; no agent file (its prompt does not start with "Act as ai/jobs/<name>.agent.md"); '
             "trigger fire-only"])
         # and new fills in that name, and looks there
-        code, out, err = self.jobs("new", "runner", "--template", "runner", "--set", "SLUG=demo", "--set",
+        code, out, err = self.jobs("new", "runner", "--template", "runner", "--set", "COMPETITION=demo", "--set",
                                    "RUN_USD=4", "--set", "MODEL=hub/m", "--root", str(other))
         self.assertEqual((code, out), (0, "new: ai/jobs/runner.json written from the template runner; its agent file "
                                        "ai/jobs/runner.agent.md is missing: a run reads its role from it\n"), err)

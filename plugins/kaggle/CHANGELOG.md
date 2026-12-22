@@ -3,6 +3,11 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.22.1: the placeholder for the competition's slug in the eight job templates is `{{COMPETITION}}` (`--set
+  COMPETITION=<slug>`), no longer `{{SLUG}}`. A copy of the plugin into a project's pack fills `{{SLUG}}` with
+  the project's own name, so a job made from a copied template named the wrong competition in its `start` and
+  `done` calls. A test now refuses any shared file that uses a placeholder such a copy fills. No step for a
+  project beyond the update: no job file made from the 0.22.0 templates is known.
 - 0.22.0: agents as files (the rule's OD65). Each of the three main agents has its brief in the pack
   (`master.agent.md`, `planner.agent.md`, `dispatcher.agent.md`; the planner's and the dispatcher's in
   reasonable detail, their skills the general brief), and each kind of job has a compact job agent,

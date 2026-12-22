@@ -1,4 +1,4 @@
-# rev. 4
+# rev. 5
 
 """kaggle_jobs: the project's autocode jobs, kept as files in the pack.
 
@@ -66,7 +66,7 @@ new     writes <pack>/jobs/NAME.json from a template of the plugin (the jobs/ fo
         {"model": "<provider/model>", "variant": "<variant>"}, ...}). A setting's variant goes only with the
         setting's model: with another model set by hand, set its variant by hand too. A model that is known
         with no variant named gets an empty variant; with no model known, both stay open. A "kaggle.job_models"
-        that is not such an object is not used here: the hourly pass reports it. Only --set fills {{SLUG}}, the
+        that is not such an object is not used here: the hourly pass reports it. Only --set fills {{COMPETITION}}, the
         competition's slug, and {{RUN_USD}}, the most a run may spend: a number above zero, which the file
         holds as a number. The plugin names no model and no cap: both are the owner's and the master's choice.
         A pack setting is read from <pack>/.memory/config.json, else <pack>/defaults.json. It names the
@@ -724,7 +724,7 @@ def parse(argv):
                    "review), or a job of the standard set: build-large, build-small, runner, research, review, "
                    "experiment-pdf, plan-pdf, dashboard")
     s.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="fill the placeholder {{KEY}}; "
-                   "a job of the standard set takes SLUG (the competition's slug), RUN_USD (the most a run may "
+                   "a job of the standard set takes COMPETITION (the competition's slug), RUN_USD (the most a run may "
                    "spend, a number above zero) and, where the pack's \"kaggle.job_models\" does not name the job, "
                    "MODEL and VARIANT; plan-review takes REVIEWER")
     s.add_argument("--force", action="store_true", help="write over an existing file")

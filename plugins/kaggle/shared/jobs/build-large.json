@@ -1,10 +1,10 @@
 {
-  "_rev": 1,
+  "_rev": 2,
   "_comment": [
     "Template of the job build-large. Its runs act as the job agent build: the prompt starts with \"Act as",
     "{{PACK}}/jobs/build.agent.md\", and that file must be in the pack, since a run reads its role from it.",
-    "Make the job file with `kaggle_jobs.py new build-large --template build-large --set SLUG=<competition",
-    "slug> --set RUN_USD=<dollars>`. {{MODEL}} and {{VARIANT}} come from this job's entry in the pack's",
+    "Make the job file with `kaggle_jobs.py new build-large --template build-large --set COMPETITION=<slug>",
+    "--set RUN_USD=<dollars>`. {{MODEL}} and {{VARIANT}} come from this job's entry in the pack's",
     "\"kaggle.job_models\" when it has one (\"provider/model\" or \"provider/model#variant\"); else give --set",
     "MODEL=<provider/model>, as the session's OpenCode config names it, and --set VARIANT=<variant> (VARIANT=",
     "for none). The model and the cap are the owner's and the master's choice (the rule's Models by job): the",
@@ -16,7 +16,7 @@
   "host": "",
   "model": "{{MODEL}}",
   "variant": "{{VARIANT}}",
-  "prompt": "Act as {{PACK}}/jobs/build.agent.md. The text added to this run names the run record's ID and the brief, a file. First step: python3 -B {{TOOLS}}/kaggle_runs.py {{SLUG}} start ID. Read only that brief and the inputs it permits. No GPU, no remote work, no data access and no launch without explicit admission in the brief. Never end your turn while a background job of yours runs. Before finishing, record the result, a failure too: python3 -B {{TOOLS}}/kaggle_runs.py {{SLUG}} done ID --ran yes|no --test pass|fail|none --launch allowed|held|n/a --result TEXT --evidence PATH --needs none|master|owner --next TEXT",
+  "prompt": "Act as {{PACK}}/jobs/build.agent.md. The text added to this run names the run record's ID and the brief, a file. First step: python3 -B {{TOOLS}}/kaggle_runs.py {{COMPETITION}} start ID. Read only that brief and the inputs it permits. No GPU, no remote work, no data access and no launch without explicit admission in the brief. Never end your turn while a background job of yours runs. Before finishing, record the result, a failure too: python3 -B {{TOOLS}}/kaggle_runs.py {{COMPETITION}} done ID --ran yes|no --test pass|fail|none --launch allowed|held|n/a --result TEXT --evidence PATH --needs none|master|owner --next TEXT",
   "trigger": "fire-only",
   "to": "",
   "description": "Large builds, one brief per run: integration, fixes, a build that others depend on.",
