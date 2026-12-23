@@ -105,7 +105,7 @@ Before (or right after) publishing the new release, ensure **every prior semver 
 
 ```bash
 # tags that already have a release
-gh release list --limit 100 --json tagName \
+gh release list --limit 1000 --json tagName \
   | python3 -c "import json,sys; print('\n'.join(sorted(r['tagName'] for r in json.load(sys.stdin))))" \
   | sort > /tmp/has_release.txt
 # all semver tags

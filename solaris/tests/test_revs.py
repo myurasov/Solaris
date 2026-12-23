@@ -183,6 +183,24 @@ def test_classify_renders_template_placeholders(tmp_path):
     assert rows["ai/engineer.agent.md"] == "in-sync"
 
 
+def test_plugin_copy_fills_only_the_pack_placeholder(tmp_path):
+    # a plugin's shared file keeps its own {{...}} names: only {{PACK}} is filled in the pack's copy
+    tpl = tmp_path / "tpl"
+    plugins = tmp_path / "plugins"
+    proj = tmp_path / "proj"
+    _wmd(tpl / "AGENTS.md", "# {{NAME}}\n\nx\n", 1)
+    _wmd(tpl / "ai" / "engineer.agent.md", "# dev\n\ny\n", 1)
+    body = "# job\n\ncompetition {{SLUG}} on {{DATE}}, tools in {{PACK}}/plugins/myplug/\n"
+    _wmd(plugins / "myplug" / "shared" / "job.skill.md", body, 1)
+    _pack(proj, project={"name": "Todo", "slug": "todo", "created": "2026-12-23"},
+          plugins=[{"name": "myplug", "version": "0.1.0"}])
+    R.fast_forward(proj, template_dir=tpl, plugins_dir=plugins)
+    copy = (proj / "ai" / "plugins" / "myplug" / "job.skill.md").read_text(encoding="utf-8")
+    assert "competition {{SLUG}} on {{DATE}}, tools in ai/plugins/myplug/" in copy
+    assert "# Todo\n" in (proj / "AGENTS.md").read_text(encoding="utf-8")  # the framework's get all
+    assert all(r["verdict"] == "in-sync" for r in R.classify(proj, template_dir=tpl, plugins_dir=plugins))
+
+
 def test_plugin_ledger_is_separate_from_framework(tmp_path):
     # framework masters at the FRAMEWORK_GLOBS paths
     fw = tmp_path / "solaris" / "templates" / "ai-pack"

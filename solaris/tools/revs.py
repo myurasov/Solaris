@@ -581,6 +581,17 @@ def _placeholder_subs(manifest: dict, project_dir: Path) -> dict:
     }
 
 
+PLUGIN_PLACEHOLDERS = ("{{PACK}}",)
+
+
+def _subs_for(master: Path, subs: dict, plugins_dir: Path) -> dict:
+    """The placeholders to fill in one master: all of them in a framework template, only ``{{PACK}}`` in a plugin's
+    shared file, whose other ``{{...}}`` names are the plugin's own (a job template's ``{{SLUG}}`` stays as written)."""
+    if Path(master).is_relative_to(Path(plugins_dir)):
+        return {k: subs[k] for k in PLUGIN_PLACEHOLDERS if k in subs}
+    return subs
+
+
 def _render_master(master: Path, subs: dict) -> str:
     """Master content with template placeholders substituted (no-op for files without placeholders)."""
     text = master.read_text(encoding="utf-8")
@@ -600,7 +611,7 @@ def classify(project_dir: Path, template_dir: Path = TEMPLATE_DIR,
     rows: list[dict] = []
     for master, proj, rel in materialized_map(project_dir, template_dir, plugins_dir):
         if master.exists():
-            mtext = _render_master(master, subs)
+            mtext = _render_master(master, _subs_for(master, subs, plugins_dir))
             mext = _ext(master)
             mrev, mhash = read_rev(mtext, mext), content_hash(mtext, mext)
         else:
@@ -655,7 +666,7 @@ def fast_forward(project_dir: Path, template_dir: Path = TEMPLATE_DIR,
     for master, proj, rel in materialized_map(project_dir, template_dir, plugins_dir):
         v = verdicts.get(rel)
         if v in ("missing", "fast-forward", "in-sync"):
-            mtext = _render_master(master, subs)
+            mtext = _render_master(master, _subs_for(master, subs, plugins_dir))
             mext = _ext(master)
             if v in ("missing", "fast-forward"):
                 proj.parent.mkdir(parents=True, exist_ok=True)
