@@ -5,16 +5,12 @@
     "The URL below is a PLACEHOLDER: at install time, replace it with the answered aisee_server",
     "resource + '/mcp' (e.g. http://gpu-host:4444/mcp). If a consumer token was answered (not 'none'),",
     "also add: \"headers\": {\"Authorization\": \"Bearer <token>\"}. See manifest.json setup.notes.",
-    "'playwright' is the web capture driver (also shipped in the framework MCP template; merge is idempotent)."
+    "Web capture is the browserctl plugin's (a CLI, no MCP server): the retired Playwright MCP is not shipped."
   ],
   "mcpServers": {
     "aisee": {
       "type": "http",
       "url": "http://AISEE_HOST:PORT/mcp"
-    },
-    "playwright": {
-      "command": "npx",
-      "args": ["@playwright/mcp@latest"]
     }
   }
 }

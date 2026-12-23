@@ -26,7 +26,7 @@ CLI**. The plugin ships knowledge only - AISee itself runs as an external servic
 |---|---|
 | `shared/aisee.rule.md` | always-on conventions: when the visual leg runs, query-kind choice, evidence rules, media/blob rules |
 | `shared/aisee.skill.md` | trigger-invoked procedure: reach server -> capture -> query (MCP/REST/CLI) -> report; server setup; troubleshooting |
-| `mcps.json` | the `aisee` MCP entry (placeholder URL, substituted at install) + `playwright` for web capture |
+| `mcps.json` | the `aisee` MCP entry (placeholder URL, substituted at install) |
 | `manifest.json` | plugin metadata + install-time setup (server URL, optional consumer token) |
 
 ## Install

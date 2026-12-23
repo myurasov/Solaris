@@ -173,7 +173,7 @@ and `res/report-5-*` (Holo + system/browser scenarios).
 | Path | Role |
 |---|---|
 | `manifest.json` | plugin manifest (`setup` consumed by install-plugin) |
-| `mcps.json` | MCP servers merged into the project (`visual-qa`, `playwright`) |
+| `mcps.json` | MCP servers merged into the project (`visual-qa`) |
 | `shared/eyes.py` | the client (CLI + MCP); materialized to `<pack>/plugins/visual-qa/` |
 | `shared/visual-qa.skill.md` / `.rule.md` | skill (trigger-invoked) + always-on conventions |
 | `shared/models.json` | model catalog for the recommender |

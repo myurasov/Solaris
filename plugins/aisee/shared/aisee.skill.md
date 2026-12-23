@@ -17,7 +17,7 @@ summary: Capture the UI (or take provided media), then have AISee's VLM eyes ans
   assert an expectation, or watch a recording, or its audio models transcribe one - MCP first,
   REST/CLI fallback.
 ---
-_Rev. 11_
+_Rev. 12_
 
 # Skill: aisee - visual verification and transcription with AISee <!-- omit in toc -->
 
@@ -55,9 +55,8 @@ evidence, media rules) are in [`aisee.rule.md`](aisee.rule.md) - they always app
 
 Skip if the user already provided media.
 
-- **Web:** browserctl `screenshot` (the `browserctl` plugin), or the Playwright MCP where a
-  project still configures it (`browser_navigate`, `browser_take_screenshot`; record
-  interactions as video if the check is temporal).
+- **Web:** browserctl `navigate`, then `screenshot` (`--full-page` for the whole page; the
+  `browserctl` plugin). For a temporal check, record the screen while browserctl drives the page.
 - **Native / TUI:** `screencapture` (macOS) / `import`/`grim` (Linux) for stills; ffmpeg or OS
   screen recording for video.
 - **Mobile:** simulator/device screen recording.

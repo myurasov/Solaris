@@ -1,7 +1,7 @@
 {
   "_comment": [
     "MCP servers this plugin needs; install-plugin merges these into the project's MCP config.",
-    "'playwright' is the web capture driver (also shipped in the framework MCP template; merge is idempotent).",
+    "Web capture is the browserctl plugin's (a CLI, no MCP server): the retired Playwright MCP is not shipped.",
     "'visual-qa' is the local 'eyes' server: shared/eyes.py materializes into <pack>/plugins/visual-qa/eyes.py on install,",
     "so the command path is project-root-relative. <pack> is the project's ai-pack folder (default aipack/, ai/ in older",
     "projects, any name): the merged args carry the real folder name, never the placeholder.",
@@ -10,10 +10,6 @@
     "(default http://localhost:random/v1, Qwen/Qwen3-VL-8B-Instruct)."
   ],
   "mcpServers": {
-    "playwright": {
-      "command": "npx",
-      "args": ["@playwright/mcp@latest"]
-    },
     "visual-qa": {
       "command": "uv",
       "args": ["run", "--no-project", "<pack>/plugins/visual-qa/eyes.py", "mcp"],

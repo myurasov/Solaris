@@ -39,13 +39,9 @@
       ]
     },
     "shared/visual-qa.skill.md": {
-      "rev": 13,
-      "hash": "404ae9fe377858955bb45d77fb815b6f8ce394ee57d9b3b70f2ebc99efb978ae",
+      "rev": 14,
+      "hash": "bb39527f8c431b88588f41edc391f3f5bc3eeb5d36eeb24721879ae10d4dd461",
       "history": [
-        {
-          "rev": 5,
-          "hash": "58c30091ec0628bfd6d5d841eeb809fd7f8c2e19d63fe51e71120dc70a00dbcd"
-        },
         {
           "rev": 6,
           "hash": "8c977a04edc706c2d801e5ee6756a5d012a5b7ee3ce822cbfbee6c2c88693c44"
@@ -81,6 +77,10 @@
         {
           "rev": 13,
           "hash": "404ae9fe377858955bb45d77fb815b6f8ce394ee57d9b3b70f2ebc99efb978ae"
+        },
+        {
+          "rev": 14,
+          "hash": "bb39527f8c431b88588f41edc391f3f5bc3eeb5d36eeb24721879ae10d4dd461"
         }
       ]
     }

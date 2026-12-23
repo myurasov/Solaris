@@ -49,13 +49,9 @@
       ]
     },
     "shared/aisee.skill.md": {
-      "rev": 11,
-      "hash": "0a3fabeb9c793ebfff7f2a14ca05db0cf6a9fb05dfbf3fc6dd55db682dc0c86c",
+      "rev": 12,
+      "hash": "2ae159c0d366a8b397e291b429a8a3022a6e2ad2ff62feac0b7ec27b99d42564",
       "history": [
-        {
-          "rev": 3,
-          "hash": "1369c83af0b6482cec81251f58fcf5d5cf2a1775a6eae4efa9f00577e959a37e"
-        },
         {
           "rev": 4,
           "hash": "cdde37a369bdebc4eb99e3d7fef5c28b349ebd5a5e1b35a8b13845f2d7d4f81d"
@@ -91,6 +87,10 @@
         {
           "rev": 11,
           "hash": "0a3fabeb9c793ebfff7f2a14ca05db0cf6a9fb05dfbf3fc6dd55db682dc0c86c"
+        },
+        {
+          "rev": 12,
+          "hash": "2ae159c0d366a8b397e291b429a8a3022a6e2ad2ff62feac0b7ec27b99d42564"
         }
       ]
     }

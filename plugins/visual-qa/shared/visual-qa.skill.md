@@ -11,7 +11,7 @@ antitriggers:
   - "work on tasks/"
 summary: Capture the running UI (web / native / mobile), then have the VLM 'eyes' answer or assert against it - the visual leg of verification.
 ---
-_Rev. 13_
+_Rev. 14_
 
 # visual-qa <!-- omit in toc -->
 
@@ -75,8 +75,9 @@ Procedure:
 
 Pick the capture path for the target (set at install via `capture_mode`):
 
-- **Web** -> the **Playwright MCP**: navigate, interact, then `browser_take_screenshot` (full page or an
-  element) and/or a trace for a flow. Save PNGs under the captures dir (see the rule).
+- **Web** -> **browserctl** (the `browserctl` plugin): `navigate`, interact (`eval`), then `screenshot --profile P
+  --out F [--full-page]`; for a flow, a short screen recording while browserctl drives the page. Save PNGs under
+  the captures dir (see the rule).
 - **Native / desktop / TUI** -> `screencapture` (macOS) for a still, or `ffmpeg`/`screencapture -v` for a
   short recording of the window. For a TUI, a terminal screenshot works.
 - **Mobile** -> simulator/device screen recording (`xcrun simctl io booted recordVideo out.mov` for iOS
