@@ -1,4 +1,4 @@
-_Rev. 26_
+_Rev. 27_
 
 # Rule: Kaggle (Always-On) <!-- omit in toc -->
 
@@ -103,8 +103,9 @@ prefix (`L01`, `L02`, ...) in its own files, so a later plugin release cannot gi
   holds) every action that progress needs is authorized, and nothing is asked. A limit, estimate or cap you set
   for yourself is a checkpoint you raise yourself: never a stop, and never a decision put to the owner. When a
   limit of the owner holds work back, say which one and the amount that frees the work. <!-- OD01 -->
-- When unsure, take the option that moves the public board faster, act, then record it; the hard rules, gates
-  and confirm list still apply. <!-- OD52 -->
+- When unsure, take the option that moves the project toward its goal faster (the Goal of `<pack>/spec.md`,
+  the owner's answer when the project was made), act, then record it; the hard rules, gates and confirm list
+  still apply. <!-- OD52 -->
 - Not blocked (owner, 2026-12-18 and 19: "lets try not to be blocked, pursue research in parallel", "time
   matters", "always prioritize practical impact and try to get it asap"). A blocker holds only the work that
   depends on it; the rest goes on in parallel. The next job is prepared before the current one ends, and

@@ -3,7 +3,7 @@ name: kaggle-dispatcher
 triggers: ["dispatcher", "run record", "kaggle_runs", "stamp wake"]
 summary: The dispatcher of a Kaggle project, a second autocode agent beside the master - its general brief, the jobs with the agent files they start from, the run records of kaggle_runs.py, and how the master sets it up and tests it once.
 ---
-_Rev. 9_
+_Rev. 10_
 
 # Skill: kaggle-dispatcher - The Dispatcher and the Run Records <!-- omit in toc -->
 
@@ -152,6 +152,11 @@ of the master's loads the master's long history, and most wakes only look at som
 - **Cheapest first.** A deadline of a run goes into its run record (`--deadline`), which the `runs` wake
   reads. A wake gets a check where a script can decide, so it costs no turn while nothing needs a hand. Only
   what needs reading by an agent is a plain wake.
+- **What a check's exit says.** A check exits 0 to wake the agent with its output and 1 to skip the run at no
+  cost. Any other exit, or a check that runs past its time limit, counts as a failed check, and three in a row
+  open an alert with the owner. So a check keeps 2 and above for a fault somebody must mend (a missing file, a
+  broken script). A passing fault of an outside page or service (a timeout, a rate limit) is tried again inside
+  the check or ends in 1: the next run looks again.
 - **The master asks in plain words:** "look at the long run at 20:30 and tell me if it is under 0.38". The
   dispatcher sets the wake for itself, looks at that time, and passes on only what needs the master. What the
   master asked to be woken for goes at once, not in the next bundle.

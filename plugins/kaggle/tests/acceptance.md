@@ -754,6 +754,53 @@ each followed by `names its review file: True | placeholder left: False`; `aipac
 `review-named.json`, `review-open.json` and `review-pooled.json`; `no __out folder` shows. FAIL:
 anything else.
 
+### 14b. Standard Job File, and the Templates in a Pack's Copy
+
+A standard job is made the same way, from its template: `build-large` here. The file must name the
+competition given by `--set COMPETITION=`, never the project's own name, and start as its job agent. The
+second part reads a pack's copy of the templates, when one is given, and compares each with the
+plugin's: a copy into a pack fills `{{PACK}}` and must leave every other placeholder of a template as it
+is. Give it with `COPY=<a project's pack>/plugins/kaggle/jobs` before the block; without it that part
+prints `no copy given` and is skipped. No job is set and no autocode command runs.
+
+```sh
+. "${TMPDIR:-/tmp}/kaggle-acceptance/env.sh"
+cd "$RUN/proj"
+python3 "$TOOLS/kaggle_jobs.py" new build-large --template build-large --set COMPETITION=acceptance-comp \
+  --set RUN_USD=3 --set MODEL=acceptance/model --set VARIANT= ; echo "exit $?"
+python3 "$TOOLS/kaggle_jobs.py" show build-large --tool > "$RUN/out/c14b.json" 2> "$RUN/out/c14b.err"
+echo "show exit $?"
+python3 - "$RUN/out/c14b.json" "$TOOLS/../jobs" "${COPY:-}" <<'EOF'
+import json, pathlib, re, sys
+d = json.load(open(sys.argv[1]))
+print(d["action"], d["job"], "| model:", d["model"], "| variant:", d.get("variant"), "| trigger:", d["trigger"],
+      "| run_usd:", d["run_usd"])
+print("  starts as its agent file:", d["prompt"].startswith("Act as aipack/jobs/build.agent.md."),
+      "| names the competition:", "kaggle_runs.py acceptance-comp start" in d["prompt"],
+      "| placeholder left:", "{{" in json.dumps(d))
+src, copy = pathlib.Path(sys.argv[2]), sys.argv[3]
+if not copy:
+    print("no copy given")
+    sys.exit(0)
+marks = lambda f: sorted(m for m in re.findall(r"\{\{[A-Z_]+\}\}", f.read_text()) if m != "{{PACK}}")
+bad = [f.name for f in sorted(src.glob("*.json"))
+       if not (pathlib.Path(copy) / f.name).is_file() or marks(pathlib.Path(copy) / f.name) != marks(f)]
+print("templates in the copy:", len(list(src.glob("*.json"))) - len(bad), "as the plugin has them;",
+      "differ or missing:", ", ".join(bad) or "none")
+sys.exit(1 if bad else 0)
+EOF
+echo "checker exit $?"
+```
+
+PASS: `new` exits 0 and prints `new: aipack/jobs/build-large.json written from the template build-large;
+its agent file aipack/jobs/build.agent.md is missing: a run reads its role from it` (the scratch project
+has no job agents); `show` exits 0; the checker exits 0 and prints `job_set build-large | model:
+acceptance/model | variant: None | trigger: fire-only | run_usd: 3`, then `starts as its agent file: True
+| names the competition: True | placeholder left: False`, then `no copy given`, or with a copy
+`templates in the copy: 9 as the plugin has them; differ or missing: none`. FAIL: anything else. A
+template that differs in a copy means the copy filled or lost a placeholder: do not make jobs from that
+pack until it is mended.
+
 ### 15. Status Page Preview, Offline
 
 A small fake status JSON built into a preview page with no Kaggle call: `--offline` skips every

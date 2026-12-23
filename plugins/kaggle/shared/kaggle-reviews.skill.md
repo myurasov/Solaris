@@ -3,7 +3,7 @@ name: kaggle-reviews
 triggers: ["outside review", "plan review", "daily review", "review package", "reviewer pool", "cross-family review", "review job", "strategy review", "bounded review", "question our rules", "kaggle_jobs"]
 summary: Reviews for a Kaggle team - the daily plan review (a package written for an outsider, with the research block and three fixed questions on it, reviewed by the planner and, where the owner asks, by a pool of reviewers from other model families, the master weighing the union of findings), each reviewer an autocode job set directly on its own model so that autocode counts and caps its cost, review jobs kept as pack files with kaggle_jobs.py, what bounds a review (its checks and its end fixed before it starts, one review of the frozen candidate, a review before each entry only on the owner's word), what guards a reviewer that works inside the project, and the strategy review that questions the team's own rules and ends in one table for the owner.
 ---
-_Rev. 7_
+_Rev. 8_
 
 # Skill: kaggle-reviews - Outside Reviews and the Strategy Review <!-- omit in toc -->
 
@@ -252,15 +252,15 @@ the team's own rules held its entries back.
 2. **Question every rule of the team's own that holds back a gain:** build bars, caps, slot policy, review
    rounds, forecast rules. For each: what it protects, what it cost in the last week (entries not sent, days
    lost), the evidence for it. Keep only what protects the score. Drop or loosen the rest, and say so.
-3. **Rank the levers** by expected public gain per day, by cost, and by time to a read (how soon a score or a
-   holdout tells whether it worked).
+3. **Rank the levers** by expected gain toward the goal per day, by cost, and by time to a read (how soon
+   a score or a holdout tells whether it worked).
 4. **Protect the day's sends.** The review never costs a submission: the day's planned sends go out on time,
    and no slot is left unused because the review ran.
 5. **Write it** to `research/<MMDD>-strategy-review.md`. The pool may attack the draft before it is acted on.
 6. **Register the decisions in the plan and act** in the same turn: start the top levers, change the rules in
    the pack's own files, update the status JSON.
 7. **Record the result** in about 400 words, at the top of the review file and on the status page. Most of it
-   is one table with the columns finding, change, expected public gain, status, cost. At most two lines above
+   is one table with the columns finding, change, expected gain, status, cost. At most two lines above
    it: where the board and the team's best stand. At most two below: what goes into the next rows, and what
    needs the owner. Write to the owner only when something in it needs the owner's answer (the rule's OD55):
    then send that question alone, with the options and a recommendation.

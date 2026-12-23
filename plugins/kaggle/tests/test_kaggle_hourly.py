@@ -884,6 +884,15 @@ class AutocodeTests(Hourly):
                                                   "autocode's own cap $50.00, $38.00 left); no cost ledger "
                                                   "(spend.jsonl)")
 
+    def test_a_mistyped_owner_zone_does_not_fail_the_pass(self):
+        # no IANA zone has this name: the day is this machine's, and the spend line is still there
+        self.config({"owner.timezone": "America/Los_Angles"})
+        self.autocode()
+        code, out, err = self.hourly()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.line(out, "spend"), "spend      autocode $2.00 today (no daily budget set; its runs "
+                                                  "$0.50); no cost ledger (spend.jsonl)")
+
     def test_a_master_model_outside_the_allowed_list_is_a_flag_held_while_it_stays(self):
         self.autocode({"model": "claude-agent/fable", "model_name": "Fable 5.2", "effort": "xhigh"})
         code, out, _ = self.hourly()
@@ -3882,6 +3891,27 @@ class HelperTests(unittest.TestCase):
                           (t("2026-10-07T06:00:00Z"), t("2026-10-07T07:30:00Z"), 2.0),
                           (None, None, 9.0), (None, None, 1.0)])
         self.assertEqual(self.H.open_notes("0 closed instances; note any still-running ones here", []), [])
+
+    def owner_day(self, zone):
+        """owner_day at 8 pm UTC for a pack whose settings name this zone."""
+        P = load(TOOLS / "kaggle_presubmit.py", "test_hourly_helpers_z")
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".memory").mkdir()
+            (Path(d) / ".memory" / "config.json").write_text(json.dumps({"owner.timezone": zone}))
+            return self.H.owner_day(P, Path(d), P.parse_time("2026-10-17T20:00:00Z"))
+
+    def test_the_owners_day_starts_in_the_packs_zone(self):
+        # 8 pm UTC is the next morning in Tokyo and the afternoon in Los Angeles
+        for zone, start in (("Asia/Tokyo", "2026-10-18T00:00:00+09:00"),
+                            ("America/Los_Angeles", "2026-10-17T00:00:00-07:00")):
+            self.assertEqual(self.owner_day(zone).isoformat(), start)
+
+    def test_a_zone_name_that_is_no_zone_gives_this_machines_day(self):
+        here = datetime(2026, 10, 17, 20, tzinfo=timezone.utc).astimezone()
+        here = here.replace(hour=0, minute=0, second=0, microsecond=0)
+        # a mistyped name, a name that is a folder of zones, and a value that is no name: no error
+        for zone in ("America/Los_Angles", "America", "", 7):
+            self.assertEqual(self.owner_day(zone).isoformat(), here.isoformat(), zone)
 
 
 class ResearchCheckTests(unittest.TestCase):

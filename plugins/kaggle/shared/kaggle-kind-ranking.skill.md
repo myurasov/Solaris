@@ -3,7 +3,7 @@ name: kaggle-kind-ranking
 triggers: ["ranking competition", "retrieval competition", "candidate retrieval", "learning to rank", "recommendation competition"]
 summary: Kind notes for Kaggle retrieval and ranking competitions, where each query gets a ranked list of candidates - anchoring candidate channels on public probes, measuring the whole list, query-grouped folds and candidate recall, full lists, popularity priors, refits on another population. Read once the facts sheet records this kind.
 ---
-_Rev. 1_
+_Rev. 2_
 
 # Skill: kaggle-kind-ranking - Retrieval and Ranking Competitions <!-- omit in toc -->
 
@@ -32,6 +32,9 @@ for the kind, without evidence of our own yet.
   is in the list at all) apart from ranking quality: recall caps what any ranker can reach.
 - *General practice:* train the ranker on lists from the same candidate generator the test runs through, not on
   lists with the answer forced in.
+- **Cache the out-of-fold candidates** with their sources, scores and labels, the misses too, and work on
+  coverage and ordering apart: freeze one while testing the other. Whether the first candidate stays locked in
+  place is tested like any other change, not assumed either way.
 
 ## Submissions
 

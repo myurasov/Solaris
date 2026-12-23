@@ -3,6 +3,20 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.23.0: a round of smaller changes. The tie-break (the rule's OD52): when unsure, the option that moves the
+  project toward its goal faster, where it said "the public board"; the goal is the owner's answer when the
+  project was made, by default a place that holds on the private board. The card's seed and the Strategy Review
+  follow. The playbook: Validation opens with the proof that a local test can decide (the unchanged base, a
+  known gain, shuffled inputs, the board's order, the smallest difference it resolves, a blind part split off
+  before any generated data); a short test is read at the scorer's full length; the baseline, the own model and
+  the blend are compared apart at the scorer's runtime; the final picks are proposed as a pair; an own line
+  that trails the best public base is tested small before it grows; a phase's closing conclusion answers as if
+  the competition ended today, and a post-mortem closes the competition. The ranking kind skill: cached
+  out-of-fold candidates, coverage and ordering worked on apart. The dispatcher skill says what a wake check's
+  exit means. Tools: the hourly check no longer fails on an `"owner.timezone"` that is no zone name (this
+  machine's zone is used); `kaggle_resume.py` says `No records for "<slug>" under __data/kaggle: check the
+  slug.` where a mistyped slug got "Nothing is open.". The acceptance runbook checks a job made from a standard
+  template, and the templates in a pack's copy. Steps for a project: `migrations/0.23.0.md`.
 - 0.22.1: the placeholder for the competition's slug in the eight job templates is `{{COMPETITION}}` (`--set
   COMPETITION=<slug>`), no longer `{{SLUG}}`. A copy of the plugin into a project's pack fills `{{SLUG}}` with
   the project's own name, so a job made from a copied template named the wrong competition in its `start` and

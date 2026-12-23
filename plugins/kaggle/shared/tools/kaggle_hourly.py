@@ -1,4 +1,4 @@
-# rev. 14
+# rev. 15
 
 """kaggle_hourly: the hourly pass of the read-only Kaggle checks, as an autocode wake check or by hand.
 
@@ -2219,11 +2219,11 @@ def pack_setting(P, pack, key):
 
 def owner_day(P, pack, now):
     """The start of the owner's day holding now: "owner.timezone" in the pack's settings, else this machine's
-    zone."""
+    zone. A name that is no zone is not used."""
     name, _src = pack_setting(P, pack, ZONE_KEY)
     try:
         tz = ZoneInfo(name) if isinstance(name, str) and name else None
-    except (ValueError, OSError):
+    except (KeyError, ValueError, OSError, TypeError):
         tz = None
     t = now.astimezone(tz) if tz else now.astimezone()
     return t.replace(hour=0, minute=0, second=0, microsecond=0)

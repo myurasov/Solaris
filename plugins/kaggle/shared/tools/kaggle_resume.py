@@ -1,4 +1,4 @@
-# rev. 2
+# rev. 3
 
 """kaggle_resume: where the work stands after a compaction, in about twenty short lines.
 
@@ -135,7 +135,10 @@ PINNED: only with --pins
   ID holds since TIME (3 files): ran yes, test pass, launch allowed: RESULT
 
 When there is a later page the last line is "More: --page N". With no item at all the head is followed by one
-line: "Nothing changed and nothing is open." with a checkpoint, "Nothing is open." without.
+line: "Nothing changed and nothing is open." with a checkpoint, "Nothing is open." without. Where the slug has no
+folder under <root>/__data/kaggle, as a mistyped slug has none, that line is 'No records for "SLUG" under
+__data/kaggle: check the slug.' instead, then "Found there: A, B." for the slug folders that are there: 5 names at
+most, then "and N more". It is also said below items, which then come from the status JSON alone.
 
 The checkpoint file, <root>/__data/kaggle/<slug>/resume.json. It is written whole (a temp file beside it, then a
 rename), one writer at a time (a lock file in that folder):
@@ -211,6 +214,8 @@ FILE_MAX = 100 * 2 ** 20
 RESULT_MAX = 160
 # an item's end that is kept whole, a deadline or an owner, has this many cells at most
 END_MAX = 40
+# a slug with no folder is told this many of the slug folders that are there
+NAMED_MAX = 5
 # what a fingerprint leaves out: an ack alone is no change
 UNPRINTED = ("updated_at", "seen_at")
 # the states of a run that ended with its answers: one of these can wait for a decision, and can be pinned
@@ -612,6 +617,18 @@ def parts_of(records, bad, lines, note, cp, prints, why, now, tz, with_pins):
     return parts
 
 
+def no_records(store):
+    """The line for a slug whose folder is not there, in place of "Nothing is open.": a mistyped slug has none, and
+    a new project with no run yet may have none. It names the slug folders that are there, NAMED_MAX at most."""
+    try:
+        found = sorted(p.name for p in store.parent.iterdir() if SLUG_RE.fullmatch(p.name) and p.is_dir())
+    except OSError:
+        found = []
+    more = f" and {len(found) - NAMED_MAX} more" if len(found) > NAMED_MAX else ""
+    return cut(D.text(f'No records for "{store.name}" under {R.rel(store.parent)}: check the slug.'
+                      + (f" Found there: {', '.join(found[:NAMED_MAX])}{more}." if found else "")), WIDTH)
+
+
 def cmd_show(a, root, now, tz):
     cp = read_checkpoint(checkpoint_path(root, a.slug))
     records, bad = scan(R.runs_dir(root, a.slug))
@@ -643,7 +660,11 @@ def cmd_show(a, root, now, tz):
             heading = name
             out.append(name)
         out.append(line)
-    if not items:
+    store = checkpoint_path(root, a.slug).parent
+    if not store.is_dir():
+        # also below items: a line of the status JSON is the project's, whatever the slug
+        out.append(no_records(store))
+    elif not items:
         out.append(NOTHING if cp and cp["at"] else NOTHING_OPEN)
     if a.page < pages:
         out.append(f"More: --page {a.page + 1}")

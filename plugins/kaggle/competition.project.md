@@ -419,7 +419,7 @@ steps go on.
       - credentials are never printed, copied or committed;
       - the main session never prints agent prompts, model outputs, trajectories or long third-party text
         (job runs and counting scripts read them);
-      - when unsure, take the option that moves the public board faster, act, then record it;
+      - when unsure, take the option that moves the project toward its goal faster, act, then record it;
       - every granted machine and GPU carries useful, independent work, or has a recorded reason, its next
         action and the time to look again; a blocker holds only the work that depends on it, the next job is
         ready before the current one ends, and the smallest real run comes first (the rule's OD58, OD59);

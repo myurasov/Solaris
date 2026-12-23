@@ -3,7 +3,7 @@ name: how-to-kaggle
 triggers: ["kaggle competition", "compete on kaggle", "new kaggle competition", "kaggle playbook", "how to kaggle"]
 summary: Core of the playbook for competing on Kaggle with an autonomous agent team, read at a session's start and when a phase opens (after a compaction the card and context.md stand for it, and a section is opened when the step in hand needs it) - the first hour and the competition facts sheet, Kaggle access, the kinds of contest and their skills, compute, phases, the research that can close the gap to the goal, honest validation, daily submission discipline, agent organization, research, the base to stack changes on, a pitfalls log, and the settled decisions, each rule with the evidence behind it told as a generic example. The kind skills (kaggle-kind-*), kaggle-kernels (read before building a submission) and the tool skills hold the rest; Kaggle commands go through the kaggle-cli skill's gateway.
 ---
-_Rev. 42_
+_Rev. 43_
 
 # Skill: how-to-kaggle - Competing on Kaggle With an Autonomous Agent Team <!-- omit in toc -->
 
@@ -279,7 +279,14 @@ validation, submission and pitfall material. A contest that mixes kinds reads ea
   status JSON's `research.error`) and the challenger aimed at it
   ([Research That Can Close the Gap](#research-that-can-close-the-gap)).
 - **Each phase keeps its own plan and a closing conclusion** that the owner reviews before the next; its progress
-  shows on the status page (see [Setup](#setup)), not in a separate report.
+  shows on the status page (see [Setup](#setup)), not in a separate report. The conclusion also answers, as if
+  the competition ended today: which two entries would be the picks, what the private board would most likely
+  say about them, and which decision of the phase rests on the public board alone.
+- **A post-mortem closes the competition,** within a week of the private board: the public and the private
+  score and place of each pick and of the best entry not picked; which decisions the private board proved wrong,
+  and what would have shown it earlier; how far the two boards agree among the top teams, matched by team (in
+  one competition only a third of the public top hundred stayed in the private one). Its lessons go to the
+  pack's improvements file, worded for any project.
 - **Exploration phases, then a clean phase** (owner direction):
   - Until the owner calls the clean phase, research and submissions may use non-clean data and models:
     non-commercial or unlicensed checkpoints, external libraries and simulated data. The point is to learn what
@@ -348,6 +355,9 @@ started and checked apart from the day's entries, and a stall has four answers, 
   ([Validation](#validation)). The line goes on, and it ends by its own evidence, its date or the owner's word,
   not by the count. A project with a planner gets the same count at its daily review (the `kaggle-planner`
   skill).
+- **An own line that trails the best public base is tested small before it grows:** at the base's runtime, on
+  the blind part ([Validation](#validation)). It is scaled up only when it gains there, or when it solves cases
+  the base misses, which a blend can use.
 - **Carry the unresolved error across stops.** A stop names what it ruled out and what it did not
   (`research.decided`). The next challenger takes the same error by another route, or says why a different
   high-upside route gets the time. One project's pilot showed that one route could not reach the hard cases: a
@@ -375,6 +385,13 @@ started and checked apart from the day's entries, and a stall has four answers, 
 
 ## Validation
 
+- **Prove that the local test can decide before tuning on it,** and keep the proof as a short table in the plan.
+  The unchanged base reproduces its known score. A change known to help reads as a gain. Inputs shuffled against
+  their answers read as chance: a test that still scores them has learned the metadata. The variants already
+  scored come out in the board's order. The smallest difference it resolves is known, from the refit churn
+  below. A blind part is split off by entity before any generated or augmented data is made, and nobody tunes on
+  it. One top team's local test ordered sixteen variants almost exactly as the private board did, while the
+  public board's order was closer to the reverse.
 - **Trust an honest holdout only once it reproduces the board's order:** fit per-class weights so it predicts the
   scored submissions; check order and error. A holdout unlike the hidden test can reverse the order; a matched one
   came within a small error. A noisy board (a small public split) is no such test: a fold-stable holdout can be right
@@ -403,6 +420,14 @@ started and checked apart from the day's entries, and a stall has four answers, 
   shipped). Where holdouts disagree, trust the one that tracks the board, per answer class, and gate that class's
   changes on it (one from other repositories ordered two agent families as the board did; the public set had them
   level). It also exercises environment paths the first never touched.
+- **Propose the final picks as a pair.** What counts is the better of the two on the private board, so compare
+  pairs, not single entries: over shared resamples of the blind part, a pair scores the better whole submission
+  in each resample, and the second pick is worth what it adds to the first. A pick from another approach earns
+  the second place only when it is competitive on its own: a weak hedge wastes the slot. Under a sampled scorer
+  a second copy of the same entry is a second draw: compute what it adds. Rehearse both picks end to end on
+  hardware of the scorer's class before the deadline. The owner makes the picks on Kaggle; the proposal names
+  the pair, the next best pair and the numbers. An entry chosen as the best of its last hundred on the public
+  board lost more than a quarter of its score on the private one.
 - **Decide a candidate on runs that did not select it.** The run that made a candidate look good reads high, so
   it does not count toward the decision: fresh runs do. A new best is measured again on fresh runs before it
   becomes the bar for the next candidate. Judged against the lucky runs that chose it, sound candidates lose one
@@ -441,8 +466,10 @@ started and checked apart from the day's entries, and a stall has four answers, 
   optimistic: broad changes on top of the top notebook read low there, and small losses against it (your models
   trailing slightly while the holdout predicts gains) can be winner's curse.
 - **Read added models and ablations against matched bases:** a pilot gained against the public baseline yet nothing
-  against its own base model. A robustness ablation needs a paired read against matched retrained controls: removing
-  a suspected feature can also remove useful confidence information, so it is no sure gain.
+  against its own base model. Compare the baseline, your own model and the blend apart, each at the runtime the
+  scorer allows: a blend that gains only with more time than its base had has not gained. A robustness ablation needs
+  a paired read against matched retrained controls: removing a suspected feature can also remove useful confidence
+  information, so it is no sure gain.
 - **Treat public notebooks' board scores as ground truth and fit a local model of the scorer to them.** <!-- OD17 -->
   Run their exact packages on your evaluator; fit board score against local score. Packages that fail to load score
   zero on both sides and inflate the fit's apparent quality: judge it on working points only; with a handful of them,
@@ -454,6 +481,9 @@ started and checked apart from the day's entries, and a stall has four answers, 
   say it scores submissions or the board shows its effect. When first board scores contradict the local ranking, find
   what the local setup assumes and the scorer does not (a setting, patch or environment) before tuning: local runs
   with an announced fix ranked agents relying on it first; the board put them below public agents without it.
+- **Read a short test at the scorer's full length before it decides:** a gain over the first steps of an episode
+  or the first epochs of a run can fade or turn at full length. A short run sorts out what is broken; the full
+  one decides.
 - **Score every arm in one identical setting** (device, batch split, threads, library versions), baselines included,
   never against stored runs from another: a CPU rerun in other batches flipped one model's top answer on about 7% of
   a holdout's items against its stored GPU run (discrete top-k choices).

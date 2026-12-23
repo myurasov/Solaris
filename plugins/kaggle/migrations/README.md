@@ -28,4 +28,5 @@ YAGNI switched on, models by job); `0.18.0.md` (notes of about 50 lines with an 
 (the planner, an optional third agent that advises: set up only on the owner's word); `0.20.0.md` (rules of
 testing and of research for new experiments, a stalled line's review, the planner's suggestion for a stalled
 line); `0.21.0.md` (a planner that steers, only on the owner's word for the project); `0.22.0.md` (agents as files:
-the briefs of the main agents and the job agents, jobs that start from them, the planner's morning plan review).
+the briefs of the main agents and the job agents, jobs that start from them, the planner's morning plan review);
+`0.23.0.md` (the tie-break toward the project's goal in the card).

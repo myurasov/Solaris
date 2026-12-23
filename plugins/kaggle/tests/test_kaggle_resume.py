@@ -192,12 +192,52 @@ class Resume(unittest.TestCase):
 
 class ShowTests(Resume):
     def test_nothing_recorded_and_no_checkpoint(self):
+        # the slug's folder is there, and empty: a project with no run yet
+        self.store.mkdir(parents=True)
         before = self.tree()
         self.assertEqual(self.show(), [NO_CHECKPOINT, "0 items, page 1 of 1.", "Nothing is open."])
         self.assertEqual(self.show("show"), self.show())
         # no file and no folder is made
         self.assertEqual(self.tree(), before)
+
+    def test_a_slug_with_no_folder_is_said(self):
+        # as a mistyped slug has none: that is not a project with nothing open
+        before = self.tree()
+        with working_in(self.root):
+            got = self.show()
+            self.assertEqual(self.show("show"), got)
+        self.assertEqual(got, [NO_CHECKPOINT, "0 items, page 1 of 1.",
+                               f'No records for "{SLUG}" under __data/kaggle: check the slug.'])
+        # no file and no folder is made
+        self.assertEqual(self.tree(), before)
         self.assertFalse((self.root / "__data").exists())
+
+    def test_a_slug_with_no_folder_names_the_slugs_found_there(self):
+        for name in ("other-b", "other-a"):
+            (self.store.parent / name / "runs").mkdir(parents=True)
+        # a file and a hidden folder are no slug folder
+        (self.store.parent / "notes.txt").write_text("x")
+        (self.store.parent / ".cache").mkdir()
+        said = f'No records for "{SLUG}" under __data/kaggle: check the slug.'
+        with working_in(self.root):
+            self.assertEqual(self.show(), [NO_CHECKPOINT, "0 items, page 1 of 1.",
+                                           f"{said} Found there: other-a, other-b."])
+            # five names at most, then how many more
+            for i in range(5):
+                (self.store.parent / f"s{i}").mkdir()
+            self.assertEqual(self.show()[2], f"{said} Found there: other-a, other-b, s0, s1, s2 and 2 more.")
+            # the slug's own folder, also an empty one, is a project with nothing open
+            self.store.mkdir()
+            self.assertEqual(self.show(), [NO_CHECKPOINT, "0 items, page 1 of 1.", "Nothing is open."])
+
+    def test_a_slug_with_no_folder_is_said_below_the_lines_of_the_status_json(self):
+        # a research line is the project's, whatever the slug: the mistyped slug is still said
+        self.lines(WIDE)
+        with working_in(self.root):
+            got = self.show()
+        self.assertEqual(got[1], "1 item, page 1 of 1.")
+        self.assertIn("BLOCKED", got)
+        self.assertEqual(got[-1], f'No records for "{SLUG}" under __data/kaggle: check the slug.')
 
     def test_the_summary_writes_nothing(self):
         self.put("r1", state="running", started_at=z(-30))
