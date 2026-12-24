@@ -1,14 +1,14 @@
 ---
 name: browserctl
 triggers: ["launch a browser", "open the browser", "browser profile", "new browser profile", "ephemeral browser", "browserctl", "drive the web", "browser automation", "take a page snapshot", "screenshot the page", "bot check", "cloudflare challenge", "verify you are human", "headless is blocked"]
-summary: Drive Chromium through the browserctl CLI (this plugin's browserctl.py) - per-project persistent profiles on stable CDP ports, clean on first use, ephemeral on demand; replaces the Playwright MCP.
+summary: Drive Chromium through the browserctl CLI (this plugin's browserctl.py) - per-project persistent profiles on stable CDP ports, made on first use from the machine's base profile (the owner's Chrome sign-in), ephemeral on demand; replaces the Playwright MCP.
 ---
-_Rev. 14_
+_Rev. 15_
 
 # Skill: browserctl - Browser Lifecycle and Driving Pages <!-- omit in toc -->
 
 - [Why This Exists](#why-this-exists)
-- [Profiles: Per-Project, Clean, Ephemeral on Demand](#profiles-per-project-clean-ephemeral-on-demand)
+- [Profiles: Per-Project, From the Base Profile, Ephemeral on Demand](#profiles-per-project-from-the-base-profile-ephemeral-on-demand)
 - [Command Reference](#command-reference)
 - [Typical Flows](#typical-flows)
 - [Scripting Anything Else: attach()](#scripting-anything-else-attach)
@@ -43,30 +43,49 @@ other cwd, use the absolute path.)
 One-time on a machine: `uv run --with playwright playwright install chromium` (browserctl tells
 you when it is missing).
 
-## Profiles: Per-Project, Clean, Ephemeral on Demand
+## Profiles: Per-Project, From the Base Profile, Ephemeral on Demand
 
 A profile is a named persistent Chromium user-data dir under
 `~/.solaris/browserctl/profiles/<project>/<name>/` with a registry entry in
-`~/.solaris/browserctl/state.json` (port, color, ephemeral flag, pid when running). Everything
-under `~/.solaris/browserctl/` is machine-local and disposable - never inside the repo (repos are
-often cloud-synced). Override with `$BROWSERCTL_HOME` to point at a different root (e.g. for
-sandboxed harnesses or to keep old profiles from a prior `~/.browserctl/` home).
+`~/.solaris/browserctl/state.json` (port, color, ephemeral flag, pid when running; also the
+machine's base profile). Everything under `~/.solaris/browserctl/` is machine-local and, but for
+the base profile, disposable - never inside the repo (repos are often cloud-synced). Override with
+`$BROWSERCTL_HOME` to point at a different root (e.g. for sandboxed harnesses or to keep old
+profiles from a prior `~/.browserctl/` home); a new root has no base profile set.
 
 - **Every profile belongs to a project.** The project id is auto-derived (the project's
   `<pack>/manifest.json`, found walking up from the CWD or, for a copied script, from where the
   script sits; else the git-root/CWD name) or forced with `--project` / `$BROWSERCTL_PROJECT`.
-  Two projects never share profiles, ports, or logins.
-- **Profiles start clean.** A missing profile is created as an empty user-data dir on first
-  `launch` - no logins inherited from anywhere. The project's standing profile is `default`;
-  create it at project init with `init` (idempotent, no launch) or just launch it.
+  Two projects never share a profile or a port.
+- **New profiles start from the base profile** (the owner's rule of 2026-12-23; see the rule's
+  Profile Discipline). Each machine may name one base profile, where the owner is signed in to
+  Chrome: `base --set <project>/<profile>` records it, `base` shows it. A profile that does not
+  exist yet (or is the empty folder `init` leaves) is made on `launch` as a copy of it -
+  `Local State` and `Default/` without caches and history - so the owner's Chrome sign-in and
+  saved logins come along; `--ephemeral` and `--fresh` profiles too. A copy takes as much disk as
+  the base's extensions and site data (often hundreds of MB).
+  - The base must be closed. When it is open, the newest closed profile of this project with
+    the Chrome sign-in is copied instead; when there is none, `launch` refuses (exit 2) and
+    says why.
+  - `launch --clean` starts an empty profile instead: only for a test that needs an empty
+    browser. On a machine with no base set, a new profile starts empty and `launch` says so.
+  - The project's standing profile is `default`; register it at project init with `init`
+    (idempotent, no launch) or just launch it.
+- **A profile that exists is used as it is** while its site session works.
+  `from-base --profile P` makes a profile from the base by hand: `--check` says what would
+  happen; `--replace` renews a profile without the Chrome sign-in and keeps the old one in
+  `~/.solaris/browserctl/replaced/<project>/`. Exit codes: 0 ready, 2 cannot (the reason is
+  printed), 3 the profile exists without the Chrome sign-in (use it while its site session
+  works, else `--replace`).
 - **Ephemeral on demand:** `launch --ephemeral` marks the profile disposable - `stop` deletes it
-  immediately, `prune` sweeps any left stopped. `launch --fresh` spins up a clean ephemeral
-  sibling (`<name>-2`, ...) when the requested profile is already busy. `persist` /
+  immediately, `prune` sweeps any left stopped. `launch --fresh` spins up an ephemeral sibling
+  (`<name>-2`, ...) when the requested profile is already busy. `persist` /
   `persist --forget` flips the flag later. The `default` profile is never auto-deleted
   (explicit `remove` only).
-- **Logins persist per profile.** Sign in once in a headed window; the session survives
-  relaunches. `clone --from <src> --to <dst>` slim-copies just the login-bearing state when a
-  second profile should share it (source must be closed).
+- **Site logins persist per profile**; the session survives relaunches. Which sites an agent may
+  sign in to, and how (Chrome autofill, forwarded 2FA codes), is in the rule's Signing In. `clone
+  --from <src> --to <dst>` slim-copies just the site sessions (cookies and site storage, no Chrome
+  sign-in) when a second profile should share them (source must be closed).
 - **Each profile gets a distinct theme color** (auto-assigned, or `--color '#RRGGBB'`) so headed
   windows are tellable apart.
 
@@ -76,15 +95,17 @@ All commands take `--project P` (omitted = auto-derived). Lifecycle:
 
 | Command | Use |
 |---|---|
-| `init [--profile default]` | Ensure the project's clean standing profile (registry + empty dir, no launch). Run at project init. |
-| `launch --profile P [--headless\|--headed] [--minimized] [--url U] [--color C] [--ephemeral] [--fresh]` | Start (idempotent - reports if already running; missing profile created clean). Unattended runs: `--headless`; interactive: `--headed --minimized` then `show` on demand. |
+| `init [--profile default]` | Register the project's standing profile (registry + empty dir, no launch; the first `launch` makes it from the base). Run at project init. |
+| `launch --profile P [--headless\|--headed] [--minimized] [--url U] [--color C] [--ephemeral] [--fresh] [--clean]` | Start (idempotent - reports if already running). A missing profile is made from the base profile first (exit 2 with the reason when it cannot be); `--clean`: empty instead, only for a test that needs it. Unattended runs: `--headless`; interactive: `--headed --minimized` then `show` on demand. |
+| `base [--set PROJECT/PROFILE\|--unset]` | This machine's base profile, where the owner is signed in to Chrome: show it (folder, open, Chrome account present), record it (its folder must exist) or clear it. Machine-wide: no `--project`. |
+| `from-base --profile P [--replace] [--check] [--color C]` | Make a profile as a copy of the base profile (source closed). `--check`: say what would happen; `--replace`: renew a profile without the Chrome sign-in, the old one kept aside. Exit 0 ready, 2 cannot, 3 exists without the sign-in. |
 | `stop --profile P` | Graceful close (CDP `Browser.close`, SIGTERM fallback). Deletes the profile if ephemeral. |
 | `status [--json] [--all]` | This project's profiles, ports, liveness (`--all`: every project). |
 | `show / hide --profile P` | Restore / minimize the window (CDP). |
 | `persist --profile P [--forget]` | Mark long-lived / revert to ephemeral. |
 | `prune [--all]` | Delete stopped ephemeral profiles (dir + registry + log). |
 | `remove --profile P` | Delete any profile explicitly, `default` included (must be stopped). |
-| `clone --from <name\|project/name\|dir> --to <name> [--color C]` | Login-preserving slim copy (source closed). |
+| `clone --from <name\|project/name\|dir> --to <name> [--color C]` | Slim copy of the site sessions, no Chrome sign-in (source closed). |
 | `theme --profile P --color '#RRGGBB'` | Recolor (browser must be closed). |
 | `cdp-url --profile P` | Print `http://localhost:<port>` for attaching. |
 | `icon [--png F\|--icns F] [--color C] [--name N]` | Build the branded app bundle (`Solaris Browser`) so launches appear in the Dock with a distinct name and tinted Chrome icon. Auto-built on first `launch` (macOS only); re-run to refresh after a Playwright update. |
@@ -110,10 +131,11 @@ paths are honored.
   --headless --url <target>` -> work -> `stop` (auto-deletes).
 - **User-visible work:** `launch --profile <purpose> --headed --url <target>` (own window, own
   color); `--minimized` + `show` for the quiet-until-needed pattern.
-- **Login needed:** `launch --profile default --headed --url <login page>`, ask the user to sign
-  in once, then continue - the session persists in the profile.
-- **Parallel flows on one purpose:** `launch --fresh` gives the second flow a clean ephemeral
-  sibling instead of a lock conflict.
+- **Login needed:** `launch --profile <purpose> --headed --url <login page>`. For a pair listed in
+  `<pack>/.memory/logins.md`, let Chrome fill the saved login (the rule's Signing In); otherwise
+  ask the owner to sign in once. The session persists in the profile.
+- **Parallel flows on one purpose:** `launch --fresh` gives the second flow an ephemeral sibling
+  instead of a lock conflict.
 
 ## Scripting Anything Else: attach()
 
@@ -195,14 +217,16 @@ identity on 18, headed on 20.
    `launch_persistent_context`) makes Chromium **silently purge every cookie**.
 2. **No live headless<->headed flip.** `stop`, then `launch` in the other mode - the profile
    persists and relaunch takes seconds.
-3. **Clone/theme only against a closed browser.** `clone` refuses a running source; `Singleton*`
-   lock files are never copied (browserctl strips them, and clears stale ones on launch).
+3. **Clone, from-base and theme only against a closed browser.** `clone` refuses a running source,
+   and `from-base` copies only a closed one; `Singleton*` lock files are never copied (browserctl
+   strips them, and clears stale ones on launch).
 4. **Keep repos clean.** Snapshots/screenshots default to `~/.solaris/browserctl/out/<project>/`;
    move anything worth keeping into the project explicitly - never auto-commit captures.
 5. Run `prune` at natural hygiene points (end of a sweep, project health checks) so ephemeral
    profiles do not accumulate.
 6. `~/.solaris/browserctl/` is reconstructible (re-create + re-auth); nothing under it is a
-   source of truth. A wedged registry entry (port shown busy, nothing running) can be fixed by
+   source of truth. The base profile is the one costly part: without it the owner signs in to
+   Chrome again. A wedged registry entry (port shown busy, nothing running) can be fixed by
    deleting the entry from `state.json`.
 7. **Tab hygiene:** `launch` always starts with exactly one tab (extra tabs auto-opened by session
    restore or crash restore are closed after boot). `stop` closes every tab before shutting the

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --no-project --script
-# rev. 4
+# rev. 5
 # /// script
 # requires-python = ">=3.10"
 # dependencies = ["playwright>=1.45", "pillow>=10"]
@@ -13,7 +13,7 @@ port, so any number of clients (this CLI, Python scripts via
 ``connect_over_cdp``, another agent session) can drive the same browser
 without profile-lock conflicts. Chromium is the only supported engine.
 
-Profile model (per project, clean by default):
+Profile model (per project, made from the machine's base profile):
 
 - Every profile belongs to a **project** namespace. The project id comes from
   ``--project`` / ``$BROWSERCTL_PROJECT``, or is auto-derived from the
@@ -21,27 +21,37 @@ Profile model (per project, clean by default):
   ``<pack>`` is the project's ai-pack folder: default ``aipack/``, ``ai/`` in
   older projects, any name; see ``find_pack``), else the git-root / CWD
   folder name.
-- A missing profile is created **clean** (empty user-data dir) on first
-  launch - no logins are inherited from anywhere. The project's standing
-  profile is ``default`` (create it explicitly with ``init`` at project
-  init, or implicitly on first ``launch``).
+- **Base profile** (owner's rule, 2026-12-23): each machine may name one
+  profile where the owner is signed in to Chrome (``base --set
+  <project>/<profile>``). A missing profile (or the empty folder ``init``
+  leaves) is made on first launch as a copy of it - ``Local State`` and
+  ``Default/`` without caches and history, taken while it is closed - so the
+  owner's Chrome sign-in comes along (``from-base`` does it by hand). ``launch
+  --clean``, or a machine with no base set, starts an empty profile. The
+  project's standing profile is ``default`` (register it with ``init`` at
+  project init, or just launch it).
 - **Ephemeral profiles on demand**: ``launch --ephemeral`` marks the profile
   disposable - ``stop`` deletes it immediately and ``prune`` sweeps any that
-  are stopped. ``launch --fresh`` spins up a clean ephemeral sibling
+  are stopped. ``launch --fresh`` spins up an ephemeral sibling
   (``<name>-2``, ...) when the requested profile is already running.
   ``persist``/``persist --forget`` flips the flag on an existing profile.
 
 State lives outside any repo (never in an iCloud-synced checkout):
 ``~/.solaris/browserctl/`` ($BROWSERCTL_HOME aware) - ``profiles/<project>/<name>/``
-user-data dirs, ``state.json`` registry (profile -> port/color/pid),
-``logs/``, and ``out/<project>/`` for bare-filename snapshots/screenshots.
-Ports are assigned once per profile (starting at 9400) and never change.
+user-data dirs, ``state.json`` registry (profile -> port/color/pid, and the
+machine's base profile), ``logs/``, ``out/<project>/`` for bare-filename
+snapshots/screenshots, and ``replaced/<project>/`` for profiles renewed by
+``from-base --replace``. Ports are assigned once per profile (starting at
+9400) and never change.
 
 Lifecycle commands (all take ``--project P``; omitted = auto-derived):
 
-    init    [--profile default]                 # ensure the project's clean standing profile
+    init    [--profile default]                 # register the project's standing profile
     launch  --profile <name> [--headless|--headed] [--minimized] [--url U]
-            [--color '#RRGGBB'] [--ephemeral] [--fresh]
+            [--color '#RRGGBB'] [--ephemeral] [--fresh] [--clean]
+    base    [--set <project>/<profile> | --unset]   # this machine's base profile
+    from-base --profile <name> [--replace] [--check] [--color C]
+                                                # make a profile from the base
     stop    --profile <name>                    # graceful close (deletes an ephemeral)
     status  [--json] [--all]                    # this project's profiles (--all: every project)
     show    --profile <name>                    # restore/raise the window
@@ -73,10 +83,10 @@ short Python script against ``attach()`` - full Playwright API, same session:
         page = browser.contexts[0].pages[-1]
 
 Known constraints: a live browser cannot flip between headless and headed -
-stop and relaunch instead (the profile persists); clone only from a closed
-source; browserctl is the ONLY launch path for its profiles (it launches with
-``--use-mock-keychain`` - launching the same profile without it makes
-Chromium silently purge every cookie).
+stop and relaunch instead (the profile persists); clone and from-base copy
+only from a closed source; browserctl is the ONLY launch path for its
+profiles (it launches with ``--use-mock-keychain`` - launching the same
+profile without it makes Chromium silently purge every cookie).
 """
 
 from __future__ import annotations
@@ -109,6 +119,19 @@ CLONE_ITEMS = [
     "Default/Local Storage",
     "Default/IndexedDB",
 ]
+# What a copy of the base profile leaves out of Default/: caches (Chromium
+# rebuilds them), history and the last session's tabs. The Chrome sign-in,
+# saved logins, cookies, site storage and extensions come along.
+BASE_SKIP = {
+    "Cache", "Code Cache", "GPUCache", "Service Worker", "Sessions",
+    "Sessions_Encrypted", "History", "History-journal", "Favicons",
+    "Favicons-journal", "Top Sites", "Top Sites-journal", "Visited Links",
+    "Shared Dictionary", "DawnGraphiteCache", "DawnWebGPUCache", "Search Logos",
+    "blob_storage", "Session Storage", "SessionStorage", "Download Service",
+    "BrowsingTopicsState", "BrowsingTopicsSiteData",
+    "BrowsingTopicsSiteData-journal", "Network Action Predictor",
+    "Network Action Predictor-journal",
+}
 
 
 # ---------------------------------------------------------------- paths
@@ -666,21 +689,28 @@ def _fresh_name_in(state: dict, project: str, requested: str) -> str:
 def launch(project: str, profile: str, *, headless: bool,
            minimized: bool = False, url: str | None = None,
            color: str | None = None, ephemeral: bool = False,
-           fresh: bool = False) -> dict:
+           fresh: bool = False, clean: bool = False) -> dict:
+    """Start a profile's browser (or report it running). A new profile is
+    made from this machine's base profile first (``prepare_new_profile``;
+    raises BaseProfileError when a base is set but cannot be copied);
+    ``clean`` starts it empty instead. The result's ``note`` says how a new
+    profile started."""
     profile = sanitize_id(profile)
 
     # Phase 1 (locked): resolve --fresh renaming against current liveness.
     def _resolve(state: dict) -> str:
         entry = state["profiles"].get(key(project, profile))
         if fresh and entry and is_running(entry):
-            # The requested profile is busy - spin up a clean temporary
-            # sibling on the fly instead of sharing or failing.
+            # The requested profile is busy - spin up a temporary sibling on
+            # the fly instead of sharing or failing.
             return _fresh_name_in(state, project, profile)
         return profile
 
     resolved = mutate_state(_resolve)
     sibling = resolved != profile
     profile = resolved
+
+    note = prepare_new_profile(project, profile, clean=clean, color=color)
 
     # Phase 2 (locked): register + allocate the port; re-check liveness so a
     # concurrent launch of the same profile is reported, not double-booted.
@@ -696,10 +726,10 @@ def launch(project: str, profile: str, *, headless: bool,
 
     entry = mutate_state(_register)
     pdir = profile_dir(project, profile)
-    pdir.mkdir(parents=True, exist_ok=True)  # clean first-use profile
+    pdir.mkdir(parents=True, exist_ok=True)  # empty when nothing was copied
     if is_running(entry):
         return {**entry, "profile": profile, "project": project,
-                "already_running": True}
+                "already_running": True, "note": note}
     if not port_free(entry["port"]):
         # A foreign process holds our registered port (typically a browser
         # under a different BROWSERCTL_HOME). Nothing of ours answers there
@@ -788,7 +818,7 @@ def launch(project: str, profile: str, *, headless: bool,
 
     entry = mutate_state(_record)
     return {**entry, "profile": profile, "project": project,
-            "already_running": False}
+            "already_running": False, "note": note}
 
 
 def _remove_profile(project: str, profile: str) -> None:
@@ -1031,6 +1061,211 @@ def clone(project: str, src: str, dst: str, color: str | None = None) -> Path:
     return dst_dir
 
 
+# ---------------------------------------------------------------- base profile
+
+
+class BaseProfileError(RuntimeError):
+    """A profile cannot be made from the base profile. ``code`` is the exit
+    code: 2 cannot (the message says why), 3 the profile exists without the
+    owner's Chrome sign-in and --replace was not given."""
+
+    def __init__(self, message: str, code: int = 2):
+        super().__init__(message)
+        self.code = code
+
+
+def has_profile(pdir: Path) -> bool:
+    """A profile folder with something in it (an empty one, as ``init``
+    leaves it, counts as missing)."""
+    try:
+        return any(pdir.iterdir())
+    except OSError:
+        return False
+
+
+def signed_in(pdir: Path) -> bool:
+    """Whether a Chrome account is present in the profile: only whether
+    Default/Preferences has a non-empty ``account_info``. Reads no password,
+    cookie or account name."""
+    try:
+        prefs = json.loads((pdir / "Default" / "Preferences").read_text())
+        return bool(prefs.get("account_info"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def is_open(pdir: Path) -> bool:
+    """A browser holds the profile: Chromium's Singleton* files are there
+    (they also stay after a crash, until browserctl launches it again)."""
+    return any(pdir.glob("Singleton*"))
+
+
+def get_base() -> str | None:
+    """This machine's base profile, ``<project>/<profile>``: the one where the
+    owner is signed in to Chrome. None when none is set. It lives in
+    state.json, which stays on this machine."""
+    return load_state().get("base")
+
+
+def base_dir(base: str) -> Path:
+    project, _, profile = base.partition("/")
+    return profile_dir(project, profile)
+
+
+def set_base(base: str | None) -> str | None:
+    """Record this machine's base profile (``<project>/<profile>``, whose
+    folder must exist), or clear it with None. Returns the previous one."""
+    if base is not None:
+        project, sep, profile = base.strip().partition("/")
+        if not sep or "/" in profile:
+            raise ValueError(f"expected <project>/<profile>, got {base!r}")
+        base = key(project, profile)
+        if not has_profile(base_dir(base)):
+            raise FileNotFoundError(f"no profile folder at {base_dir(base)}")
+
+    def _set(state: dict) -> str | None:
+        old = state.get("base")
+        if base is None:
+            state.pop("base", None)
+        else:
+            state["base"] = base
+        return old
+
+    return mutate_state(_set)
+
+
+def describe_base(base: str) -> str:
+    d = base_dir(base)
+
+    def yn(flag: bool) -> str:
+        return "yes" if flag else "no"
+
+    return (f"base profile {base} ({d}): folder {yn(d.is_dir())}, "
+            f"open {yn(is_open(d))}, Chrome account {yn(signed_in(d))}")
+
+
+def pick_source(dst: Path, base: Path) -> Path | None:
+    """What a new profile is copied from: the base profile when it has the
+    Chrome sign-in and is closed, else the newest closed profile of the same
+    project with a Chrome sign-in (one made from the base earlier); None
+    when there is none."""
+    if signed_in(base) and not is_open(base):
+        return base
+    try:
+        others = [p for p in dst.parent.iterdir()
+                  if p.is_dir() and not p.name.startswith(".") and p != dst]
+    except OSError:
+        return None
+    others = [p for p in others if signed_in(p) and not is_open(p)]
+    return max(others, default=None,
+               key=lambda p: (p / "Default" / "Preferences").stat().st_mtime)
+
+
+def from_base(project: str, profile: str, *, replace: bool = False,
+              check: bool = False, color: str | None = None) -> str:
+    """Make a profile of this project as a copy of this machine's base
+    profile, so the owner's Chrome sign-in comes along: ``Local State`` and
+    ``Default/`` without BASE_SKIP, copied from a closed source into a
+    staging folder that is renamed into place. A profile that has a Chrome
+    sign-in already is left as it is; one without it is renewed only with
+    ``replace`` (the old one is kept under ``replaced/<project>/``).
+    ``check`` says what would happen and changes nothing. Returns what
+    happened; raises BaseProfileError when it cannot (``code`` 2 or 3)."""
+    profile = sanitize_id(profile)
+    name = key(project, profile)
+    base = get_base()
+    if not base:
+        raise BaseProfileError(
+            f"{name}: no base profile is set on this machine (base --set "
+            "<project>/<profile> names the one where the owner is signed in "
+            "to Chrome)")
+    src_base = base_dir(base)
+    dst = profile_dir(project, profile)
+    if dst == src_base:
+        raise BaseProfileError(
+            f"{name}: is the base profile itself; it is never made from a copy")
+    exists = has_profile(dst)
+    if exists and signed_in(dst):
+        return f"{name}: has the owner's Chrome sign-in already; launch it"
+    if exists and is_open(dst):
+        raise BaseProfileError(f"{name}: is open; stop it first")
+    if exists and not replace:
+        raise BaseProfileError(
+            f"{name}: exists without the owner's Chrome sign-in. While its "
+            "site session works, use it as it is. Signed out anyway: run "
+            "from-base again with --replace", code=3)
+    src = pick_source(dst, src_base)
+    why = ("missing" if not has_profile(src_base) else
+           "open" if is_open(src_base) else "without a Chrome sign-in")
+    if src is None:
+        hint = {"open": "try again once it is closed",
+                "missing": "ask the owner which profile is the base now"}.get(
+                    why, "ask the owner to sign in to Chrome there")
+        raise BaseProfileError(
+            f"{name}: cannot be made: the base profile {base} is {why}, and "
+            f"no other closed profile of {project} has the owner's Chrome "
+            f"sign-in - {hint}")
+    label = (f"the base profile {base}" if src == src_base
+             else f"{project}/{src.name} (the base profile {base} is {why})")
+    if check:
+        return (f"{name}: would be made from {label}"
+                + ("; the old one would be kept aside" if exists else ""))
+
+    # Copy into a staging dir and rename into place, as clone does.
+    stage = dst.parent / f".base.{profile}.{os.getpid()}.tmp"
+    shutil.rmtree(stage, ignore_errors=True)
+    aside = None
+    try:
+        stage.mkdir(parents=True, mode=0o700)
+        shutil.copy2(src / "Local State", stage / "Local State")
+        top = src / "Default"
+        shutil.copytree(top, stage / "Default", symlinks=True,
+                        ignore=lambda d, names: [n for n in names if Path(d) == top
+                                                 and n in BASE_SKIP])
+        if is_open(src):
+            raise BaseProfileError(
+                f"{name}: {src} was opened during the copy; try again")
+        if exists:
+            aside = (home() / "replaced" / project
+                     / f"{profile}-{time.strftime('%Y%m%d-%H%M%S')}")
+            aside.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            os.rename(dst, aside)
+        elif dst.exists():
+            dst.rmdir()  # the empty folder init left; rename needs it gone
+        os.rename(stage, dst)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+
+    def _register(state: dict) -> dict:
+        entry = register_profile(state, project, profile, color=color)
+        entry["cloned_from"] = f"{src.parent.name}/{src.name}"
+        return dict(entry)
+
+    entry = mutate_state(_register)
+    write_theme(project, profile, entry["color"])
+    size = sum(f.stat().st_size for f in dst.rglob("*") if f.is_file()) / 1e6
+    done = (f"{name}: made from {label}, {size:.0f} MB, port {entry['port']}, "
+            f"Chrome sign-in present: {'yes' if signed_in(dst) else 'no'}")
+    return done + (f"\n{name}: the old one is kept at {aside}" if aside else "")
+
+
+def prepare_new_profile(project: str, profile: str, *, clean: bool = False,
+                        color: str | None = None) -> str | None:
+    """The first step of ``launch``: a profile that does not exist yet (or
+    is an empty folder) is made from this machine's base profile - never
+    replacing one - unless ``clean`` asks for an empty one or no base is set
+    here (then it starts empty, as before). Returns a line for the user, or
+    None; raises BaseProfileError when a base is set but no closed profile
+    with the owner's Chrome sign-in can be copied."""
+    if clean or has_profile(profile_dir(project, profile)):
+        return None
+    if not get_base():
+        return (f"{key(project, profile)}: starts empty - no base profile is "
+                "set on this machine")
+    return from_base(project, profile, color=color)
+
+
 # ---------------------------------------------------------------- status
 
 
@@ -1107,8 +1342,9 @@ def remove(project: str, profile: str) -> None:
 
 
 def init(project: str, profile: str = DEFAULT_PROFILE) -> dict:
-    """Ensure the project's standing profile exists (clean) without launching:
-    registry entry + empty user-data dir. Idempotent - meant for project init."""
+    """Ensure the project's standing profile exists without launching:
+    registry entry + user-data dir (empty until the first launch makes it
+    from the base profile). Idempotent - meant for project init."""
     def _register(state: dict) -> dict:
         entry = register_profile(state, project, profile)
         entry.setdefault("ephemeral", False)
@@ -1122,7 +1358,7 @@ def init(project: str, profile: str = DEFAULT_PROFILE) -> dict:
 # ---------------------------------------------------------------- CLI
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--project",
                         help="project namespace (default: auto-derived from "
@@ -1133,12 +1369,13 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("init", parents=[common],
-                       help="ensure the project's clean standing profile (no launch)")
+                       help="register the project's standing profile (no "
+                            "launch; the first launch makes it from the base)")
     p.add_argument("--profile", default=DEFAULT_PROFILE)
 
     p = sub.add_parser("launch", parents=[common],
                        help="launch (or report) a profile's browser; a missing "
-                            "profile is created clean")
+                            "profile is made from this machine's base profile")
     p.add_argument("--profile", required=True)
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--headless", action="store_true")
@@ -1151,7 +1388,30 @@ def main() -> int:
                    help="mark the profile disposable: deleted on stop / prune")
     p.add_argument("--fresh", action="store_true",
                    help="if the requested profile is already running, create "
-                        "and launch a clean ephemeral sibling (<name>-2, ...)")
+                        "and launch an ephemeral sibling (<name>-2, ...)")
+    p.add_argument("--clean", action="store_true",
+                   help="a new profile starts empty instead of from the base "
+                        "profile (for a test that needs an empty browser)")
+
+    p = sub.add_parser("base",
+                       help="this machine's base profile (where the owner is "
+                            "signed in to Chrome): show, set or unset it")
+    which = p.add_mutually_exclusive_group()
+    which.add_argument("--set", metavar="PROJECT/PROFILE",
+                       help="record it (the profile folder must exist)")
+    which.add_argument("--unset", action="store_true", help="clear it")
+
+    p = sub.add_parser("from-base", parents=[common],
+                       help="make a profile as a copy of the base profile "
+                            "(exit 0 ready, 2 cannot, 3 exists without the "
+                            "Chrome sign-in)")
+    p.add_argument("--profile", required=True)
+    p.add_argument("--replace", action="store_true",
+                   help="renew a profile without the Chrome sign-in (the old "
+                        "one is kept under replaced/)")
+    p.add_argument("--check", action="store_true",
+                   help="say what would happen, change nothing")
+    p.add_argument("--color", help="#RRGGBB for the profile")
 
     p = sub.add_parser("stop", parents=[common],
                        help="gracefully close a profile's browser "
@@ -1237,7 +1497,7 @@ def main() -> int:
     p.add_argument("--js", required=True)
     p.add_argument("--tab", type=int)
 
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     project = resolve_project(getattr(args, "project", None))
 
     def resolve_out(raw: str) -> Path:
@@ -1246,15 +1506,22 @@ def main() -> int:
 
     if args.cmd == "init":
         info = init(project, sanitize_id(args.profile))
-        print(f"{info['project']}/{info['profile']}: ready (clean profile, "
-              f"port {info['port']})")
+        print(f"{info['project']}/{info['profile']}: ready (port {info['port']})")
         return 0
 
     if args.cmd == "launch":
-        info = launch(project, args.profile,
-                      headless=args.headless and not args.headed,
-                      minimized=args.minimized, url=args.url, color=args.color,
-                      ephemeral=args.ephemeral, fresh=args.fresh)
+        try:
+            info = launch(project, args.profile,
+                          headless=args.headless and not args.headed,
+                          minimized=args.minimized, url=args.url,
+                          color=args.color, ephemeral=args.ephemeral,
+                          fresh=args.fresh, clean=args.clean)
+        except BaseProfileError as exc:
+            print(f"{exc}\n(--clean starts an empty profile instead: only for "
+                  "a test that needs an empty browser)", file=sys.stderr)
+            return exc.code
+        if info.get("note"):
+            print(info["note"])
         verb = "already running" if info["already_running"] else "launched"
         eph = " (ephemeral)" if info.get("ephemeral") else ""
         print(f"{info['project']}/{info['profile']}: {verb} "
@@ -1278,6 +1545,39 @@ def main() -> int:
         dst_dir = clone(project, args.src, args.dst, color=args.color)
         port = load_state()["profiles"][key(project, args.dst)]["port"]
         print(f"cloned {args.src} -> {project}/{args.dst} ({dst_dir}) - port {port}")
+        return 0
+
+    if args.cmd == "base":
+        if args.unset:
+            old = set_base(None)
+            print(f"base profile unset (was {old})" if old
+                  else "no base profile was set")
+            return 0
+        if args.set:
+            try:
+                set_base(args.set)
+            except (ValueError, FileNotFoundError) as exc:
+                print(f"base: {exc}", file=sys.stderr)
+                return 1
+        base = get_base()
+        if not base:
+            print("no base profile is set on this machine (base --set "
+                  "<project>/<profile> names the one where the owner is "
+                  "signed in to Chrome)")
+            return 0
+        print(describe_base(base))
+        if args.set and not signed_in(base_dir(base)):
+            print("note: no Chrome account in it - new profiles cannot be "
+                  "made from it until the owner signs in to Chrome there")
+        return 0
+
+    if args.cmd == "from-base":
+        try:
+            print(from_base(project, args.profile, replace=args.replace,
+                            check=args.check, color=args.color))
+        except BaseProfileError as exc:
+            print(exc, file=sys.stderr)
+            return exc.code
         return 0
 
     if args.cmd == "theme":

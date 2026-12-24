@@ -2,16 +2,17 @@
   "_comment": "Plugin manifest (authored by the plugin author). 'version' is the plugin semver (release-only); install-plugin reads 'setup'.",
   "schema_version": 1,
   "name": "browserctl",
-  "version": "0.2.4",
-  "description": "CLI-based browser automation replacing the Playwright MCP: browserctl.py launches Playwright-managed Chromium directly, one persistent profile per purpose on a stable CDP port. Profiles are namespaced per project and created clean on first use / project init; ephemeral profiles on demand (--ephemeral / --fresh, pruned when stopped). Drive commands (tabs/navigate/snapshot/screenshot/eval) cover the common MCP tools; attach() gives full Playwright-Python for everything else. No MCP servers. Private per-framework state root (~/.solaris/browserctl/); branded app bundle (Solaris Browser) auto-built on first launch with a purple tinted Chrome icon; tab hygiene on launch and stop.",
+  "version": "0.3.0",
+  "description": "CLI-based browser automation replacing the Playwright MCP: browserctl.py launches Playwright-managed Chromium directly, one persistent profile per purpose on a stable CDP port. Profiles are namespaced per project; a new one is made on first launch as a copy of the machine's base profile, where the owner is signed in to Chrome (base / from-base; launch --clean for an empty one), and agents sign in only to sites the owner allowed; ephemeral profiles on demand (--ephemeral / --fresh, pruned when stopped). Drive commands (tabs/navigate/snapshot/screenshot/eval) cover the common MCP tools; attach() gives full Playwright-Python for everything else. No MCP servers. Private per-framework state root (~/.solaris/browserctl/); branded app bundle (Solaris Browser) auto-built on first launch with a purple tinted Chrome icon; tab hygiene on launch and stop.",
   "applies_to": {
     "markers": ["playwright.config.ts", "playwright.config.js", "package.json", "*.html"]
   },
   "setup": {
     "notes": [
       "Requires uv (dependencies are inline PEP 723 metadata in browserctl.py - no project dep changes) and Playwright's Chromium once per machine: `uv run --with playwright playwright install chromium`.",
-      "Create the project's clean standing browser profile now (idempotent, no launch): `uv run <overlay>/browserctl.py init` from the project root - the project id is auto-derived from `<pack>/manifest.json` (`<pack>`: the project's ai-pack folder, default `aipack/`, `ai/` in older projects, any name).",
-      "Browser state lives under ~/.solaris/browserctl/ (override with $BROWSERCTL_HOME) - machine-local and disposable, never inside the repo.",
+      "Register the project's standing browser profile now (idempotent, no launch): `uv run <overlay>/browserctl.py init` from the project root - the project id is auto-derived from `<pack>/manifest.json` (`<pack>`: the project's ai-pack folder, default `aipack/`, `ai/` in older projects, any name). Its first launch makes it from this machine's base profile.",
+      "The base profile is named once per machine, where the owner is signed in to Chrome in a browserctl profile: `uv run <overlay>/browserctl.py base` shows it, `base --set <project>/<profile>` records it. Without one, new profiles start empty.",
+      "Browser state lives under ~/.solaris/browserctl/ (override with $BROWSERCTL_HOME) - machine-local, never inside the repo.",
       "This plugin ships no MCP servers by design; if the project has a Playwright MCP configured, it can be removed once flows use browserctl."
     ],
     "resources": []
