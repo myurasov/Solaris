@@ -290,8 +290,8 @@ The whole list is in `kaggle.rule.md`.
 ## Install and Requirements
 
 - **The plugin needs** `python3`, `uv` and the `autocode` plugin (OpenCode 2.3.0 or later, connected to an
-  autocode server; several runs of one job at once need autocode 1.6.0 or later, and an agent's job list shows
-  them from 1.6.2). Optional plugins are `reporting` (the status page as a PDF), `resource-sharing` (shared
+  autocode server; several runs of one job at once need autocode 1.6.0 or later, an agent's job list shows
+  them from 1.6.2, and an agent sets a job from its file with 1.6.7 or later). Optional plugins are `reporting` (the status page as a PDF), `resource-sharing` (shared
   machines), `nvidia-brev` (cloud GPUs) and `browserctl` (forum pages the client cannot list).
 - **For a new competition,** use `create-project` with the type `kaggle:competition`
   ([`competition.project.md`](competition.project.md)).

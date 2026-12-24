@@ -1,4 +1,4 @@
-# rev. 5
+# rev. 6
 
 """kaggle_jobs: the project's autocode jobs, kept as files in the pack.
 
@@ -49,8 +49,12 @@ apply   sets each file named (by file name, or by the job's name) on the server 
         This changes the server: it is the owner's step.
 show    prints the file's definition. With --tool it prints, as one JSON object, the arguments of the agent's
         own call `autocode_me action=job_set` (job: the name's part after the last colon; the server names the
-        job <agent ID>:<job>; empty fields are left out; run_usd is required there; max_runs is named when it
-        is more than one).
+        job <agent ID>:<job>; run_usd is required there). The call names the variant, the OpenCode agent,
+        keep_session and max_runs every time ("default", "default", false and 1 where the file names none),
+        because the agent's job_set on a job that exists changes only the settings it is given. The other
+        empty fields are left out: a "to", a timeout or a description that the file leaves out stays as the
+        server has it, and list does not compare it; the four that are always named it does compare. apply
+        goes through the owner's command line, which replaces the whole job. It needs autocode 1.6.7 or later.
 new     writes <pack>/jobs/NAME.json from a template of the plugin (the jobs/ folder beside tools/), with each
         {{KEY}} replaced by --set KEY=VALUE (KEY= sets it empty). The templates: plan-review, an outside review
         as a job on the reviewer's own model; and one for each job of the standard set, whose runs act as a job
@@ -108,6 +112,9 @@ PLACEHOLDER_RE = re.compile(r"\{\{([A-Za-z0-9_]+)\}\}")
 # how a job's prompt starts when its runs act as a job agent; %s is the pack folder's name, the group the agent's
 AGENT_START = r"\s*Act as `?%s/jobs/([A-Za-z0-9._-]+)\.agent\.md(?![A-Za-z0-9_-])"
 JOB_MODELS = "kaggle.job_models"
+# what a set from the file always decides, also where the file names none: the effort, the OpenCode agent, whether
+# the runs' sessions are kept, and the runs at a time
+ALWAYS_SET = ("variant", "opencode_agent", "keep_session", "max_runs")
 AGENT_SHELL = "agent's shell"
 OWNER_HELP = ("needs the owner's autocode CLI: a script in an agent's shell can call only `autocode me`, `fire me` "
               "and `send`. The owner runs it in a terminal; an agent sets its own job with the autocode_me tool "
@@ -261,9 +268,10 @@ def definition(job):
 
 def differences(job, other, exact=False):
     """The fields in which a job file differs from another definition. A field the file leaves empty is not
-    compared unless exact: it leaves the choice to the server."""
+    compared unless exact: it leaves the choice to the server. The four that every set names (ALWAYS_SET) are
+    compared also when the file names none: setting the job from the file takes them away."""
     a, b = definition(job), definition(other)
-    return [f for f in COMPARED if a.get(f) != b.get(f) and (exact or f == "keep_session" or not blank(a.get(f)))]
+    return [f for f in COMPARED if a.get(f) != b.get(f) and (exact or f in ALWAYS_SET or not blank(a.get(f)))]
 
 
 def placeholders(job):
@@ -581,10 +589,11 @@ def cmd_show(a, root, pack):
     for f in ("variant", "prompt", "trigger", "run_usd", "host", "to", "timeout", "description", "opencode_agent"):
         if not blank(job.get(f)):
             call[f] = job[f]
-    if job.get("keep_session"):
-        call["keep_session"] = True
-    if runs(job.get("max_runs")) not in (None, 1):
-        call["max_runs"] = runs(job["max_runs"])
+        elif f in ("variant", "opencode_agent"):
+            # the agent's job_set changes only the settings it is given: "default" takes the one the job has away
+            call[f] = "default"
+    call["keep_session"] = bool(job.get("keep_session"))
+    call["max_runs"] = runs(job.get("max_runs")) or 1
     print(f"{NAME}: the arguments of autocode_me for {pack.name}/jobs/{stem}.json; the server names the job "
           f"<your agent ID>:{call['job']}, and the owner may have to approve it", file=sys.stderr)
     print(json.dumps(call, indent=1, ensure_ascii=False))

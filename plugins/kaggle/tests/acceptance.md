@@ -749,7 +749,7 @@ it; `show pooled` and `show named` exit 0; `show open` exits 2, prints nothing (
 error line ends `review-open.json still has placeholders: {{REVIEW_MODEL}} (model, description);
 {{REVIEW_VARIANT}} (variant)`; the checker exits 0 and prints `job_set review-pooled | model:
 acceptance/pooled | variant: high | trigger: fire-only | run_usd: 5 | host: None`, then `job_set
-review-named | model: acceptance/named | variant: None | trigger: fire-only | run_usd: 5 | host: None`,
+review-named | model: acceptance/named | variant: default | trigger: fire-only | run_usd: 5 | host: None`,
 each followed by `names its review file: True | placeholder left: False`; `aipack/jobs` holds
 `review-named.json`, `review-open.json` and `review-pooled.json`; `no __out folder` shows. FAIL:
 anything else.
@@ -795,7 +795,7 @@ echo "checker exit $?"
 PASS: `new` exits 0 and prints `new: aipack/jobs/build-large.json written from the template build-large;
 its agent file aipack/jobs/build.agent.md is missing: a run reads its role from it` (the scratch project
 has no job agents); `show` exits 0; the checker exits 0 and prints `job_set build-large | model:
-acceptance/model | variant: None | trigger: fire-only | run_usd: 3`, then `starts as its agent file: True
+acceptance/model | variant: default | trigger: fire-only | run_usd: 3`, then `starts as its agent file: True
 | names the competition: True | placeholder left: False`, then `no copy given`, or with a copy
 `templates in the copy: 9 as the plugin has them; differ or missing: none`. FAIL: anything else. A
 template that differs in a copy means the copy filled or lost a placeholder: do not make jobs from that

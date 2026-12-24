@@ -364,8 +364,22 @@ class RunsAtATimeTests(Jobs):
         self.assertIn("review-astra  kaggle:demo:master:review-astra  same", self.jobs("list")[1])
         self.put("review-astra", name="review-astra", description="", max_runs=4)
         self.assertIn("review-astra  kaggle:demo:master:review-astra  differs: max_runs", self.jobs("list")[1])
+        # the agent's tool call names it all the same: its job_set changes only the settings it is given
         self.put("one", max_runs=1)
-        self.assertNotIn("max_runs", json.loads(self.jobs("show", "one", "--tool")[1]))
+        self.assertEqual(json.loads(self.jobs("show", "one", "--tool")[1])["max_runs"], 1)
+
+    def test_what_every_set_names_is_compared_also_where_the_file_names_none(self):
+        # the server's job has an effort, an OpenCode agent and three runs at a time, and the file names none of
+        # them: a set from the file would take them away, so list says so
+        self.server(jobs=[self.job("kaggle:demo:master:review-astra", run_usd=30, to="kaggle:demo:master",
+                                   agent="reviewer", max_runs=3)])
+        self.put("review-astra", name="review-astra", description="", variant="")
+        self.assertIn("review-astra  kaggle:demo:master:review-astra  differs: variant, opencode_agent, max_runs",
+                      self.jobs("list")[1])
+        # a description, a timeout or a receiver that the file leaves empty stays the server's choice
+        self.server(jobs=[self.job("kaggle:demo:master:review-astra", run_usd=30, to="kaggle:demo:master")])
+        self.put("review-astra", name="review-astra", description="", timeout="", to="")
+        self.assertIn("review-astra  kaggle:demo:master:review-astra  same", self.jobs("list")[1])
 
     def test_the_tool_call_and_a_backup_carry_them(self):
         self.put("gpu", max_runs="2")
@@ -396,12 +410,56 @@ class ShowTests(Jobs):
         code, out, err = self.jobs("show", "kaggle:demo:master:review-astra", "--tool")
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out), {
-            "action": "job_set", "job": "review-astra", "model": "hub/vendor/reviewer-1", "prompt": PROMPT,
-            "trigger": "fire-only", "run_usd": 30, "host": "box:demo:a487b5d0", "timeout": "1h",
-            "description": "A job"})
+            "action": "job_set", "job": "review-astra", "model": "hub/vendor/reviewer-1", "variant": "default",
+            "prompt": PROMPT, "trigger": "fire-only", "run_usd": 30, "host": "box:demo:a487b5d0", "timeout": "1h",
+            "description": "A job", "opencode_agent": "default", "keep_session": False, "max_runs": 1})
+        self.assertEqual(list(json.loads(out)), [
+            "action", "job", "model", "variant", "prompt", "trigger", "run_usd", "host", "timeout", "description",
+            "opencode_agent", "keep_session", "max_runs"])
         self.assertIn("the server names the job <your agent ID>:review-astra", err)
         # no server is asked
         self.assertEqual(self.cli_calls(), [])
+
+    def tool_call(self, **fields):
+        """The agent's tool call for a job file; a field given as None is not in the file."""
+        job = self.put("own", **fields)
+        self.file("own").write_text(json.dumps({k: v for k, v in job.items() if v is not None}))
+        code, out, err = self.jobs("show", "own", "--tool")
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+
+    def test_the_tool_call_names_the_variant_and_a_file_with_none_takes_it_away(self):
+        # the agent's job_set changes only the settings it is given, so a file that drops the effort says so
+        for name, variant in (("blank", ""), ("no key", None)):
+            with self.subTest(name):
+                self.assertEqual(self.tool_call(variant=variant)["variant"], "default")
+        self.assertEqual(self.tool_call(variant="high")["variant"], "high")
+
+    def test_the_tool_call_names_the_opencode_agent_and_a_file_with_none_takes_it_away(self):
+        self.assertEqual(self.tool_call()["opencode_agent"], "default")
+        self.assertEqual(self.tool_call(opencode_agent="review")["opencode_agent"], "review")
+
+    def test_the_tool_call_says_every_time_whether_the_sessions_are_kept(self):
+        for name, in_file, want in (("no key", None, False), ("false", False, False), ("true", True, True)):
+            with self.subTest(name):
+                self.assertIs(self.tool_call(keep_session=in_file)["keep_session"], want)
+
+    def test_the_tool_call_names_the_runs_at_a_time_every_time(self):
+        for name, in_file, want in (("no key", None, 1), ("one", 1, 1), ("twelve", 12, 12)):
+            with self.subTest(name):
+                runs = self.tool_call(max_runs=in_file)["max_runs"]
+                self.assertEqual((type(runs), runs), (int, want))
+
+    def test_the_owners_command_line_still_leaves_out_what_the_file_does_not_name(self):
+        # `autocode job set` replaces the whole job: a flag left out goes back to its default
+        job = self.put("own", variant="", keep_session=False, max_runs=1)
+        args = self.module("kaggle_jobs").set_args(job)
+        for flag in ("--variant", "--keep-session", "--agent", "--max-runs"):
+            self.assertNotIn(flag, args)
+        self.assertEqual(args, [
+            "job", "set", "own", "--host", "box:demo:a487b5d0", "--model", "hub/vendor/reviewer-1", "--prompt", PROMPT,
+            "--trigger", "fire-only", "--to", "kaggle:demo:master", "--description", "A job", "--timeout", "1h",
+            "--run-usd", "30"])
 
     def test_the_tool_call_needs_a_cap_and_no_placeholder_but_no_host(self):
         self.put("own", host="", keep_session=True)
@@ -470,14 +528,16 @@ class TemplateTests(Jobs):
         self.assertIn("Never open aipack/.memory", job["prompt"])
         self.assertNotIn("kaggle_review.py", job["prompt"])
         self.assertIn("Outside review by x: the job's own session is the reviewer, on p/m,", job["description"])
-        # an agent sets it as its own job: no host is needed, and an empty variant is left out
+        # an agent sets it as its own job: no host is needed, and an empty variant takes the job's effort away
         code, out, err = self.jobs("show", "review-x", "--tool")
         self.assertEqual(code, 0, err)
         call = json.loads(out)
         self.assertEqual((call["job"], call["model"], call["trigger"], call["run_usd"], call["timeout"]),
                          ("review-x", "p/m", "fire-only", 5, "45m"))
-        for field in ("variant", "host", "to", "keep_session"):
+        for field in ("host", "to"):
             self.assertNotIn(field, call)
+        self.assertEqual((call["variant"], call["opencode_agent"], call["max_runs"]), ("default", "default", 1))
+        self.assertIs(call["keep_session"], False)
         self.assertEqual(self.cli_calls(), [])
 
     def test_new_takes_the_reviewers_model_and_variant_from_the_pool(self):
@@ -496,14 +556,14 @@ class TemplateTests(Jobs):
         call = json.loads(out)
         self.assertEqual({k: v for k, v in call.items() if k not in ("prompt", "description")}, {
             "action": "job_set", "job": "review-x", "model": "p/m", "variant": "high", "trigger": "fire-only",
-            "run_usd": 5, "timeout": "45m"})
+            "run_usd": 5, "timeout": "45m", "opencode_agent": "default", "keep_session": False, "max_runs": 1})
         self.assertNotIn("host", call)
         self.assertEqual((call["prompt"], call["description"]), (job["prompt"], job["description"]))
         # a pool entry without a variant: the model is known, so the variant is empty, not left open
         code, out, err = self.new("review-y", "REVIEWER=y")
         self.assertEqual((code, out), (0, self.WRITTEN % "review-y"), err)
         self.assertEqual([self.written("review-y")[f] for f in ("name", "model", "variant")], ["review-y", "q/n", ""])
-        self.assertNotIn("variant", json.loads(self.jobs("show", "review-y", "--tool")[1]))
+        self.assertEqual(json.loads(self.jobs("show", "review-y", "--tool")[1])["variant"], "default")
 
     def test_a_set_value_wins_over_the_pool(self):
         self.settings(private={"kaggle.review.pool": {"x": {"model": "p/m", "variant": "high"}}})
@@ -827,7 +887,7 @@ class StandardJobTests(Jobs):
         call = json.loads(out)
         self.assertEqual({k: v for k, v in call.items() if k not in ("prompt", "description")}, {
             "action": "job_set", "job": "build-small", "model": "hub/m", "variant": "high", "trigger": "fire-only",
-            "run_usd": 4, "timeout": "3h"})
+            "run_usd": 4, "timeout": "3h", "opencode_agent": "default", "keep_session": False, "max_runs": 1})
         self.assertEqual((call["prompt"], call["description"]), (job["prompt"], job["description"]))
         self.assertEqual(self.cli_calls(), [])
         self.assertIn("build-small  build-small  pack only; trigger fire-only", self.jobs("list")[1])
@@ -891,7 +951,7 @@ class StandardJobTests(Jobs):
                 self.assertEqual((job["model"], job["variant"]), want)
                 self.assertNotIn("{{", json.dumps(job))
         self.assertEqual(json.loads(self.jobs("show", "build-small", "--tool")[1])["variant"], "high")
-        self.assertNotIn("variant", json.loads(self.jobs("show", "runner", "--tool")[1]))
+        self.assertEqual(json.loads(self.jobs("show", "runner", "--tool")[1])["variant"], "default")
         # a job the setting does not name: both stay open, and a variant alone does not make the model known
         left = "; still to fill: {{MODEL}}, {{VARIANT}}\n"
         self.assertEqual(self.new("dashboard", "COMPETITION=demo", "RUN_USD=4")[1],

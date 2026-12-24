@@ -3,7 +3,7 @@ name: kaggle-dispatcher
 triggers: ["dispatcher", "run record", "kaggle_runs", "stamp wake"]
 summary: The dispatcher of a Kaggle project, a second autocode agent beside the master - its general brief, the jobs with the agent files they start from, the run records of kaggle_runs.py, and how the master sets it up and tests it once.
 ---
-_Rev. 10_
+_Rev. 11_
 
 # Skill: kaggle-dispatcher - The Dispatcher and the Run Records <!-- omit in toc -->
 
@@ -78,6 +78,13 @@ of the master's would wake the master with every result.
 - **It sets every job** (`autocode_me action=job_set`), from the job's file in `<pack>/jobs/` (`python3
   <tools>/kaggle_jobs.py show <name> --tool` prints the arguments), and keeps that file for each job it sets.
   The master sets no job.
+- **The file is the job's whole definition, and the owner's edit stands.** `job_set` on a job that exists
+  changes only the settings it is given (autocode 1.6.7), so the arguments that `show --tool` prints name the
+  variant, the OpenCode agent, `keep_session` and `max_runs` every time: a file that drops one of them drops
+  it on the server. The owner may edit a job. Autocode then tells the job's agent (`your job NAME changed`, with each
+  value before and now), and the owner's values go into the job's file at once. A `job_set` that is refused
+  with `job_changed` names what the owner set: that goes into the file, and the call is not sent again as it
+  was. `autocode_me action=job_show job=NAME` reads a job whole, with who changed it last and when.
 - **Every job starts from an agent file** (the rule's OD65; owner, 2026-12-22: "jobs should start wit them").
   A job agent is a compact brief of about 30 lines, `<pack>/jobs/<agent>.agent.md`: what the role owns, what
   it works from, what it returns, with the `done` call, and what it never does. A job's prompt begins with

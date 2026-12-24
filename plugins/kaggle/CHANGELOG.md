@@ -3,6 +3,14 @@
 What each version of the plugin changed, newest first. The steps a project takes for a version are in
 [`migrations/`](migrations/).
 
+- 0.23.1: `kaggle_jobs.py show NAME --tool` names the variant, the OpenCode agent, `keep_session` and `max_runs`
+  every time (`default`, `default`, false and 1 where the job's file names none). An agent's `job_set` on a job
+  that exists changes only the settings it is given from autocode 1.6.7 on, so a file that dropped an effort,
+  turned `keep_session` off or went back to one run at a time no longer changed the server's job. `apply` is
+  unchanged: the owner's command line replaces the whole job. The dispatcher skill says that the owner's edit
+  of a job stands: the owner's values go into the job's file, and a `job_set` refused with `job_changed` is not
+  sent again as it was. An agent sets a job from its file with autocode 1.6.7 or later. No step for a project
+  beyond the update.
 - 0.23.0: a round of smaller changes. The tie-break (the rule's OD52): when unsure, the option that moves the
   project toward its goal faster, where it said "the public board"; the goal is the owner's answer when the
   project was made, by default a place that holds on the private board. The card's seed and the Strategy Review
