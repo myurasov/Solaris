@@ -1,4 +1,4 @@
-_Rev. 54_
+_Rev. 55_
 
 # {{NAME}} - {{PRIMARY_TITLE}} Agent <!-- omit in toc -->
 
@@ -115,8 +115,12 @@ interpreter, or scripts that execute on a remote host (the environment must live
 - **Remote footprint:** everything you install on a remote host (services, tools, config, model/data caches)
   lives under **`~/.solaris/<component>/`** so it is discoverable and removable in one place; ship/use an
   uninstaller alongside every installer and record the install (host + path) in `{{PACK}}/.memory/resources.md`.
-- **Give every command an explicit maximum time:** set the tool's timeout on every shell call, sized to the
-  command, plus a command-level limit on network calls (`curl --max-time`, `ssh -o ConnectTimeout=`); never rely
+- **Run shell commands in the background:** start every shell command in the harness's background mode
+  (OpenCode `background: true`, Claude Code `run_in_background`) and go on with other work; the harness reports
+  when it ends, so never sleep or poll for it (the owner's rule, 2026-12-26). The one exception is a read sure to
+  end within seconds (`cat`, `grep`, `git status`): it may run in the foreground with a timeout of 20 s at most.
+- **Give every command an explicit maximum time:** its own timeout (or `timeout N` in the command), sized to the
+  work, plus a command-level limit on network calls (`curl --max-time`, `ssh -o ConnectTimeout=`); never rely
   on defaults.
 
 ## Long-Running Work

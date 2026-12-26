@@ -1,4 +1,4 @@
-_Rev. 9_
+_Rev. 10_
 
 # Info: Harness Capabilities <!-- omit in toc -->
 
@@ -82,6 +82,12 @@ and Codex 0.170.0 were checked as installed and against their docs, OpenCode 1.x
   reads stdin, so give it `</dev/null` in scripts and heredocs; `session export` leaves out unfinished
   or empty assistant turns; `opencode service restart` kills tool commands running under the service;
   `opencode api METHOD PATH` (2.3.0) calls the running service without handling its password.
+- OpenCode 2.4.5 shell calls (checked 2026-12-26): `background: true` returns at once and the session is told,
+  with the output, when the command ends; a foreground call holds the turn until the command ends or its
+  timeout passes (2 minutes by default, not configurable; a shorter `timeout` is allowed), and then moves to
+  the background by itself, while a background command is stopped at its own timeout (none by default). Each
+  background result costs one more model step, which is why only a read sure to end within seconds runs in
+  the foreground.
 - OpenCode 2.x compaction: the model has no compaction tool and `/compact` is a TUI action, while the automatic
   compaction fires near the window's limit, wherever the turn is, with nothing saved first. Every tool shell
   carries `OPENCODE_SESSION_ID`, and `POST /api/session/<id>/compact` (on the background service recorded in

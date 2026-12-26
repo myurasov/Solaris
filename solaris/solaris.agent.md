@@ -233,8 +233,13 @@ Three independent mechanisms:
   `.memory/config.json`, absent = off): deliver exactly what was asked, smallest coherent form, with
   hard guardrails (trust-boundary validation, data-loss handling, safety rules never trimmed);
   `yagni: on|off` in a prompt is a per-request override.
-- Commands: give every command an explicit maximum time (the tool's timeout on every shell call, sized to
-  the command, plus `curl --max-time` / `ssh -o ConnectTimeout=` on network calls); never rely on defaults.
+- Commands: start every shell command in the harness's background mode (OpenCode `background: true`, Claude
+  Code `run_in_background`) and go on with other work; the harness reports when it ends, so never sleep or
+  poll for it (the owner, 2026-12-26: "send shell commands straight to bg so we are not held up"). The one
+  exception is a read sure to end within seconds (`cat`, `grep`, `git status`): it may run in the foreground
+  with a timeout of 20 s at most. Every command still gets an explicit maximum time (its own timeout, or
+  `timeout N` in the command, sized to the work, plus `curl --max-time` / `ssh -o ConnectTimeout=` on network
+  calls); never rely on defaults.
 - Markdown docs (framework and project alike): headings in **Title Case**; reader-facing docs
   (READMEs, specs, guides) carry a TOC listing **h2 and deeper only** - the h1 title stays out
   (`solaris.tools.toc` does both: it marks the h1 `omit in toc` and maintains the list).

@@ -95,13 +95,9 @@
       ]
     },
     "solaris/templates/ai-pack/ai/engineer.agent.md": {
-      "rev": 54,
-      "hash": "c713ffb674d00cb7b1d9bf63020fd35a8a72cb2a70c68fb3e6feb8158a66d89a",
+      "rev": 55,
+      "hash": "60e2c208f92a71e2a80bdb47e2e2ade481fa96564defe635f70b4bee18c6d34b",
       "history": [
-        {
-          "rev": 45,
-          "hash": "3f79ff48a122757ecd5fc0751c0ad8afdeb731693338c85fc2ef92460d69ad47"
-        },
         {
           "rev": 46,
           "hash": "334514c911e50c4dfcc888dee35d2accb78776a56bcd8bb2d67ffe671f3901ad"
@@ -137,6 +133,10 @@
         {
           "rev": 54,
           "hash": "c713ffb674d00cb7b1d9bf63020fd35a8a72cb2a70c68fb3e6feb8158a66d89a"
+        },
+        {
+          "rev": 55,
+          "hash": "60e2c208f92a71e2a80bdb47e2e2ade481fa96564defe635f70b4bee18c6d34b"
         }
       ]
     },
@@ -367,8 +367,8 @@
       ]
     },
     "solaris/templates/ai-pack/ai/info/harnesses.md": {
-      "rev": 9,
-      "hash": "4836cdb706ab3b9745f49a076c193e9b81c5241bba7c1e9db52d7af410ca52b6",
+      "rev": 10,
+      "hash": "7fd4b6840a15577befec626ee7f58fccd2699ed1a828d76582969d168ca1c67c",
       "history": [
         {
           "rev": 1,
@@ -405,6 +405,10 @@
         {
           "rev": 9,
           "hash": "4836cdb706ab3b9745f49a076c193e9b81c5241bba7c1e9db52d7af410ca52b6"
+        },
+        {
+          "rev": 10,
+          "hash": "7fd4b6840a15577befec626ee7f58fccd2699ed1a828d76582969d168ca1c67c"
         }
       ]
     },
