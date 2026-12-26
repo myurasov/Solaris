@@ -237,7 +237,10 @@ Three independent mechanisms:
   Code `run_in_background`) and go on with other work; the harness reports when it ends, so never sleep or
   poll for it (the owner, 2026-12-26: "send shell commands straight to bg so we are not held up"). The one
   exception is a read sure to end within seconds (`cat`, `grep`, `git status`): it may run in the foreground
-  with a timeout of 20 s at most. Every command still gets an explicit maximum time (its own timeout, or
+  with a timeout of 20 s at most. A session that ends when its turn ends (an autocode job's run, `opencode
+  run`, `claude -p`) loses a background command's result, so it waits for each command whose result it needs
+  in the foreground, with a timeout sized to the command (the shell tool's timeout may exceed 2 minutes).
+  Every command still gets an explicit maximum time (its own timeout, or
   `timeout N` in the command, sized to the work, plus `curl --max-time` / `ssh -o ConnectTimeout=` on network
   calls); never rely on defaults.
 - Markdown docs (framework and project alike): headings in **Title Case**; reader-facing docs

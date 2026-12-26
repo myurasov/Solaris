@@ -1,4 +1,4 @@
-_Rev. 55_
+_Rev. 56_
 
 # {{NAME}} - {{PRIMARY_TITLE}} Agent <!-- omit in toc -->
 
@@ -119,6 +119,9 @@ interpreter, or scripts that execute on a remote host (the environment must live
   (OpenCode `background: true`, Claude Code `run_in_background`) and go on with other work; the harness reports
   when it ends, so never sleep or poll for it (the owner's rule, 2026-12-26). The one exception is a read sure to
   end within seconds (`cat`, `grep`, `git status`): it may run in the foreground with a timeout of 20 s at most.
+  A session that ends when its turn ends (an autocode job's run, `opencode run`, `claude -p`) loses a background
+  command's result, so it waits for each command whose result it needs in the foreground, with a timeout sized
+  to the command (the shell tool's timeout may exceed 2 minutes).
 - **Give every command an explicit maximum time:** its own timeout (or `timeout N` in the command), sized to the
   work, plus a command-level limit on network calls (`curl --max-time`, `ssh -o ConnectTimeout=`); never rely
   on defaults.

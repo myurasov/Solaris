@@ -95,13 +95,9 @@
       ]
     },
     "solaris/templates/ai-pack/ai/engineer.agent.md": {
-      "rev": 55,
-      "hash": "60e2c208f92a71e2a80bdb47e2e2ade481fa96564defe635f70b4bee18c6d34b",
+      "rev": 56,
+      "hash": "a0f374b3371692a158fe2722f1fec339bfafafea0981c2383b322df1a5935afd",
       "history": [
-        {
-          "rev": 46,
-          "hash": "334514c911e50c4dfcc888dee35d2accb78776a56bcd8bb2d67ffe671f3901ad"
-        },
         {
           "rev": 47,
           "hash": "aa44e8f90af2b9a0505ea3454a537be014c4200910e5627e7572507e50966713"
@@ -137,6 +133,10 @@
         {
           "rev": 55,
           "hash": "60e2c208f92a71e2a80bdb47e2e2ade481fa96564defe635f70b4bee18c6d34b"
+        },
+        {
+          "rev": 56,
+          "hash": "a0f374b3371692a158fe2722f1fec339bfafafea0981c2383b322df1a5935afd"
         }
       ]
     },
