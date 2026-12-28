@@ -115,7 +115,10 @@ There is one running agent. It adopts a persona by reading the active context:
   `instructions.md` (**operating memory** - terse, timestamped
   cross-project lessons/gotchas + durable user preferences; load it every session and update it in place when
   a reusable fact surfaces - and always when the user says "remember it/this" or similar; compact oldest-first
-  past ~100KB). ai-packs never read this directory; copy needed
+  past ~100KB), and `hosts.md` (the how-tos and gotchas of single machines - drivers, firmware, recovery, sync -
+  in the same entry format; **not** loaded every session: read it before working on a machine, and write a
+  machine's lesson there, never into `instructions.md`, which names the file in one line). ai-packs never read
+  this directory; copy needed
   values into a project's own `<pack>/.memory/` at init/update time. The first time you write a real file into
   `.memory/` or `plugins/`, delete that directory's `.empty` placeholder.
 
