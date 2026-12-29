@@ -80,7 +80,8 @@ is signed in to Chrome in a browserctl profile, name it once: `browserctl.py bas
 Chromium is the only supported engine. Derived from a production agent framework's browser
 layer that fully replaced its Playwright MCP with this pattern, adapted for Solaris:
 per-project namespaces whose new profiles copy the machine's base profile (the owner's Chrome
-sign-in; until 0.3.0 they started clean), private per-framework state root, branded app bundle
+sign-in; until 0.3.0 they started clean), a lock for real input and raised windows on a machine's
+one shared screen (the rule, The Shared Desktop; 0.3.1), private per-framework state root, branded app bundle
 (`icon` command, auto-built on first launch), tab hygiene on launch and stop, and JSON state
 (stdlib + playwright + pillow only). Public context: agent tooling is broadly moving browser
 automation from MCP servers to CLI + skills for token efficiency (e.g. microsoft/playwright-cli).

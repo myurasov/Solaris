@@ -1,4 +1,4 @@
-_Rev. 7_
+_Rev. 8_
 
 # Rule: browserctl conventions <!-- omit in toc -->
 
@@ -7,6 +7,7 @@ _Rev. 7_
   - [Starting a Window](#starting-a-window)
   - [Signing In](#signing-in)
   - [Limits of a Window With the Owner's Sign-In](#limits-of-a-window-with-the-owners-sign-in)
+- [The Shared Desktop](#the-shared-desktop)
 - [Outputs and Hygiene](#outputs-and-hygiene)
 
 Always-on while this plugin is attached. House rules for browser automation - the procedure and
@@ -88,6 +89,27 @@ email/sms codes forwarded for 2fa."*
 - Being signed in permits nothing else: payments, orders, cancellations, agreements and settings
   stay under the owner's other rules.
 - Stop the window when the task is done.
+
+## The Shared Desktop
+
+A machine has one screen, and every agent on it shares that screen. A real mouse click or key
+press goes to whichever window is on top, whoever owns it: on 2026-12-29 one agent's click landed
+in another agent's browser window.
+
+- **Page actions need no lock.** `navigate`, `snapshot`, `screenshot`, `eval` and anything else
+  sent to the page over CDP reach only your own profile, wherever its window is. Use them whenever
+  they can do the job.
+- **Take the desktop lock** `desktop:<machine>` (the Autocode lock on your own server, one holder
+  at a time, mode queue, ttl 2 to 5 minutes) before:
+  - any real mouse or key input (XTEST, `xdotool` and the like);
+  - anything that puts a window on top: `show`, and a headed `launch` that is not `--minimized`.
+    Such a window could appear between another agent's check and its click.
+- **With the lock held:** check that your own window is on top, send the input, and release the
+  lock at once. Hold it for nothing else, and never across a wait for the owner.
+- A headless `launch`, `launch --headed --minimized` and `hide` put nothing on top and need no
+  lock.
+- **Without Autocode** there is no lock. On a screen other agents may use, send no real desktop
+  input: keep to page actions, or ask the owner first.
 
 ## Outputs and Hygiene
 

@@ -21,8 +21,8 @@
       ]
     },
     "shared/browserctl.rule.md": {
-      "rev": 7,
-      "hash": "70dc652c94c18851bff40d572d203fb7d626728be20dd04309a99f161d4ec790",
+      "rev": 8,
+      "hash": "e15127de776e7c8fb5f3de1ff87a7ea4de467e83b0fbd8e258e3f71294514c4d",
       "history": [
         {
           "rev": 1,
@@ -51,17 +51,17 @@
         {
           "rev": 7,
           "hash": "70dc652c94c18851bff40d572d203fb7d626728be20dd04309a99f161d4ec790"
+        },
+        {
+          "rev": 8,
+          "hash": "e15127de776e7c8fb5f3de1ff87a7ea4de467e83b0fbd8e258e3f71294514c4d"
         }
       ]
     },
     "shared/browserctl.skill.md": {
-      "rev": 15,
-      "hash": "7e12b8b99db72e512c144d94d0f17fd42a3aa86904e1360f86a207168aa6b3bf",
+      "rev": 16,
+      "hash": "086e62b73301c99be62e03c5436b95038ebbaace86f9d20b97e337bccbb3f1a3",
       "history": [
-        {
-          "rev": 5,
-          "hash": "e687bcc74a923fdcc85f647cbf7eff6ce9e8236523e7bcad1c319b56b6479d4a"
-        },
         {
           "rev": 6,
           "hash": "69c7249d512f9186c5eb855a7cb6ba77e731e50d9c2c0c0361659663a04dce8f"
@@ -97,6 +97,10 @@
         {
           "rev": 15,
           "hash": "7e12b8b99db72e512c144d94d0f17fd42a3aa86904e1360f86a207168aa6b3bf"
+        },
+        {
+          "rev": 16,
+          "hash": "086e62b73301c99be62e03c5436b95038ebbaace86f9d20b97e337bccbb3f1a3"
         }
       ]
     }

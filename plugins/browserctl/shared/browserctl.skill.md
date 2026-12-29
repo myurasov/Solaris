@@ -3,7 +3,7 @@ name: browserctl
 triggers: ["launch a browser", "open the browser", "browser profile", "new browser profile", "ephemeral browser", "browserctl", "drive the web", "browser automation", "take a page snapshot", "screenshot the page", "bot check", "cloudflare challenge", "verify you are human", "headless is blocked"]
 summary: Drive Chromium through the browserctl CLI (this plugin's browserctl.py) - per-project persistent profiles on stable CDP ports, made on first use from the machine's base profile (the owner's Chrome sign-in), ephemeral on demand; replaces the Playwright MCP.
 ---
-_Rev. 15_
+_Rev. 16_
 
 # Skill: browserctl - Browser Lifecycle and Driving Pages <!-- omit in toc -->
 
@@ -101,7 +101,7 @@ All commands take `--project P` (omitted = auto-derived). Lifecycle:
 | `from-base --profile P [--replace] [--check] [--color C]` | Make a profile as a copy of the base profile (source closed). `--check`: say what would happen; `--replace`: renew a profile without the Chrome sign-in, the old one kept aside. Exit 0 ready, 2 cannot, 3 exists without the sign-in. |
 | `stop --profile P` | Graceful close (CDP `Browser.close`, SIGTERM fallback). Deletes the profile if ephemeral. |
 | `status [--json] [--all]` | This project's profiles, ports, liveness (`--all`: every project). |
-| `show / hide --profile P` | Restore / minimize the window (CDP). |
+| `show / hide --profile P` | Restore / minimize the window (CDP). `show` puts it on top: take the desktop lock first (the rule, The Shared Desktop). |
 | `persist --profile P [--forget]` | Mark long-lived / revert to ephemeral. |
 | `prune [--all]` | Delete stopped ephemeral profiles (dir + registry + log). |
 | `remove --profile P` | Delete any profile explicitly, `default` included (must be stopped). |
@@ -130,7 +130,9 @@ paths are honored.
 - **One-off job that must not touch standing state:** `launch --profile job-x --ephemeral
   --headless --url <target>` -> work -> `stop` (auto-deletes).
 - **User-visible work:** `launch --profile <purpose> --headed --url <target>` (own window, own
-  color); `--minimized` + `show` for the quiet-until-needed pattern.
+  color); `--minimized` + `show` for the quiet-until-needed pattern. A window that comes on top
+  (a headed launch without `--minimized`, `show`) needs the desktop lock, as does any real mouse
+  or key input: the rule, The Shared Desktop.
 - **Login needed:** `launch --profile <purpose> --headed --url <login page>`. For a pair listed in
   `<pack>/.memory/logins.md`, let Chrome fill the saved login (the rule's Signing In); otherwise
   ask the owner to sign in once. The session persists in the profile.
